@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "changeId": "<change-id>",
+  "headSha": "<40-hex PR head>",
+  "qaEnv": { "path": "evidence/qa-env-<sha7>.json", "sha256": "sha256:<…>" },
+  "snapshot": "sha256:<run.json pins.requirements>",
+  "browserTool": "playwright-mcp",
+  "criteria": [
+    {
+      "ac": "AC-2",
+      "result": "pass",
+      "reason": null,
+      "steps": [
+        { "id": "step-01", "action": "Open /orders/42 and click Cancel", "expected": "Confirm dialog", "observed": "Confirm dialog shown", "screenshot": "step-01-cancel-dialog.png" }
+      ]
+    }
+  ],
+  "uncoveredScreens": [],
+  "observations": [],
+  "result": "pass"
+}

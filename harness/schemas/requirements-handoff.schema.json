@@ -1,0 +1,149 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "handoff/handoff.json — frozen requirements snapshot (Shared Contracts §3, §7.1)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "changeId",
+    "revision",
+    "dir",
+    "requirements",
+    "prd",
+    "roadmap",
+    "approval",
+    "dependencies",
+    "adrs",
+    "frozenAt"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": 1
+    },
+    "changeId": {
+      "$ref": "#/definitions/changeId"
+    },
+    "revision": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "dir": {
+      "type": "string",
+      "minLength": 1
+    },
+    "requirements": {
+      "$ref": "#/definitions/fileRef"
+    },
+    "prd": {
+      "$ref": "#/definitions/fileRef"
+    },
+    "roadmap": {
+      "anyOf": [
+        {
+          "$ref": "#/definitions/fileRef"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "approval": {
+      "$ref": "#/definitions/fileRef"
+    },
+    "milestone": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "slice": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "dependencies": {
+      "type": "array"
+    },
+    "adrs": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "frozenAt": {
+      "$ref": "#/definitions/isoTime"
+    },
+    "prdChange": {
+      "anyOf": [
+        {
+          "$ref": "#/definitions/fileRef"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  },
+  "definitions": {
+    "sha256": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "gitSha": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{40}$"
+    },
+    "changeId": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$"
+    },
+    "isoTime": {
+      "type": "string",
+      "minLength": 10
+    },
+    "fileRef": {
+      "type": "object",
+      "required": [
+        "path",
+        "sha256"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "path": {
+          "type": "string",
+          "minLength": 1
+        },
+        "sha256": {
+          "$ref": "#/definitions/sha256"
+        }
+      }
+    },
+    "blocker": {
+      "type": "object",
+      "required": [
+        "code",
+        "detail"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "type": "string",
+          "minLength": 1
+        },
+        "detail": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    }
+  }
+}

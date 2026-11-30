@@ -1,0 +1,130 @@
+#!/usr/bin/env node
+// cp — the Coding Pole gate runner (cp-workflow@1). No dependencies; Node >= 20.
+// Run from the target repository's primary checkout:  node .cp/harness/bin/cp.mjs <command> …
+import { CpError, EXIT } from "../lib/util.mjs";
+import { RunCtx, primaryRoot, assertId, RUNNER_VERSION } from "../lib/state.mjs";
+import { cmdNew, gateBaseline, gateEntry, cmdAnswer } from "../lib/commands/discovery.mjs";
+import { cmdStart, cmdGateSkill, cmdCheckpoint, cmdApprove } from "../lib/commands/steps.mjs";
+import { cmdVerify, cmdPublish, cmdCi, cmdQaEnv, cmdQaManual, cmdReady, cmdClose } from "../lib/commands/pr.mjs";
+import { cmdResume, cmdStatus, cmdBlock, cmdHash, cmdKill } from "../lib/commands/resume.mjs";
+import { cmdRetire } from "../lib/commands/retire.mjs";
+
+const BOOLEAN = new Set(["reject", "ticket-only", "manual", "abandon", "clear", "json", "help"]);
+
+function parseArgs(argv) {
+  const pos = [], opts = {};
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (a.startsWith("--")) {
+      const [k, v] = a.slice(2).split(/=(.*)/s);
+      if (v !== undefined) opts[k] = v;
+      else if (BOOLEAN.has(k)) opts[k] = true;
+      else if (i + 1 < argv.length && !argv[i + 1].startsWith("--")) opts[k] = argv[++i];
+      else opts[k] = true;
+    } else pos.push(a);
+  }
+  return { pos, opts };
+}
+
+const USAGE = `cp ${RUNNER_VERSION} — gate runner for cp-workflow@1
+
+  cp new <id> --source ticket:<ref>|spec:<path>|idea:<text> [--title T] [--repo owner/repo]
+  cp status <id>                         cp hash <id> <path>
+  cp start <id> <step> [P<N>]            steps: shape prd roadmap ticket research plan plan-review implement tdd impl-review qa
+                                         onboard tech-stack bootstrap  (entry: onboarding-required route)
+  cp gate <id> baseline|entry|<step>     cp checkpoint <id>
+  cp answer <id> <Q-n> --answer "…" --by "<name>"
+  cp approve <id> prd|requirements|plan|research|budget-override|scope-extension --approver "<name>"
+             [--reject [--ticket-only]] [--note …] [--counter X --increment N] [--scope "glob,glob"]
+  cp verify <id>   cp publish <id>   cp ci <id>   cp ready <id>
+  cp qa-env <id> up|down                 cp qa <id> --manual --ac AC-n --result pass|fail --by "<name>"
+  cp block <id> --code C --detail "…"    cp resume <id> [--clear] [--abandon]
+  cp retire <id> [--reason "…"] [--by "<name>"]   (after a return to discovery that followed implementation, §6.1)
+  cp close <id> [--abandon --reason "…"] cp disable [<id>] [--reason …]   cp enable [<id>]
+
+Exit codes: 0 pass · 10 wait · 11 return · 12 block · 13 reject · 2 usage · 1 error. Add --json for machine output.`;
+
+async function dispatch(cmd, pos, opts) {
+  const root = primaryRoot();
+  const id = pos[0];
+  const load = () => { assertId(id); return new RunCtx(root, id).load(); };
+  switch (cmd) {
+    case "new": return cmdNew(root, id, opts);
+    case "status": return cmdStatus(load());
+    case "hash": return cmdHash(load(), pos[1]);
+    case "start": return cmdStart(load(), pos[1], pos[2]);
+    case "gate": {
+      const ctx = load();
+      if (pos[1] === "baseline") { assertEnabled(root, id); return gateBaseline(ctx); }
+      if (pos[1] === "entry") { assertEnabled(root, id); return gateEntry(ctx); }
+      if (!pos[1]) throw new CpError("usage", "usage", "cp gate <id> baseline|entry|<step>");
+      return cmdGateSkill(ctx, pos[1]);
+    }
+    case "checkpoint": return cmdCheckpoint(load());
+    case "answer": return cmdAnswer(load(), pos[1], opts);
+    case "approve": return cmdApprove(load(), pos[1], opts);
+    case "verify": return cmdVerify(load());
+    case "publish": return cmdPublish(load());
+    case "ci": return cmdCi(load());
+    case "qa-env": return cmdQaEnv(load(), pos[1]);
+    case "qa":
+      if (!opts.manual) throw new CpError("usage", "usage", "cp qa <id> --manual …  (UI QA runs through the cp-qa skill: cp start <id> qa)");
+      return cmdQaManual(load(), opts);
+    case "ready": return cmdReady(load());
+    case "block": return cmdBlock(load(), opts);
+    case "resume": return cmdResume(load(), opts);
+    case "close": return cmdClose(load(), opts);
+    case "retire": return cmdRetire(load(), opts);
+    case "disable": return cmdKill(root, id, true, opts, RunCtx);
+    case "enable": return cmdKill(root, id, false, opts, RunCtx);
+    default: throw new CpError("usage", "usage", USAGE);
+  }
+}
+
+import { assertEnabled } from "../lib/state.mjs";
+import { qaStatesLine } from "../lib/markdown.mjs";
+
+function print(out, opts, ctxState) {
+  if (opts.json || process.env.CP_JSON === "1") {
+    process.stdout.write(JSON.stringify({ ...out, ...ctxState }) + "\n");
+    return;
+  }
+  const icon = { pass: "✔", wait: "…", return: "↩", block: "✖", reject: "⛔", usage: "?", error: "!" }[out.result] || "·";
+  const lines = [`${icon} ${out.gate}: ${out.result}${out.code ? ` (${out.code})` : ""}${out.message ? ` — ${out.message}` : ""}`];
+  for (const r of out.reasons || []) lines.push(`  - ${r}`);
+  for (const q of out.qaStates || []) lines.push(`  ${qaStatesLine(q)}`);
+  if (out.run) lines.push(JSON.stringify(out.run, null, 2).split("\n").map((l) => "  " + l).join("\n"));
+  if (ctxState?.stage) lines.push(`  stage: ${ctxState.stage} · status: ${ctxState.status}`);
+  if (out.next) lines.push(`  next: ${out.next}`);
+  (out.result === "pass" ? process.stdout : process.stderr).write(lines.join("\n") + "\n");
+}
+
+async function main() {
+  const [cmd, ...rest] = process.argv.slice(2);
+  const { pos, opts } = parseArgs(rest);
+  if (!cmd || opts.help || cmd === "help") {
+    process.stdout.write(USAGE + "\n");
+    return process.exit(cmd ? 0 : 2);
+  }
+  let out;
+  try {
+    out = await dispatch(cmd, pos, opts);
+  } catch (e) {
+    if (!(e instanceof CpError)) {
+      out = { gate: cmd, result: "error", code: "internal", message: e.stack || String(e), reasons: [] };
+    } else {
+      out = { gate: cmd, result: e.result, code: e.code, message: e.message, reasons: e.extra.reasons || [], next: e.extra.next || null };
+    }
+  }
+  let state = {};
+  try {
+    if (pos[0] && cmd !== "new" || cmd === "new") {
+      const ctx = new RunCtx(primaryRoot(), pos[0]);
+      if (pos[0] && ctx.exists()) { ctx.load(); state = { stage: ctx.run.stage, status: ctx.run.status }; }
+    }
+  } catch {}
+  print(out, opts, state);
+  process.exit(EXIT[out.result] ?? 1);
+}
+
+main();

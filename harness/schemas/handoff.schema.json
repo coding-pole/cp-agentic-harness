@@ -1,0 +1,215 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Skill handoff handoffs/<step>-a<n>.json (Shared Contracts §4)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "changeId",
+    "step",
+    "attempt",
+    "skill",
+    "skillHash",
+    "inputs",
+    "outputs",
+    "status",
+    "summary",
+    "blockers",
+    "questions",
+    "untrustedInstructions"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": 1
+    },
+    "changeId": {
+      "$ref": "#/definitions/changeId"
+    },
+    "step": {
+      "type": "string",
+      "minLength": 1
+    },
+    "attempt": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "skill": {
+      "type": "string",
+      "pattern": "^cp-[a-z-]+$"
+    },
+    "skillHash": {
+      "$ref": "#/definitions/sha256"
+    },
+    "mode": {
+      "enum": [
+        "initial",
+        "fix-check",
+        "fix-review",
+        "resume"
+      ]
+    },
+    "inputs": {
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/fileRef"
+      }
+    },
+    "outputs": {
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/fileRef"
+      }
+    },
+    "status": {
+      "enum": [
+        "completed",
+        "blocked",
+        "needs-input"
+      ]
+    },
+    "summary": {
+      "type": "string",
+      "minLength": 1
+    },
+    "blockers": {
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/blocker"
+      }
+    },
+    "questions": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^Q-[0-9]+$"
+      }
+    },
+    "proposal": {
+      "anyOf": [
+        {
+          "enum": [
+            "research"
+          ]
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "untrustedInstructions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "source",
+          "text"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "source": {
+            "type": "string",
+            "minLength": 1
+          },
+          "text": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    },
+    "changedFiles": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "tdd": {
+      "type": "object"
+    },
+    "targetedChecksReportedByAgent": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
+    },
+    "selection": {
+      "anyOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "object",
+          "required": [
+            "milestone",
+            "slice"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "milestone": {
+              "type": "string",
+              "pattern": "^M-[1-9][0-9]*$"
+            },
+            "slice": {
+              "type": "string",
+              "pattern": "^M-[1-9][0-9]*/S-[1-9][0-9]*$"
+            }
+          }
+        }
+      ]
+    }
+  },
+  "definitions": {
+    "sha256": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "gitSha": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{40}$"
+    },
+    "changeId": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$"
+    },
+    "isoTime": {
+      "type": "string",
+      "minLength": 10
+    },
+    "fileRef": {
+      "type": "object",
+      "required": [
+        "path",
+        "sha256"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "path": {
+          "type": "string",
+          "minLength": 1
+        },
+        "sha256": {
+          "$ref": "#/definitions/sha256"
+        }
+      }
+    },
+    "blocker": {
+      "type": "object",
+      "required": [
+        "code",
+        "detail"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "type": "string",
+          "minLength": 1
+        },
+        "detail": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    }
+  }
+}

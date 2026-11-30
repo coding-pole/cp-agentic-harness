@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "changeId": "<change-id>",
+  "questions": [
+    {
+      "id": "Q-1",
+      "text": "Can a shipped order still be cancelled?",
+      "recommendedAnswer": "No; only orders in status open or paid.",
+      "blocking": true,
+      "status": "open",
+      "owner": "product",
+      "askedAt": "2026-11-24T10:00:00Z",
+      "answer": null,
+      "answeredBy": null,
+      "resolvedAt": null
+    }
+  ]
+}

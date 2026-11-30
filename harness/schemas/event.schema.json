@@ -1,0 +1,82 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "events.jsonl line (Shared Contracts §3)",
+  "type": "object",
+  "required": [
+    "type",
+    "at",
+    "changeId"
+  ],
+  "properties": {
+    "type": {
+      "enum": [
+        "RUN_CREATED",
+        "RUN_RESOLVED",
+        "ATTEMPT_STARTED",
+        "ATTEMPT_FINISHED",
+        "ATTEMPT_ABANDONED",
+        "HANDOFF_VALIDATED",
+        "HANDOFF_INVALID",
+        "GUARD_RESULT",
+        "STATE_CHANGED",
+        "APPROVAL_RECORDED",
+        "ANSWER_RECORDED",
+        "LEDGER_QUESTION_RECORDED",
+        "BUDGET_CONSUMED",
+        "BUDGET_EXTENDED",
+        "INVALIDATED",
+        "FROZEN",
+        "COMMIT_INTENDED",
+        "COMMIT_COMPLETED",
+        "PUSH_INTENDED",
+        "PUSH_COMPLETED",
+        "PR_CREATE_INTENDED",
+        "PR_CREATED",
+        "PR_UPDATE_INTENDED",
+        "PR_UPDATED",
+        "PR_READY_INTENDED",
+        "PR_MARKED_READY",
+        "CI_QUERY_INTENDED",
+        "CI_RECORDED",
+        "CHECK_STARTED",
+        "CHECK_FINISHED",
+        "QA_ENV_INTENDED",
+        "QA_ENV_RECORDED",
+        "QA_RECORDED",
+        "UNTRUSTED_INSTRUCTION_LOGGED",
+        "RECONCILED",
+        "KILL_SWITCH",
+        "BLOCKER_SET",
+        "BLOCKER_CLEARED",
+        "CLOSED",
+        "PRD_WRITTEN",
+        "WORKTREE_RETIRE_INTENDED",
+        "WORKTREE_RETIRED",
+        "ROADMAP_WRITTEN",
+        "SLICE_SELECTED",
+        "ROADMAP_STATUS_SYNCED",
+        "ROADMAP_STATUS_SKIPPED",
+        "TECH_STACK_WRITTEN",
+        "BOOTSTRAP_COMMITTED",
+        "PROFILE_ONBOARDED",
+        "BASELINE_VERIFIED"
+      ]
+    },
+    "at": {
+      "$ref": "#/definitions/isoTime"
+    },
+    "changeId": {
+      "$ref": "#/definitions/changeId"
+    }
+  },
+  "definitions": {
+    "isoTime": {
+      "type": "string",
+      "minLength": 10
+    },
+    "changeId": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$"
+    }
+  }
+}

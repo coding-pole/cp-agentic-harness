@@ -1,0 +1,688 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "run.json — canonical run state (Shared Contracts §3)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "changeId",
+    "workflowVersion",
+    "title",
+    "source",
+    "repository",
+    "stage",
+    "status",
+    "currentStep",
+    "attempt",
+    "budgets",
+    "pins",
+    "worktree",
+    "pr",
+    "repair",
+    "handoffRevision",
+    "blocker",
+    "runner",
+    "skillHashes",
+    "createdAt",
+    "updatedAt"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": 1
+    },
+    "changeId": {
+      "$ref": "#/definitions/changeId"
+    },
+    "workflowVersion": {
+      "const": "cp-workflow@1"
+    },
+    "title": {
+      "type": "string",
+      "minLength": 1
+    },
+    "source": {
+      "type": "object",
+      "required": [
+        "kind",
+        "ref",
+        "revision"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "enum": [
+            "ticket",
+            "spec",
+            "idea"
+          ]
+        },
+        "ref": {
+          "type": "string",
+          "minLength": 1
+        },
+        "revision": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/sha256"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "repository": {
+      "type": "object",
+      "required": [
+        "id",
+        "profileHash",
+        "baseBranch",
+        "baseSha"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "profileHash": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/sha256"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "baseBranch": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "baseSha": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/gitSha"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "stage": {
+      "enum": [
+        "new",
+        "baseline",
+        "shaping",
+        "sequencing",
+        "requirements",
+        "requirements-approval",
+        "entry",
+        "planning",
+        "research",
+        "plan-review",
+        "plan-approval",
+        "implementing",
+        "verifying",
+        "publishing",
+        "pr-checks",
+        "ready-for-human-approval",
+        "closed"
+      ]
+    },
+    "status": {
+      "enum": [
+        "active",
+        "waiting",
+        "blocked",
+        "done",
+        "closed"
+      ]
+    },
+    "currentStep": {
+      "anyOf": [
+        {
+          "type": "string",
+          "minLength": 1
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "attempt": {
+      "anyOf": [
+        {
+          "type": "object",
+          "required": [
+            "id",
+            "kind",
+            "intent",
+            "startedAt",
+            "finishedAt"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "kind": {
+              "enum": [
+                "skill",
+                "checkpoint",
+                "verify",
+                "context-commit",
+                "push",
+                "pr",
+                "ci",
+                "qa-env",
+                "close",
+                "retire"
+              ]
+            },
+            "intent": {
+              "type": "string",
+              "minLength": 1
+            },
+            "step": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "skill": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "number": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "mode": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "startedAt": {
+              "$ref": "#/definitions/isoTime"
+            },
+            "finishedAt": {
+              "anyOf": [
+                {
+                  "$ref": "#/definitions/isoTime"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "handoffRepairs": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "repairBaseline": {
+              "anyOf": [
+                {
+                  "type": "object"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "details": {
+              "type": "object"
+            }
+          }
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "budgets": {
+      "type": "object",
+      "required": [
+        "checkRepairs",
+        "reviewRepairs"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "checkRepairs": {
+          "type": "object",
+          "required": [
+            "used",
+            "max"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "used": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "max": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        },
+        "reviewRepairs": {
+          "type": "object",
+          "required": [
+            "used",
+            "max"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "used": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "max": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        }
+      }
+    },
+    "pins": {
+      "type": "object",
+      "required": [
+        "requirements",
+        "prd",
+        "roadmap",
+        "plan"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "research": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/sha256"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "requirements": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/sha256"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "prd": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/sha256"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "roadmap": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/sha256"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "plan": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/sha256"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "planReview": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/sha256"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "worktree": {
+      "type": "object",
+      "required": [
+        "path",
+        "branch",
+        "lastCheckpoint"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "path": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "branch": {
+          "type": "string",
+          "minLength": 1
+        },
+        "lastCheckpoint": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/gitSha"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "verifiedSha": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/gitSha"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "verifiedTree": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/sha256"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "pr": {
+      "type": "object",
+      "required": [
+        "number",
+        "headSha"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "number": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 1
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "headSha": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/gitSha"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "url": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "finalSha": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/gitSha"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "repair": {
+      "anyOf": [
+        {
+          "type": "object",
+          "required": [
+            "kind",
+            "n",
+            "step",
+            "mode",
+            "reason"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "enum": [
+                "check",
+                "review"
+              ]
+            },
+            "n": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "step": {
+              "type": "string",
+              "minLength": 1
+            },
+            "mode": {
+              "enum": [
+                "fix-check",
+                "fix-review"
+              ]
+            },
+            "reason": {
+              "type": "string",
+              "minLength": 1
+            },
+            "evidence": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "handoffRevision": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "blocker": {
+      "anyOf": [
+        {
+          "type": "object",
+          "required": [
+            "code",
+            "detail",
+            "clearedBy",
+            "owner"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "code": {
+              "type": "string",
+              "minLength": 1
+            },
+            "detail": {
+              "type": "string",
+              "minLength": 1
+            },
+            "clearedBy": {
+              "type": "string",
+              "minLength": 1
+            },
+            "owner": {
+              "enum": [
+                "operator",
+                "approver",
+                "ci",
+                "external"
+              ]
+            },
+            "facts": {
+              "type": "array"
+            },
+            "since": {
+              "$ref": "#/definitions/isoTime"
+            }
+          }
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "runner": {
+      "type": "object",
+      "required": [
+        "version",
+        "hash"
+      ],
+      "properties": {
+        "version": {
+          "type": "string",
+          "minLength": 1
+        },
+        "hash": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "skillHashes": {
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/definitions/sha256"
+      }
+    },
+    "createdAt": {
+      "$ref": "#/definitions/isoTime"
+    },
+    "updatedAt": {
+      "$ref": "#/definitions/isoTime"
+    }
+  },
+  "definitions": {
+    "sha256": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "gitSha": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{40}$"
+    },
+    "changeId": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$"
+    },
+    "isoTime": {
+      "type": "string",
+      "minLength": 10
+    },
+    "fileRef": {
+      "type": "object",
+      "required": [
+        "path",
+        "sha256"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "path": {
+          "type": "string",
+          "minLength": 1
+        },
+        "sha256": {
+          "$ref": "#/definitions/sha256"
+        }
+      }
+    },
+    "blocker": {
+      "type": "object",
+      "required": [
+        "code",
+        "detail"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "type": "string",
+          "minLength": 1
+        },
+        "detail": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    }
+  }
+}

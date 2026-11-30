@@ -1,0 +1,284 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": ".cp/repository-profile.yaml (Shared Contracts §9)",
+  "type": "object",
+  "additionalProperties": true,
+  "required": [
+    "schema_version",
+    "repository",
+    "capabilities",
+    "protected_paths",
+    "ci",
+    "publication"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": 1
+    },
+    "repository": {
+      "type": "object",
+      "required": [
+        "id",
+        "remote",
+        "base_branch"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[^/\\s]+/[^/\\s]+$"
+        },
+        "remote": {
+          "type": "string",
+          "minLength": 1
+        },
+        "base_branch": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "capabilities": {
+      "type": "object",
+      "required": [
+        "full_check"
+      ],
+      "properties": {
+        "bootstrap": {
+          "type": "object",
+          "required": [
+            "command"
+          ],
+          "properties": {
+            "command": {
+              "type": "string",
+              "minLength": 1
+            },
+            "timeout_seconds": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        },
+        "full_check": {
+          "type": "object",
+          "required": [
+            "command"
+          ],
+          "properties": {
+            "command": {
+              "type": "string",
+              "minLength": 1
+            },
+            "timeout_seconds": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        },
+        "targeted_test": {
+          "type": "object",
+          "required": [
+            "command_template"
+          ],
+          "properties": {
+            "command_template": {
+              "type": "string",
+              "pattern": "\\$\\{target\\}"
+            }
+          }
+        },
+        "lint": {
+          "type": "object",
+          "required": ["command"],
+          "properties": { "command": { "type": "string", "minLength": 1 } }
+        },
+        "build": {
+          "type": "object",
+          "required": [
+            "command"
+          ],
+          "properties": {
+            "command": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        }
+      }
+    },
+    "paths": {
+      "type": "object",
+      "properties": {
+        "source": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "tests": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    },
+    "protected_paths": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "context_commit": {
+      "type": "object",
+      "properties": {
+        "exclude": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    },
+    "ci": {
+      "type": "object",
+      "required": [
+        "provider"
+      ],
+      "properties": {
+        "provider": {
+          "type": "string",
+          "minLength": 1
+        },
+        "required_checks": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    },
+    "publication": {
+      "type": "object",
+      "required": [
+        "host",
+        "branch_prefix",
+        "draft",
+        "pr_marker"
+      ],
+      "properties": {
+        "host": {
+          "enum": [
+            "github"
+          ]
+        },
+        "branch_prefix": {
+          "const": "cp/"
+        },
+        "draft": {
+          "type": "boolean"
+        },
+        "pr_marker": {
+          "type": "string",
+          "pattern": "\\$\\{change_id\\}"
+        }
+      }
+    },
+    "worktree": {
+      "type": "object",
+      "properties": {
+        "root": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "qa": {
+      "type": "object",
+      "required": [
+        "start",
+        "base_url",
+        "browser"
+      ],
+      "properties": {
+        "start": {
+          "type": "object",
+          "required": [
+            "command",
+            "ready_url"
+          ],
+          "properties": {
+            "command": {
+              "type": "string",
+              "minLength": 1
+            },
+            "ready_url": {
+              "type": "string",
+              "minLength": 1
+            },
+            "timeout_seconds": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        },
+        "stop": {
+          "type": "object",
+          "properties": {
+            "command": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        },
+        "base_url": {
+          "type": "string",
+          "minLength": 1
+        },
+        "browser": {
+          "type": "object",
+          "required": [
+            "tool"
+          ],
+          "properties": {
+            "tool": {
+              "enum": [
+                "playwright-mcp",
+                "claude-in-chrome",
+                "agent-browser"
+              ]
+            }
+          }
+        },
+        "test_accounts_env": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    },
+    "tracker": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "enum": [
+            "none",
+            "linear",
+            "github"
+          ]
+        },
+        "read_only": {
+          "const": true
+        }
+      }
+    }
+  },
+  "definitions": {}
+}

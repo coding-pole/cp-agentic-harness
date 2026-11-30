@@ -1,0 +1,25 @@
+# .cp/repository-profile.yaml — Shared Contracts §9. Version-controlled; pinned by hash per run.
+# Run cp-onboard to write the real profile, or write it by hand.
+# `template: true` marks THIS file as the installed template: I1 treats it as "not a profile" (onboarding-required) until cp-onboard replaces it.
+# A hand-written profile without that key (and with a real repository.id) is a profile.
+template: true
+schema_version: 1
+repository: { id: owner/repo, remote: origin, base_branch: main }
+capabilities:
+  bootstrap:     { command: "npm ci", timeout_seconds: 900 }          # optional in M1
+  full_check:    { command: "npm run verify", timeout_seconds: 1800 } # required
+  targeted_test: { command_template: "npx vitest run ${target}" }     # required for cp-tdd
+  build:         { command: "npm run build" }                         # optional
+paths: { source: ["src/**"], tests: ["tests/**"] }
+protected_paths: [".cp/**", ".github/workflows/**", "CODEOWNERS"]
+context_commit: { exclude: ["**/*.log", "**/*.png"] }
+ci: { provider: github-actions, required_checks: ["check"] }         # or ci: { provider: none }
+publication: { host: github, branch_prefix: "cp/", draft: true, pr_marker: "<!-- cp-run: ${change_id} -->" }
+worktree: { root: "../${repo}-cp-worktrees" }
+qa:                                                                  # required when a plan maps an AC to ui-qa
+  start:   { command: "npm run dev", ready_url: "http://localhost:3000/health", timeout_seconds: 300 }
+  stop:    { command: "npm run dev:stop" }
+  base_url: "http://localhost:3000"
+  browser: { tool: playwright-mcp }                                  # playwright-mcp | claude-in-chrome | agent-browser
+  test_accounts_env: ["QA_USER", "QA_PASSWORD"]                      # test-only credentials, never production
+tracker: { kind: none, read_only: true }

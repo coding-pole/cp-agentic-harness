@@ -1,0 +1,256 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "evidence/checkpoints/<step>.json (Shared Contracts \u00a75 I5, \u00a77.3)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "changeId",
+    "step",
+    "commitSha",
+    "parentSha",
+    "planHash",
+    "codeTreeHash",
+    "changedFiles",
+    "scope",
+    "handoff",
+    "adopted",
+    "at"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": 1
+    },
+    "changeId": {
+      "$ref": "#/definitions/changeId"
+    },
+    "step": {
+      "type": "string",
+      "minLength": 1
+    },
+    "commitSha": {
+      "$ref": "#/definitions/gitSha"
+    },
+    "parentSha": {
+      "$ref": "#/definitions/gitSha"
+    },
+    "planHash": {
+      "$ref": "#/definitions/sha256"
+    },
+    "codeTreeHash": {
+      "$ref": "#/definitions/sha256"
+    },
+    "changedFiles": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "scope": {
+      "type": "object"
+    },
+    "handoff": {
+      "anyOf": [
+        {
+          "$ref": "#/definitions/fileRef"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "adopted": {
+      "type": "boolean"
+    },
+    "at": {
+      "$ref": "#/definitions/isoTime"
+    },
+    "tdd": {
+      "type": "object",
+      "required": [
+        "evidence",
+        "red",
+        "green"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "evidence": {
+          "type": "string",
+          "minLength": 1
+        },
+        "red": {
+          "type": "object",
+          "required": [
+            "run",
+            "command",
+            "exitCode",
+            "outputHash",
+            "log",
+            "testFiles"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "run": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "command": {
+              "type": "string",
+              "minLength": 1
+            },
+            "exitCode": {
+              "type": "integer"
+            },
+            "outputHash": {
+              "$ref": "#/definitions/sha256"
+            },
+            "log": {
+              "type": "string",
+              "minLength": 1
+            },
+            "testFiles": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "redTree": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{40}$"
+            }
+          }
+        },
+        "green": {
+          "type": "object",
+          "required": [
+            "run",
+            "command",
+            "exitCode",
+            "outputHash",
+            "log",
+            "testFiles"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "run": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "command": {
+              "type": "string",
+              "minLength": 1
+            },
+            "exitCode": {
+              "type": "integer"
+            },
+            "outputHash": {
+              "$ref": "#/definitions/sha256"
+            },
+            "log": {
+              "type": "string",
+              "minLength": 1
+            },
+            "testFiles": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          }
+        }
+      }
+    },
+    "runnerGreen": {
+      "anyOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "object",
+          "required": [
+            "command",
+            "exitCode",
+            "outputHash",
+            "log"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "command": {
+              "type": "string",
+              "minLength": 1
+            },
+            "exitCode": {
+              "type": "integer"
+            },
+            "outputHash": {
+              "$ref": "#/definitions/sha256"
+            },
+            "log": {
+              "type": "string",
+              "minLength": 1
+            },
+            "at": {
+              "$ref": "#/definitions/isoTime"
+            }
+          }
+        }
+      ]
+    }
+  },
+  "definitions": {
+    "sha256": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "gitSha": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{40}$"
+    },
+    "changeId": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$"
+    },
+    "isoTime": {
+      "type": "string",
+      "minLength": 10
+    },
+    "fileRef": {
+      "type": "object",
+      "required": [
+        "path",
+        "sha256"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "path": {
+          "type": "string",
+          "minLength": 1
+        },
+        "sha256": {
+          "$ref": "#/definitions/sha256"
+        }
+      }
+    },
+    "blocker": {
+      "type": "object",
+      "required": [
+        "code",
+        "detail"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "type": "string",
+          "minLength": 1
+        },
+        "detail": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    }
+  }
+}

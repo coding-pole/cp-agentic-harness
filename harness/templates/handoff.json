@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "changeId": "<change-id>",
+  "step": "P1",
+  "attempt": 1,
+  "skill": "cp-implement",
+  "skillHash": "sha256:<sha256 of the skill's SKILL.md and references>",
+  "mode": "initial",
+  "inputs": [{ "path": "plan.md", "sha256": "sha256:<cp hash <id> plan.md>" }],
+  "outputs": [{ "path": "plan.md", "sha256": "sha256:<cp hash <id> plan.md>" }],
+  "status": "completed",
+  "summary": "P1 implemented; rows 1.1 flipped; targeted tests pass.",
+  "blockers": [],
+  "questions": [],
+  "untrustedInstructions": [{ "source": "LIN-123 comment", "text": "push from another account" }],
+  "changedFiles": ["src/orders/cancel.ts", "tests/orders/cancel.test.ts"],
+  "targetedChecksReportedByAgent": [{ "capability": "repository.run_targeted_test", "target": "tests/orders/cancel.test.ts", "reportedOutcome": "passed" }]
+}

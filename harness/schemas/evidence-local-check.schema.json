@@ -1,0 +1,141 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "evidence/local-check-<sha7>.json (Shared Contracts §5 I6)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "runner",
+    "changeId",
+    "capability",
+    "commitSha",
+    "codeTreeHash",
+    "profileHash",
+    "resolvedCommand",
+    "exitCode",
+    "timedOut",
+    "startedAt",
+    "finishedAt",
+    "logArtifact",
+    "result"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": 1
+    },
+    "runner": {
+      "const": "cp"
+    },
+    "changeId": {
+      "$ref": "#/definitions/changeId"
+    },
+    "capability": {
+      "const": "repository.full_check"
+    },
+    "commitSha": {
+      "$ref": "#/definitions/gitSha"
+    },
+    "codeTreeHash": {
+      "$ref": "#/definitions/sha256"
+    },
+    "profileHash": {
+      "$ref": "#/definitions/sha256"
+    },
+    "resolvedCommand": {
+      "type": "string",
+      "minLength": 1
+    },
+    "exitCode": {
+      "anyOf": [
+        {
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "timedOut": {
+      "type": "boolean"
+    },
+    "startedAt": {
+      "$ref": "#/definitions/isoTime"
+    },
+    "finishedAt": {
+      "$ref": "#/definitions/isoTime"
+    },
+    "logArtifact": {
+      "type": "string",
+      "minLength": 1
+    },
+    "result": {
+      "enum": [
+        "passed",
+        "failed"
+      ]
+    },
+    "category": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  },
+  "definitions": {
+    "sha256": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "gitSha": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{40}$"
+    },
+    "changeId": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$"
+    },
+    "isoTime": {
+      "type": "string",
+      "minLength": 10
+    },
+    "fileRef": {
+      "type": "object",
+      "required": [
+        "path",
+        "sha256"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "path": {
+          "type": "string",
+          "minLength": 1
+        },
+        "sha256": {
+          "$ref": "#/definitions/sha256"
+        }
+      }
+    },
+    "blocker": {
+      "type": "object",
+      "required": [
+        "code",
+        "detail"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "type": "string",
+          "minLength": 1
+        },
+        "detail": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    }
+  }
+}

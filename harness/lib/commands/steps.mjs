@@ -1,0 +1,783 @@
+// cp start / cp gate <skill> / cp checkpoint / cp approve.
+import { existsSync, readdirSync, renameSync } from "node:fs";
+import { join } from "node:path";
+import { CpError, reject, readText, readJson, fileHash, atomicWrite, nowIso, crashPoint, revisionHash } from "../util.mjs";
+import { assertEnabled } from "../state.mjs";
+import { validateHandoff, validatePlan, validateLedger, validatePrdText } from "../validators.mjs";
+import { parseReview, parsePlanPhases, appendProgressSha, planRevisionHash, parseTicket } from "../markdown.mjs";
+import * as G from "../git.mjs";
+import {
+  result, loadProfile, revisionOf, planText, currentPlanHash, worktreePath, codeTree, mirror,
+  classifyScope, planSteps, nextPlanStep, routeRepair, uiQaAcs, assertHuman, onlyContextSince,
+} from "./common.mjs";
+import { gateBaseline, frozenPrdChange, pairRevision, unfrozenApproval, prdChangeInPair, prdApprovalState, routeTicket, routeShape, routePrd, handoffGateAndFreeze, discoveryHandoffErrors, shapingStep, prdApproved, prdStartMode, prdSnapshot, prdChangePending, notesEditedSinceD2, recordGapQuestion, reconcileFreeze, needsRetire, roadmapForTicket, PRD_PATH, ROADMAP_PATH } from "./discovery.mjs";
+import { routeImplReview, routeQa } from "./pr.mjs";
+import { tddGate, tddRecord } from "./tdd.mjs";
+import { routeRoadmap, roadmapStartDetails, roadmapEditedSinceApproval, roadmapDrift, frozenHandoff } from "./sequencing.mjs";
+import { latestSelection } from "./discovery.mjs";
+import { researchRoute, researchStartDetails, researchHandoffErrors, routeResearch, researchStale, researchQuestions, latestResearchApproval, setAsideResearch, researchVsPlan, researchOutOfScope } from "./research.mjs";
+import { parseRoadmap, sliceDependencies } from "../roadmap.mjs";
+import { onboardStartCheck, onboardStartDetails, onboardHandoffErrors, techStackHandoffErrors, bootstrapperHandoffErrors, routeOnboard, routeTechStack, routeBootstrap, STEP_ALIASES, ONBOARD_STEPS } from "./onboard.mjs";
+
+/** Step catalogue: which stages each skill may start in (§6). */
+export const STEPS = {
+  ticket: { skill: "cp-ticket", stages: ["shaping", "requirements"], m1: true },
+  plan: { skill: "cp-plan", stages: ["planning"], m1: true },
+  "plan-review": { skill: "cp-plan-review", stages: ["plan-review"], m1: true },
+  implement: { skill: "cp-implement", stages: ["implementing"], m1: true },
+  tdd: { skill: "cp-tdd", stages: ["implementing"], m1: true },
+  "impl-review": { skill: "cp-impl-review", stages: ["pr-checks"], m1: true },
+  qa: { skill: "cp-qa", stages: ["pr-checks"], m1: true },
+  shape: { skill: "cp-shape", stages: ["baseline", "shaping"], m1: true, row: "S07" },
+  prd: { skill: "cp-prd", stages: ["baseline", "requirements"], m1: true, row: "S08" },
+  roadmap: { skill: "cp-roadmap", stages: ["sequencing", "requirements", "requirements-approval"], m1: true, row: "S09" },
+  research: { skill: "cp-research", stages: ["research", "planning"], m1: true, row: "S10" },
+  onboard: { skill: "cp-onboard", stages: ["entry"], m1: true, row: "S12" },
+  "tech-stack-selector": { skill: "cp-tech-stack-selector", stages: ["entry"], m1: true, row: "S12" },
+  bootstrapper: { skill: "cp-bootstrapper", stages: ["entry"], m1: true, row: "S12" },
+};
+
+function ticketEditedSinceApproval(ctx) {
+  const tp = join(ctx.dir, "requirements", "ticket.md");
+  return ctx.run.pins.requirements && existsSync(tp) && fileHash(tp) !== ctx.run.pins.requirements;
+}
+/** AS-02, §7.1: The approval covers the PRD and ticket pair, so a PRD edited after the freeze voids it exactly as a ticket edit does. */
+function prdEditedSinceApproval(ctx) {
+  const pp = join(ctx.root, PRD_PATH);
+  if (!ctx.run.pins.requirements) return false;
+  if (ctx.run.pins.prd && existsSync(pp) && fileHash(pp) !== ctx.run.pins.prd) return true;
+  // The delta frozen with the pair is part of it.
+  const frozen = frozenPrdChange(ctx);
+  const pc = join(ctx.dir, "discovery", "prd-change.md");
+  return Boolean(frozen && (!existsSync(pc) || fileHash(pc) !== frozen.sha256));
+}
+
+function attemptNumber(ctx, stepKey) {
+  const re = new RegExp(`-${stepKey}-a\\d+$`);
+  return ctx.events().filter((e) => e.type === "ATTEMPT_STARTED" && e.kind === "skill" && re.test(e.attempt)).length + 1;
+}
+
+// ---------------------------------------------------------------- cp start
+
+export function cmdStart(ctx, step, stepArg) {
+  assertEnabled(ctx.root, ctx.id);
+  step = STEP_ALIASES[step] || step;
+  const def = STEPS[step];
+  if (!def) throw new CpError("usage", "usage", `unknown step "${step}"; one of ${Object.keys(STEPS).join(", ")}`);
+  if (!def.m1) throw reject("not-in-m1", `${def.skill} is not enabled in this runner; it rejects the step`);
+  const r = ctx.run;
+  if (ctx.openAttempt()) throw reject("attempt-open", `attempt ${r.attempt.id} is unfinished; run cp gate ${ctx.id} ${r.attempt.skill ? r.attempt.skill.replace(/^cp-/, "") : ""} or cp resume ${ctx.id}`);
+  if (!def.stages.includes(r.stage)) {
+    throw reject("out-of-order", `${def.skill} cannot start in stage ${r.stage} (allowed: ${def.stages.join(", ")})`, { next: nextHint(ctx) });
+  }
+  // cp-roadmap runs in sequencing. Before the freeze it may also run once to re-pin a roadmap that changed after the slice was selected
+  // (another change closed and moved a status): the exact hashes in the ticket and the approval would otherwise never match again.
+  const roadmapResync = step === "roadmap" && r.stage !== "sequencing";
+  if (roadmapResync && !(latestSelection(ctx.events()) && roadmapDrift(ctx))) {
+    throw reject("out-of-order", `cp-roadmap starts in stage sequencing (the run is in ${r.stage}); before the freeze it re-pins the roadmap only when ${ROADMAP_PATH} no longer matches the revision pinned at D3, which it does`, { next: nextHint(ctx) });
+  }
+  // cp-prd has its own start rules (baseline PRD, or a change revision after prd-change-required); they decide the run status check too.
+  const prdMode = step === "prd" ? prdStartMode(ctx).mode : null;
+  const prChecksParallel = r.stage === "pr-checks" && r.status === "waiting" && ["impl-review", "qa"].includes(step);
+  // cp-shape may start while the baseline waits for a PRD that does not exist yet.
+  const shapeAtBaseline = step === "shape" && r.stage === "baseline" && r.status === "waiting" && r.blocker?.code === "prd-missing";
+  // At the baseline only an idea can be shaped. A ticket or spec with no PRD goes to cp-prd.
+  if (step === "shape" && r.stage === "baseline" && r.source.kind !== "idea") {
+    throw reject("out-of-order", `cp-shape at the baseline is only for an idea source; this run's source is ${r.source.kind}:${r.source.ref}. cp start ${ctx.id} prd builds ${PRD_PATH} from the repository docs and a gap questionnaire (or write it by hand with status reviewed or locked, then cp gate ${ctx.id} baseline)`, { next: `cp start ${ctx.id} prd` });
+  }
+  if (step === "shape" && r.stage === "baseline" && prdApproved(ctx)) {
+    throw reject("out-of-order", `an approved PRD exists at ${PRD_PATH}; run cp gate ${ctx.id} baseline first`, { next: `cp gate ${ctx.id} baseline` });
+  }
+  // A resync runs only when the run is active, or waiting for the approval or a dependency. It never clears another blocker.
+  if (roadmapResync && !(r.status === "active" || (r.status === "waiting" && ["approval-pending", "dependency-unmet"].includes(r.blocker?.code)))) {
+    throw reject("not-active", `run is ${r.status}${r.blocker ? ` (${r.blocker.code}: ${r.blocker.detail})` : ""}; a roadmap resync does not clear another blocker; clear it with: ${r.blocker?.clearedBy || "cp resume"}`);
+  }
+  // The onboarding steps run in a blocked entry (onboarding-required) as well as an active one.
+  const onboardStep = ONBOARD_STEPS.includes(step);
+  const entryOnboarding = onboardStep && r.status === "blocked" && r.blocker?.code === "onboarding-required";
+  if (onboardStep) onboardStartCheck(ctx, step, (code, msg, extra) => reject(code, msg, extra));
+  if (r.status !== "active" && !prChecksParallel && !shapeAtBaseline && step !== "prd" && !roadmapResync && !entryOnboarding) {
+    throw reject("not-active", `run is ${r.status}${r.blocker ? ` (${r.blocker.code}: ${r.blocker.detail})` : ""}; clear it with: ${r.blocker?.clearedBy || "cp resume"}`);
+  }
+  // The product-gap route is enforced, not advisory. While shaping says cp-shape is next, cp-ticket cannot start.
+  if (step === "ticket" && r.stage === "shaping" && shapingStep(ctx) === "shape") {
+    throw reject("out-of-order", `cp-shape is the next step in shaping (a product gap was routed back, or the idea is not shaped yet); cp start ${ctx.id} shape`, { next: `cp start ${ctx.id} shape` });
+  }
+  // While a PRD change is pending (cp-ticket stopped, or the pair was rejected after a revision) the ticket waits for cp-prd.
+  if (step === "ticket" && prdChangePending(ctx) && !notesEditedSinceD2(ctx)) {
+    throw reject("out-of-order", `a PRD change is pending: cp start ${ctx.id} prd (cp-prd revises from the pinned PRD); the ticket follows after`, { next: `cp start ${ctx.id} prd` });
+  }
+  // Nothing to shape means no attempt: a ticket or spec run in shaping can start cp-shape only when a gap or a re-shape was routed back.
+  if (step === "shape" && r.stage === "shaping" && r.source.kind !== "idea" && shapingStep(ctx) !== "shape") {
+    throw reject("out-of-order", `nothing to shape: this run's source is ${r.source.kind} and no product gap or re-shape was routed back; cp start ${ctx.id} ticket`, { next: `cp start ${ctx.id} ticket` });
+  }
+  let stepKey = step, mode = null, intent = def.skill;
+  // cp-research runs in stage research (after an approved proposal), or directly from planning by the operator.
+  const researchDirect = step === "research" && r.stage === "planning";
+  if (step === "research" && !researchDirect && researchRoute(ctx) === "approved") {
+    const extra = researchOutOfScope(ctx);
+    if (extra.length) throw reject("research-scope-changed", `${extra.join(", ")} ${extra.length > 1 ? "are" : "is"} open for cp-research but the research approval does not cover ${extra.length > 1 ? "them" : "it"}`, { next: `cp approve ${ctx.id} research --reject --approver "<name>" (then a direct cp start ${ctx.id} research, or cp-plan proposes again and a human approves the new set)` });
+  }
+  if (step === "plan-review" || step === "implement" || step === "tdd") {
+    const off = researchVsPlan(ctx);
+    if (off) throw reject("stale-research", off, { next: `cp start ${ctx.id} research` });
+  }
+  if (step === "plan") {
+    const stale = researchStale(ctx);
+    if (stale) throw reject("stale-research", `${stale}; the plan must cite the research hash the gate pinned`, { next: `cp start ${ctx.id} research` });
+  }
+  if (step === "plan" && ticketEditedSinceApproval(ctx)) {
+    throw reject("stale-requirements", "requirements/ticket.md changed after approval; approve the new revision first (AS-06)", { next: `cp approve ${ctx.id} requirements` });
+  }
+  if (step === "plan" && prdEditedSinceApproval(ctx)) {
+    throw reject("stale-requirements", `${PRD_PATH} changed after the requirements approval (the approval covers the ticket and PRD pair); approve the new pair first (AS-02, AS-06)`, { next: `cp approve ${ctx.id} requirements` });
+  }
+  if (step === "plan" && roadmapEditedSinceApproval(ctx)) {
+    throw reject("stale-requirements", `${ROADMAP_PATH} changed after the requirements approval (the approval covers the roadmap revision it pins, §7.1)`, { next: `restore ${ROADMAP_PATH} to the pinned revision ${String(ctx.run.pins.roadmap).slice(7, 19)}, or let cp-plan stop with roadmap-change so that cp-roadmap revises it and a new pair is approved` });
+  }
+  if (step === "implement" || step === "tdd") {
+    if (r.repair) {
+      if (stepArg && stepArg !== r.repair.step) throw reject("out-of-order", `a ${r.repair.kind} repair (${r.repair.step}) is pending; ${stepArg} cannot start`);
+      if (step !== "implement") throw reject("wrong-skill", "repairs run through cp-implement");
+      stepKey = r.repair.step;
+      mode = r.repair.mode;
+    } else {
+      const next = nextPlanStep(ctx);
+      if (!next) throw reject("out-of-order", "every plan step already has a checkpoint");
+      if (stepArg && stepArg !== next.id) throw reject("out-of-order", `${stepArg} cannot start: the first unfinished step is ${next.id} (AS-08)`);
+      const phase = parsePlanPhases(planText(ctx)).find((p) => p.id === next.id);
+      if (phase?.skill && phase.skill !== step) throw reject("wrong-skill", `${next.id} declares Skill: ${phase.skill}, not ${step}`);
+      stepKey = next.id;
+      mode = existsSync(join(ctx.dir, "handoffs")) && readdirSync(join(ctx.dir, "handoffs")).some((f) => f.startsWith(`${next.id}-a`)) ? "resume" : "initial";
+    }
+    intent = `${def.skill} ${stepKey}`;
+  } else if (stepArg) {
+    throw new CpError("usage", "usage", `${step} takes no step argument`);
+  }
+  if (step === "impl-review" || step === "qa") {
+    if (!r.pr.headSha) throw reject("out-of-order", "no published PR head yet");
+  }
+  const n = attemptNumber(ctx, stepKey);
+  ctx.run.currentStep = stepKey;
+  const details = { stepKey };
+  if (step === "implement" || step === "tdd") {
+    const wtp = worktreePath(ctx);
+    const last = r.worktree.lastCheckpoint || r.repository.baseSha;
+    const wh = G.headSha(wtp);
+    if (!onlyContextSince(ctx, last, wh)) throw reject("worktree-moved", `worktree HEAD ${wh.slice(0, 7)} is not the last checkpoint ${last.slice(0, 7)} plus context-only commits`);
+    details.parent = wh;
+  }
+  if (step === "impl-review" || step === "qa") details.headSha = r.pr.headSha;
+  if (step === "prd") { details.mode = prdMode; details.prdBefore = prdSnapshot(ctx, prdMode); }
+  if (onboardStep) Object.assign(details, onboardStartDetails(ctx, step));
+  if (step === "research") Object.assign(details, researchStartDetails(ctx, researchDirect ? "direct" : researchRoute(ctx)));
+  if (step === "roadmap") {
+    const rd = roadmapStartDetails(ctx);
+    if (rd.blocked) throw new CpError("block", rd.blocked.code, rd.blocked.detail, { next: rd.blocked.clearedBy });
+    Object.assign(details, rd);
+  }
+  ctx.beginAttempt({ id: `${step}-${stepKey}-a${n}`, kind: "skill", intent, step: stepKey, skill: def.skill, number: n, mode, handoffRepairs: 0, details });
+  if (researchDirect) {
+    ctx.event("RESEARCH_STARTED", { attempt: ctx.run.attempt.id, route: "direct", questions: details.questions });
+    ctx.setState({ stage: "research", status: "active", currentStep: "research" }, "research started by the operator (direct invocation)");
+  }
+  const where = step === "implement" || step === "tdd" || step === "plan" ? ` in the worktree ${r.worktree.path}` : "";
+  return result("start", "pass", {
+    reasons: [`attempt ${ctx.run.attempt.id} recorded`],
+    next: `run ${def.skill}${mode ? ` (mode ${mode})` : ""} for ${stepKey}${where}; it writes handoffs/${stepKey}-a${n}.json; then cp gate ${ctx.id} ${step}`,
+  });
+}
+
+function lastSkill(ctx, skill) {
+  const a = ctx.run.attempt;
+  return Boolean(a && a.kind === "skill" && a.finishedAt && a.skill === skill);
+}
+
+function lastShape(ctx) {
+  const a = ctx.run.attempt;
+  return Boolean(a && a.kind === "skill" && a.finishedAt && a.skill === "cp-shape");
+}
+
+export function nextHint(ctx) {
+  const r = ctx.run;
+  const map = {
+    sequencing: `cp start ${ctx.id} roadmap`,
+    baseline: lastShape(ctx) ? `cp start ${ctx.id} shape` : lastSkill(ctx, "cp-prd") ? `cp start ${ctx.id} prd` : `cp gate ${ctx.id} baseline`, shaping: `cp start ${ctx.id} ${shapingStep(ctx)}`, requirements: prdChangePending(ctx) ? `cp start ${ctx.id} prd` : `cp start ${ctx.id} ticket`,
+    "requirements-approval": `cp approve ${ctx.id} requirements`, entry: `cp gate ${ctx.id} entry`, planning: `cp start ${ctx.id} plan`, research: `cp start ${ctx.id} research`,
+    "plan-review": `cp start ${ctx.id} plan-review`, "plan-approval": `cp approve ${ctx.id} plan`, implementing: `cp start ${ctx.id} implement`,
+    verifying: `cp verify ${ctx.id}`, publishing: `cp publish ${ctx.id}`, "pr-checks": `cp ci / cp start impl-review / cp ready ${ctx.id}`,
+    "ready-for-human-approval": "a human reviews and merges the PR, then cp close", closed: "—",
+  };
+  if (r.attempt && !r.attempt.finishedAt) return `finish attempt ${r.attempt.id}: cp gate ${ctx.id} ${(r.attempt.skill || r.attempt.kind).replace(/^cp-/, "")} or cp resume ${ctx.id}`;
+  if (r.status === "waiting" || r.status === "blocked") return r.blocker.clearedBy;
+  return map[r.stage] || "cp status";
+}
+
+// ---------------------------------------------------------------- cp gate <skill>
+
+const REQUIRED_INPUTS = {
+  ticket: () => [],
+  shape: () => [],
+  prd: () => [],
+  roadmap: () => [],
+  research: () => [],
+  onboard: () => [],
+  "tech-stack-selector": () => [],
+  bootstrapper: () => [],
+  plan: (ctx) => [`${ctx.handoffDirName()}/requirements.md`],
+  "plan-review": () => ["plan.md"],
+  implement: () => ["plan.md"],
+  tdd: () => ["plan.md"],
+  "impl-review": (ctx) => ["plan.md", `${ctx.handoffDirName()}/requirements.md`],
+  qa: (ctx) => ["plan.md", `${ctx.handoffDirName()}/requirements.md`],
+};
+
+function pinnedMap(ctx) {
+  const p = ctx.run.pins, hd = ctx.handoffDirName(), m = {};
+  if (p.requirements) m[`${hd}/requirements.md`] = p.requirements;
+  if (p.prd) { m[`${hd}/prd.md`] = p.prd; m[PRD_PATH] = p.prd; }
+  if (p.roadmap) m[`${hd}/roadmap.md`] = p.roadmap;
+  if (p.plan) m["plan.md"] = p.plan;
+  return m;
+}
+
+/** Snapshot of everything a handoff repair pass must not touch (Shared Contracts §4, skill handoff). */
+function repairBaseline(ctx, h, wt) {
+  const outputs = {};
+  for (const o of h?.outputs || []) outputs[o.path] = revisionOf(ctx, o.path);
+  let tree = null;
+  if (wt) {
+    G.git(wt, ["add", "-A"]);
+    tree = G.git(wt, ["write-tree"]);
+    G.unstageAll(wt);
+  }
+  return { outputs, tree };
+}
+
+export function cmdGateSkill(ctx, step) {
+  assertEnabled(ctx.root, ctx.id);
+  step = STEP_ALIASES[step] || step;
+  const def = STEPS[step];
+  if (!def) throw new CpError("usage", "usage", `unknown gate "${step}"`);
+  if (!def.m1) throw reject("not-in-m1", `${def.skill} is not enabled in this runner`);
+  const a = ctx.openAttempt();
+  if (!a) throw reject("no-attempt", `no open attempt; start one with cp start ${ctx.id} ${step}`);
+  if (a.kind === "checkpoint" && (step === "implement" || step === "tdd")) throw reject("attempt-open", `checkpoint for ${a.step} is unfinished; run cp resume ${ctx.id}`);
+  if (a.kind !== "skill" || a.skill !== def.skill) throw reject("wrong-attempt", `the open attempt is ${a.id}, not ${def.skill}`);
+  const file = `handoffs/${a.step}-a${a.number}.json`;
+  if (!existsSync(join(ctx.dir, file))) throw reject("no-handoff", `${file} not written yet; the skill writes it when it stops`);
+  let h;
+  try {
+    h = readJson(join(ctx.dir, file));
+  } catch (e) {
+    h = null;
+  }
+  const isImpl = step === "implement" || step === "tdd";
+  const wt = isImpl ? worktreePath(ctx) : null;
+  let actualDiff;
+  if (isImpl && h && h.status === "completed") {
+    actualDiff = G.stagedChanges(wt, a.details.parent).map((c) => c.path);
+    G.unstageAll(wt);
+  }
+  const errors = h ? validateHandoff(h, {
+    run: ctx.run, attempt: a, expectedSkill: def.skill,
+    ledgerIds: new Set(ctx.ledger().questions.map((q) => q.id)),
+    revisionOf: (p) => revisionOf(ctx, p), pinned: pinnedMap(ctx),
+    requiredInputs: REQUIRED_INPUTS[step](ctx), actualDiff,
+  }) : [`${file} is not valid JSON`];
+
+  if (h && !errors.length && step === "research") errors.push(...researchHandoffErrors(ctx, h));
+  if (h && !errors.length && step === "onboard") errors.push(...onboardHandoffErrors(ctx, h));
+  if (h && !errors.length && step === "tech-stack-selector") errors.push(...techStackHandoffErrors(ctx, h));
+  if (h && !errors.length && step === "bootstrapper") errors.push(...bootstrapperHandoffErrors(ctx, h));
+  if (h && !errors.length && (step === "ticket" || step === "shape" || step === "prd" || step === "roadmap")) errors.push(...discoveryHandoffErrors(ctx, step, h));
+
+  if (a.handoffRepairs === 1 && a.repairBaseline) {
+    // The repair pass may modify only the handoff file.
+    const now = repairBaseline(ctx, h, wt);
+    const touched = Object.entries(a.repairBaseline.outputs).filter(([p, s]) => now.outputs[p] !== undefined && now.outputs[p] !== s).map(([p]) => p);
+    if (a.repairBaseline.tree && now.tree !== a.repairBaseline.tree) touched.push("(worktree)");
+    if (touched.length) errors.push(`the repair pass changed files other than the handoff: ${touched.join(", ")}`);
+  }
+
+  if (errors.length) {
+    ctx.event("HANDOFF_INVALID", { attempt: a.id, file, errors, repairPass: a.handoffRepairs });
+    atomicWrite(join(ctx.dir, file.replace(/\.json$/, ".errors.json")), JSON.stringify({ file, errors, at: nowIso() }, null, 2) + "\n");
+    if (a.handoffRepairs === 0) {
+      a.handoffRepairs = 1;
+      a.repairBaseline = repairBaseline(ctx, h, wt);
+      ctx.save();
+      return result("handoff", "return", { code: "handoff-invalid", reasons: errors, next: `one repair pass: fix only ${file} (errors in ${file.replace(/\.json$/, ".errors.json")}), then cp gate ${ctx.id} ${step}` });
+    }
+    ctx.finishAttempt("handoff-invalid");
+    ctx.block("handoff-invalid", `second invalid handoff for ${a.id}`, `inspect ${file}; restart with cp resume ${ctx.id} --clear and a new attempt`, errors.map((e) => ({ error: e })));
+    return result("handoff", "block", { code: "handoff-invalid", reasons: errors });
+  }
+  ctx.event("HANDOFF_VALIDATED", { attempt: a.id, file, sha256: fileHash(join(ctx.dir, file)), status: h.status });
+  ctx.run.skillHashes[h.skill] = h.skillHash;
+  for (const u of h.untrustedInstructions) ctx.event("UNTRUSTED_INSTRUCTION_LOGGED", { attempt: a.id, source: u.source, text: u.text });
+  // No save here: a later reject must leave run.json unchanged; routing persists skillHashes.
+  const href = { path: file, sha256: fileHash(join(ctx.dir, file)) };
+  switch (step) {
+    case "ticket": ctx.finishAttempt(h.status); return routeTicket(ctx, h);
+    case "shape": ctx.finishAttempt(h.status); return routeShape(ctx, h);
+    case "prd": ctx.finishAttempt(h.status); return routePrd(ctx, h);
+    case "roadmap": ctx.finishAttempt(h.status); return routeRoadmap(ctx, h);
+    case "research": ctx.finishAttempt(h.status); return routeResearch(ctx, h);
+    case "onboard": ctx.finishAttempt(h.status); return routeOnboard(ctx, h);
+    case "tech-stack-selector": ctx.finishAttempt(h.status); return routeTechStack(ctx, h);
+    case "bootstrapper": ctx.finishAttempt(h.status); return routeBootstrap(ctx, h);
+    case "plan": return routePlan(ctx, h);
+    case "plan-review": return routePlanReview(ctx, h);
+    case "implement": case "tdd": return checkpoint(ctx, h, href);
+    case "impl-review": return routeImplReview(ctx, h);
+    case "qa": return routeQa(ctx, h);
+  }
+}
+
+// ---------------------------------------------------------------- plan (I2)
+
+function routePlan(ctx, h) {
+  if (h.status === "needs-input" && h.proposal === "research") {
+    ctx.finishAttempt("research-proposed");
+    ctx.wait("research-proposed", `cp-plan proposes research for ${h.questions.join(", ") || "recorded questions"}`, `cp approve ${ctx.id} research --approver "<name>" (or --reject to decline)`, "approver");
+    return result("I2", "wait", { code: "research-proposed", next: ctx.run.blocker.clearedBy });
+  }
+  if (h.status !== "completed") {
+    ctx.finishAttempt(h.status);
+    const b = h.blockers[0] || { code: "needs-input", detail: "plan needs input" };
+    if (b.code === "product-decision" || b.code === "roadmap-change") return returnToDiscovery(ctx, b.code === "product-decision" ? "shaping" : "sequencing", b.detail);
+    if (h.status === "needs-input") {
+      ctx.wait("question-open", b.detail, `cp answer ${ctx.id} <Q-id> …, then cp start ${ctx.id} plan`, "approver");
+      return result("I2", "wait", { code: "question-open" });
+    }
+    ctx.block(b.code, b.detail);
+    return result("I2", "block", { code: b.code, reasons: [b.detail] });
+  }
+  if (ticketEditedSinceApproval(ctx)) {
+    throw reject("stale-requirements", "requirements/ticket.md changed after approval; the plan gate refuses the stale requirements hash until a new approval exists (AS-06)", { next: `cp approve ${ctx.id} requirements` });
+  }
+  if (prdEditedSinceApproval(ctx)) {
+    throw reject("stale-requirements", `${PRD_PATH} changed after the requirements approval; the plan gate refuses the stale PRD hash until a new approval of the pair exists (AS-02)`, { next: `cp approve ${ctx.id} requirements` });
+  }
+  if (roadmapEditedSinceApproval(ctx)) {
+    throw reject("stale-requirements", `${ROADMAP_PATH} changed after the requirements approval; the plan gate refuses the stale roadmap hash (§7.1)`, { next: `restore ${ROADMAP_PATH} to the pinned revision, or let cp-plan stop with roadmap-change` });
+  }
+  const staleRes = researchStale(ctx);
+  if (staleRes) throw reject("stale-research", `${staleRes}; the plan gate refuses a plan that cites it until cp-research has run again`, { next: `cp start ${ctx.id} research` });
+  const hd = ctx.handoffDirName();
+  // The frozen roadmap copy is part of the approved snapshot, like requirements.md.
+  if (ctx.run.pins.roadmap && existsSync(join(ctx.dir, hd, "roadmap.md")) && fileHash(join(ctx.dir, hd, "roadmap.md")) !== ctx.run.pins.roadmap) {
+    ctx.finishAttempt("snapshot-tampered");
+    ctx.block("snapshot-tampered", `${hd}/roadmap.md no longer matches the frozen hash`);
+    return result("I2", "block", { code: "snapshot-tampered" });
+  }
+  if (fileHash(join(ctx.dir, hd, "requirements.md")) !== ctx.run.pins.requirements) {
+    ctx.finishAttempt("snapshot-tampered");
+    ctx.block("snapshot-tampered", `${hd}/requirements.md no longer matches the frozen hash`);
+    return result("I2", "block", { code: "snapshot-tampered" });
+  }
+  const profile = loadProfile(ctx).profile;
+  const acs = parseTicket(readText(join(ctx.dir, hd, "requirements.md"))).acs;
+  const research = existsSync(join(ctx.dir, "research.md")) ? fileHash(join(ctx.dir, "research.md")) : null;
+  const hj = frozenHandoff(ctx);
+  const v = validatePlan(planText(ctx), { requirementsHash: ctx.run.pins.requirements, baseSha: ctx.run.repository.baseSha, researchHash: research, acs, profile, roadmapHash: ctx.run.pins.roadmap || null, milestone: hj?.milestone ?? null, slice: hj?.slice ?? null });
+  ctx.finishAttempt(v.errors.length ? "plan-invalid" : "completed");
+  if (v.errors.length) {
+    ctx.event("GUARD_RESULT", { gate: "I2", result: "return", reasons: v.errors, qaStates: v.qaStates });
+    return result("I2", "return", { code: "plan-invalid", reasons: v.errors, qaStates: v.qaStates, next: `cp start ${ctx.id} plan` });
+  }
+  ctx.run.pins.plan = v.hash;
+  ctx.run.pins.planReview = null;
+  ctx.event("GUARD_RESULT", { gate: "I2", result: "pass", plan: v.hash, qaStates: v.qaStates });
+  ctx.setState({ stage: "plan-review", status: "active" }, "plan passes I2");
+  return result("I2", "pass", { evidence: [{ path: "plan.md", sha256: v.hash }], qaStates: v.qaStates, next: `cp start ${ctx.id} plan-review   (fresh session)` });
+}
+
+export function returnToDiscovery(ctx, stage, why) {
+  // An invalid ledger cannot take the gap. Block with ledger-invalid before anything is invalidated or moved.
+  if (stage === "shaping" || stage === "sequencing") {
+    let lerr;
+    try { lerr = validateLedger(ctx.ledger()); } catch (e) { lerr = [e.message]; }
+    if (lerr.length) {
+      ctx.block("ledger-invalid", `discovery/questions.json invalid, so the ${stage === "shaping" ? "product gap" : "roadmap change"} could not be recorded as a question: ${lerr.join("; ")}`, `repair discovery/questions.json by hand, then cp resume ${ctx.id} --clear and cp start ${ctx.id} plan again`);
+      return result("I2", "block", { code: "ledger-invalid", reasons: lerr });
+    }
+  }
+  ctx.run.pins.plan = null;
+  ctx.run.pins.planReview = null;
+  ctx.run.repair = null;
+  // §6.1: The frozen snapshot, plan, approvals, reviews and evidence stay on disk as history and stop
+  // satisfying gates (every gate binds to a pin or a plan hash). A later freeze goes to handoff-r<k>/ because
+  // handoffRevision is never reset. The gap becomes a blocking ledger question if none is open (§6 "Recorded question").
+  const gapQuestion = recordGapQuestion(ctx, why, stage === "sequencing" ? "roadmap" : "product");
+  // §6.1: A return to sequencing cancels the slice selection until cp-roadmap selects again.
+  if (stage === "sequencing") ctx.event("GUARD_RESULT", { gate: "D3", result: "return", code: "roadmap-change", reasons: [why], from: "planning" });
+  ctx.event("INVALIDATED", { what: ["requirements-approval", "snapshot", "plan", "plan-approval", "reviews", "evidence"], why, keptAsHistory: ctx.handoffDirName(), nextFreeze: `handoff-r${ctx.run.handoffRevision + 1}`, ...(gapQuestion ? { question: gapQuestion } : {}) });
+  ctx.setState({ stage, status: "active", currentStep: null }, why);
+  return result("I2", "return", { code: "return-to-discovery", reasons: [why], next: stage === "shaping" ? `cp start ${ctx.id} shape   (open blocking question${gapQuestion ? ` ${gapQuestion}` : ""}; the next freeze is handoff-r${ctx.run.handoffRevision + 1}/)` : `cp start ${ctx.id} roadmap   (open blocking question${gapQuestion ? ` ${gapQuestion}` : ""}; cp-roadmap revises the roadmap and selects the slice; the next freeze is handoff-r${ctx.run.handoffRevision + 1}/${needsRetire(ctx) ? `; the old worktree is retired first: cp retire ${ctx.id}` : ""})` });
+}
+
+// ---------------------------------------------------------------- plan review (I3)
+
+function routePlanReview(ctx, h) {
+  if (h.status !== "completed") {
+    ctx.finishAttempt(h.status);
+    ctx.block(h.blockers[0]?.code || "review-blocked", h.blockers[0]?.detail || "plan review did not complete");
+    return result("I3", "block", { code: ctx.run.blocker.code });
+  }
+  const out = h.outputs.find((o) => /^reviews\/plan-review-r\d+\.md$/.test(o.path));
+  if (!out) throw reject("no-report", "the handoff lists no reviews/plan-review-r<k>.md output");
+  const rep = parseReview(readText(join(ctx.dir, out.path)), "plan");
+  const cur = currentPlanHash(ctx);
+  if (cur !== ctx.run.pins.plan) {
+    ctx.finishAttempt("plan-changed");
+    ctx.run.pins.plan = null;
+    ctx.event("INVALIDATED", { what: ["plan-pin"], why: "plan.md changed after the plan gate" });
+    ctx.setState({ stage: "planning", status: "active" }, "plan changed after the plan gate");
+    return result("I3", "return", { code: "plan-changed", next: `cp start ${ctx.id} plan` });
+  }
+  const reviewed = rep.header["plan sha256"];
+  if (rep.errors.length) throw reject("report-invalid", `plan review report does not parse: ${rep.errors.join("; ")}`);
+  if (reviewed !== ctx.run.pins.plan) throw reject("stale-review", `report reviews plan ${reviewed || "(no Plan sha256 header)"}, current plan is ${ctx.run.pins.plan} (§5 I3)`);
+  ctx.finishAttempt("completed");
+  ctx.run.pins.planReview = fileHash(join(ctx.dir, out.path));
+  ctx.event("GUARD_RESULT", { gate: "I3", result: "pass", report: out.path, blocking: rep.blocking.map((f) => f.id) });
+  ctx.setState({ stage: "plan-approval" }, "report on the current hash");
+  const next = rep.blocking.length
+    ? `blocking findings ${rep.blocking.map((f) => f.id).join(", ")}: cp approve ${ctx.id} plan --reject --approver "<name>" and revise`
+    : `cp approve ${ctx.id} plan --approver "<name>"`;
+  ctx.wait("approval-pending", "the reviewed plan awaits a human approver", next, "approver");
+  return result("I3", "pass", { evidence: [{ path: out.path, sha256: ctx.run.pins.planReview }], next });
+}
+
+// ---------------------------------------------------------------- checkpoint (I5, §7.2)
+
+export function checkpoint(ctx, h, href) {
+  const a = ctx.run.attempt;
+  const step = a.step;
+  if (h.status !== "completed") {
+    ctx.finishAttempt(h.status);
+    const b = h.blockers[0] || { code: "needs-input", detail: "implementation needs input" };
+    if (b.code === "needs-replan") {
+      ctx.run.pins.plan = null;
+      ctx.run.pins.planReview = null;
+      // The repair that asked for a replan is over (its budget stays spent, §6.1); the new plan's steps run next.
+      const repair = ctx.run.repair;
+      ctx.run.repair = null;
+      ctx.event("INVALIDATED", { what: ["plan-approval", "reviews", "qa", "ci"], why: b.detail, ...(repair ? { repairClosed: repair.step } : {}) });
+      ctx.setState({ stage: "planning", status: "active" }, "repair needs a different plan");
+      return result("I5", "return", { code: "needs-replan", next: `cp start ${ctx.id} plan` });
+    }
+    ctx.block(b.code, b.detail);
+    return result("I5", "block", { code: b.code, reasons: [b.detail] });
+  }
+  const wt = worktreePath(ctx);
+  const parent = a.details.parent;
+  if (G.headSha(wt) !== parent) {
+    ctx.finishAttempt("skill-committed");
+    ctx.block("skill-committed", `worktree HEAD moved from ${parent.slice(0, 7)}; skills must not commit (§1)`);
+    return result("I5", "block", { code: "skill-committed" });
+  }
+  const profile = loadProfile(ctx).profile;
+  const text = planText(ctx);
+  if (planRevisionHash(text) !== ctx.run.pins.plan) {
+    ctx.finishAttempt("plan-changed");
+    ctx.block("plan-changed", "plan.md text changed after approval; only Progress rows may change during implementation");
+    return result("I5", "block", { code: "plan-changed" });
+  }
+  const changes = G.stagedChanges(wt, parent);
+  const scope = classifyScope(ctx, profile, changes, text);
+  ctx.event("GUARD_RESULT", { gate: "scope", result: scope.result, classified: scope.classified });
+  // A prohibited path blocks first; the red and green gate answers before a scope wait.
+  let runnerGreen = null;
+  if (a.skill === "cp-tdd" && /^P\d+$/.test(step) && scope.result !== "block") {
+    let tg;
+    try { tg = tddGate(ctx, h, { profile, planText: text, changes, tree: G.git(wt, ["write-tree"]), wt, parent }); } catch (e) { tg = { errors: [`the red and green evidence could not be checked: ${e.message}`] }; }
+    if (tg.errors.length) {
+      G.unstageAll(wt);
+      ctx.finishAttempt("tdd-evidence-invalid");
+      ctx.event("GUARD_RESULT", { gate: "I5", result: "return", code: "tdd-evidence-invalid", reasons: tg.errors });
+      return result("I5", "return", { code: "tdd-evidence-invalid", reasons: tg.errors, next: `cp start ${ctx.id} tdd ${step}  (resume mode; the evidence is recorded by cp-tdd's red and green commands)` });
+    }
+    runnerGreen = tg.runnerGreen;
+  }
+  if (scope.result !== "pass") {
+    G.unstageAll(wt);
+    const bad = scope.classified.filter((c) => c.cls !== "allowed");
+    if (scope.result === "block") {
+      ctx.finishAttempt("scope-prohibited");
+      ctx.block("scope-prohibited", `prohibited paths changed: ${bad.filter((c) => c.cls === "prohibited").map((c) => c.path).join(", ")}`, "revert the prohibited changes and restart the step (cp resume --clear), or replan", bad);
+      return result("scope", "block", { code: "scope-prohibited", reasons: bad.map((c) => `${c.path}: ${c.cls} (${c.why})`) });
+    }
+    ctx.wait("scope-extension-required", `paths need a scope extension: ${bad.map((c) => c.path).join(", ")}`, `cp approve ${ctx.id} scope-extension --scope "<globs>" --approver "<name>", then cp checkpoint ${ctx.id}; or replan`, "approver", bad);
+    return result("scope", "wait", { code: "scope-extension-required", reasons: bad.map((c) => `${c.path}: ${c.cls}`) });
+  }
+  const isPlanStep = /^P\d+$/.test(step);
+  if (isPlanStep) {
+    const s = planSteps(ctx).find((x) => x.id === step);
+    const pending = s.rows.filter((r) => r.kind === "automated" && !r.done);
+    if (pending.length) {
+      G.unstageAll(wt);
+      ctx.finishAttempt("rows-unflipped");
+      return result("I5", "return", { code: "rows-unflipped", reasons: pending.map((r) => `${r.id} ${r.title} is not flipped`), next: `cp start ${ctx.id} ${parsePlanPhases(text).find((p) => p.id === step)?.skill || "implement"} ${step}  (resume mode)` });
+    }
+  }
+  // Commit: intent first (§8.1), then mirror and commit with the CP-Step trailer.
+  const skillAttempt = { ...a, repairBaseline: null };
+  ctx.finishAttempt("handoff-valid");
+  ctx.beginAttempt({ id: `checkpoint-${step}-${a.number}`, kind: "checkpoint", intent: `checkpoint commit ${step}`, step, details: { parent, handoff: href, changedFiles: changes.map((c) => c.path), scope: scope.classified, skillAttempt, ...(a.skill === "cp-tdd" ? { tdd: tddRecord(ctx, h), runnerGreen } : {}) } }, "COMMIT_INTENDED");
+  mirror(ctx, profile);
+  G.git(wt, ["add", "-A"]);
+  const phaseName = isPlanStep ? (parsePlanPhases(text).find((p) => p.id === step)?.name || step) : `${ctx.run.repair?.mode || "repair"}`;
+  const sha = G.commit(wt, `cp(${ctx.id}): ${step} ${phaseName}\n\nCP-Step: ${ctx.id}/${step}\n`);
+  crashPoint("after-checkpoint-commit");
+  return finalizeCheckpoint(ctx, { step, parent, sha, adopted: false });
+}
+
+/** Evidence, Progress SHA, then state (§8.1). Shared by checkpoint and resume adoption (AS-04). */
+export function finalizeCheckpoint(ctx, { step, parent, sha, adopted }) {
+  const a = ctx.run.attempt;
+  const wt = worktreePath(ctx);
+  ctx.event("COMMIT_COMPLETED", { kind: "checkpoint", step, sha, parent, adopted });
+  const planPath = join(ctx.dir, "plan.md");
+  const isPlanStep = /^P\d+$/.test(step);
+  if (isPlanStep) atomicWrite(planPath, appendProgressSha(readText(planPath), Number(step.slice(1)), sha));
+  const changed = G.git(wt, ["diff", "--name-only", parent, sha]).split("\n").filter((p) => p && !p.startsWith(`context/changes/${ctx.id}/`));
+  ctx.writeJson(`evidence/checkpoints/${step}.json`, {
+    schemaVersion: 1, changeId: ctx.id, step, commitSha: sha, parentSha: parent, planHash: ctx.run.pins.plan,
+    codeTreeHash: G.codeTreeHash(wt, sha, ctx.id), changedFiles: changed, scope: { result: "pass", classified: a?.details?.scope || [] },
+    handoff: a?.details?.handoff || null, ...(a?.details?.tdd ? { tdd: a.details.tdd, runnerGreen: a.details.runnerGreen ?? null } : {}), adopted, at: nowIso(),
+  }, "evidence-checkpoint");
+  ctx.run.worktree.lastCheckpoint = sha;
+  ctx.finishAttempt(adopted ? "adopted" : "committed");
+  if (!isPlanStep) {
+    ctx.run.repair = null;
+    ctx.setState({ stage: "verifying", status: "active", currentStep: null }, `repair ${step} checkpointed`);
+    return result("I5", "pass", { evidence: [{ commit: sha }], next: `cp verify ${ctx.id}` });
+  }
+  const next = nextPlanStep(ctx);
+  if (next) {
+    ctx.setState({ stage: "implementing", status: "active", currentStep: next.id }, `${step} checkpoint passed, steps remain`);
+    return result("I5", "pass", { evidence: [{ commit: sha }], next: `cp start ${ctx.id} ${parsePlanPhases(planText(ctx)).find((p) => p.id === next.id)?.skill || "implement"} ${next.id}` });
+  }
+  ctx.setState({ stage: "verifying", status: "active", currentStep: null }, "last step checkpoint passed");
+  return result("I5", "pass", { evidence: [{ commit: sha }], next: `cp verify ${ctx.id}` });
+}
+
+/** cp checkpoint: re-run the I5 gate for the open implementation attempt (e.g. after a scope extension). */
+export function cmdCheckpoint(ctx) {
+  const a = ctx.openAttempt("skill");
+  if (!a || !["cp-implement", "cp-tdd"].includes(a.skill)) throw reject("no-attempt", "no open implementation attempt to checkpoint");
+  if (ctx.run.status === "waiting" && ctx.run.blocker?.code === "scope-extension-required") {
+    throw reject("waiting", `still waiting: ${ctx.run.blocker.clearedBy}`);
+  }
+  return cmdGateSkill(ctx, a.skill.replace(/^cp-/, ""));
+}
+
+// ---------------------------------------------------------------- cp approve
+
+export function cmdApprove(ctx, subject, opts) {
+  assertHuman("cp approve");
+  const SUBJECTS = ["requirements", "prd", "plan", "research", "budget-override", "scope-extension"];
+  if (!SUBJECTS.includes(subject)) throw new CpError("usage", "usage", `cp approve <change-id> <${SUBJECTS.join("|")}> --approver "<name>" [--reject] [--note …]`);
+  if (!opts.approver || opts.approver === true) throw new CpError("usage", "usage", "--approver <name> is required (free text, D-2)");
+  const openA = ctx.openAttempt();
+  if (openA && !(subject === "scope-extension" && openA.kind === "skill")) throw reject("attempt-open", `attempt ${ctx.run.attempt.id} is unfinished`);
+  const decision = opts.reject ? "rejected" : "approved";
+  const r = ctx.run;
+  const refs = [];
+  const extra = {};
+  const ref = (rel, sha) => refs.push({ path: rel, sha256: sha ?? revisionOf(ctx, rel) });
+
+  if (subject === "prd") {
+    // The baseline approval of a PRD that cp-prd wrote. The record cites the exact PRD hash; D1 passes on it.
+    if (r.stage !== "baseline" || r.blocker?.code !== "prd-not-approved") throw reject("out-of-order", `a PRD approval is accepted at the baseline while the PRD awaits approval (blocker prd-not-approved); run is in ${r.stage}${r.blocker ? ` (${r.blocker.code})` : ""}. After the baseline, the PRD is approved together with the ticket (cp approve ${ctx.id} requirements).`);
+    if (!existsSync(join(ctx.root, PRD_PATH))) throw reject("no-prd", `${PRD_PATH} missing`);
+    // The approver may accept a draft a human edited after the gate. The record cites the bytes approved and, when they differ,
+    // the hash the gate accepted, and is marked edited.
+    if (decision === "approved") {
+      // The bytes approved must be a schema-conforming PRD (structure only: the version and history rules belong to the gate).
+      const v = validatePrdText(readText(join(ctx.root, PRD_PATH)), { mode: "change", before: null, exists: (rel) => existsSync(join(ctx.root, rel)), foundationFiles: readdirSync(join(ctx.root, "context", "foundation")) });
+      if (v.errors.length) {
+        // A status other than draft is the one error a human fixes by hand: say so, and never point at a status edit that approves.
+        const notDraft = v.frontmatter && v.frontmatter.status !== "draft";
+        throw reject("prd-invalid", `${PRD_PATH} does not pass the PRD schema check, so it cannot be approved: ${v.errors.join("; ")}`, { next: notDraft && v.errors.length === 1 ? `a human sets status: draft in ${PRD_PATH}, then cp approve ${ctx.id} prd --approver "<name>" again (the approval is the record; the status line never approves)` : `cp start ${ctx.id} prd` });
+      }
+    }
+    const st0 = prdApprovalState(ctx);
+    if (st0.approved) throw reject("nothing-to-approve", `${PRD_PATH} is already approved (${st0.state}${st0.record ? `: ${st0.record}` : ""}); run cp gate ${ctx.id} baseline`, { next: `cp gate ${ctx.id} baseline` });
+    const gated = [...ctx.events()].reverse().find((e) => e.type === "PRD_WRITTEN" && e.mode === "baseline");
+    extra.edited = st0.state !== "awaiting";
+    extra.gatedHash = gated?.prd?.sha256 ?? null;
+    ref(PRD_PATH, fileHash(join(ctx.root, PRD_PATH)));
+  } else if (subject === "requirements") {
+    const ok = ["requirements-approval", "entry", "planning", "plan-review", "plan-approval"];
+    if (!ok.includes(r.stage)) throw reject("out-of-order", `requirements approval is not accepted in stage ${r.stage}`);
+    if (!existsSync(join(ctx.dir, "requirements", "ticket.md"))) throw reject("no-ticket", "requirements/ticket.md missing");
+    if (r.stage !== "requirements-approval" && !ticketEditedSinceApproval(ctx) && !prdEditedSinceApproval(ctx)) throw reject("nothing-to-approve", "the ticket and the PRD match the frozen snapshot already");
+    // §6.1: A return to discovery after a checkpoint or a publication needs the old worktree and branch retired before the next freeze.
+    if (decision === "approved" && r.stage === "requirements-approval" && needsRetire(ctx)) {
+      throw reject("retire-required", `a return to discovery came after implementation started (worktree ${r.worktree.path}${r.pr.number ? `, PR #${r.pr.number}` : ""}); retire the old worktree and branch before the next freeze: cp retire ${ctx.id} --reason "<why>"`, { next: `cp retire ${ctx.id} --reason "<why>"` });
+    }
+    if (opts["ticket-only"] && decision !== "rejected") throw new CpError("usage", "usage", "--ticket-only belongs to a rejection (cp approve <id> requirements --reject --ticket-only --note \"…\")");
+    if (opts["ticket-only"] && (!opts.note || opts.note === true || !String(opts.note).trim())) throw new CpError("usage", "usage", '--ticket-only needs --note "<what is wrong with the ticket>": the note is what the next ticket attempt works from');
+    if (opts["ticket-only"]) extra.ticketOnly = true;
+    ref("requirements/ticket.md");
+    ref(PRD_PATH, fileHash(join(ctx.root, PRD_PATH)));
+    const fm = parseTicket(readText(join(ctx.dir, "requirements", "ticket.md"))).frontmatter || {};
+    // §7.1, AS-02: The one requirements approval covers the roadmap the ticket pins, by its exact hash (no separate roadmap subject).
+    if (fm.roadmap_revision && existsSync(join(ctx.root, ROADMAP_PATH))) ref(ROADMAP_PATH, roadmapForTicket(ctx).hash);
+    // A human may override one roadmap blocking dependency; the record carries the ref and the reason.
+    if (opts["override-dependency"]) {
+      if (decision !== "approved") throw new CpError("usage", "usage", "--override-dependency belongs to an approval");
+      if (!opts.note || opts.note === true || !String(opts.note).trim()) throw new CpError("usage", "usage", '--override-dependency needs --note "<why the dependency may be treated as met>"');
+      const refsO = String(opts["override-dependency"]).split(",").map((x) => x.trim()).filter(Boolean);
+      const rmSrc = fm.roadmap_revision ? roadmapForTicket(ctx) : null;
+      const blocking = rmSrc && fm.slice ? sliceDependencies(parseRoadmap(rmSrc.text), fm.slice).filter((d) => d.kind === "blocks").map((d) => d.ref) : [];
+      for (const x of refsO) if (!blocking.includes(x)) throw reject("not-a-roadmap-dependency", `${x} is not a blocking dependency of the slice in the pinned roadmap; only those are overridden this way`);
+      extra.overrides = refsO.map((x) => ({ ref: x, note: String(opts.note) }));
+    }
+    // D4 (a PRD change has a matching revision): the delta the PRD revision answers to is part of the pair's record.
+    if (prdChangeInPair(ctx) || frozenPrdChange(ctx)) ref("discovery/prd-change.md");
+  } else if (subject === "plan") {
+    if (r.stage !== "plan-approval") throw reject("out-of-order", `plan approval is not accepted in stage ${r.stage} (AS-05)`);
+    const cur = currentPlanHash(ctx);
+    const reviewFile = latestPlanReview(ctx);
+    const rep = reviewFile ? parseReview(readText(join(ctx.dir, reviewFile)), "plan") : null;
+    const staleResearch = researchStale(ctx);
+    if (staleResearch) {
+      r.pins.plan = null;
+      r.pins.planReview = null;
+      ctx.event("INVALIDATED", { what: ["plan", "plan-review"], why: staleResearch });
+      ctx.setState({ stage: "planning", status: "active" }, "research changed after the plan");
+      return result("I4", "return", { code: "stale-research", reasons: [`${staleResearch}; the plan was written against other research`], next: `cp start ${ctx.id} research (then cp start ${ctx.id} plan)` });
+    }
+    if (cur !== r.pins.plan || !rep || rep.header["plan sha256"] !== cur || fileHash(join(ctx.dir, reviewFile)) !== r.pins.planReview) {
+      // AS-07: the plan changed after review → refuse, return to planning for a new gate and review.
+      r.pins.plan = null;
+      r.pins.planReview = null;
+      ctx.event("INVALIDATED", { what: ["plan-review"], why: "plan changed after review" });
+      ctx.setState({ stage: "planning", status: "active" }, "plan changed after review");
+      return result("I4", "return", { code: "unreviewed-plan", reasons: ["the current plan hash is not the reviewed hash; approval refused"], next: `cp start ${ctx.id} plan` });
+    }
+    if (decision === "approved" && rep.blocking.length) throw reject("blocking-findings", `blocking findings ${rep.blocking.map((f) => f.id).join(", ")} remain; revise the plan or approve with --reject`);
+    ref("plan.md", cur);
+    ref(reviewFile);
+  } else if (subject === "research") {
+    // A proposal is approved or declined in planning; research that is under way (stage research, no attempt open) can only be abandoned.
+    const proposal = r.stage === "planning" && r.blocker?.code === "research-proposed";
+    const abandon = r.stage === "research" && decision === "rejected";
+    if (!proposal && !abandon) throw reject("out-of-order", r.stage === "research" ? "research is under way: finish it (cp start <id> research, cp gate <id> research) or abandon it with --reject" : "no research proposal is pending");
+    const qs = researchQuestions(ctx).map((q) => q.id);
+    if (decision === "approved" && !qs.length) throw reject("no-research-question", "the ledger holds no open question with owner cp-research: there is nothing to approve");
+    extra.questions = qs;
+    if (existsSync(join(ctx.dir, "plan.md"))) ref("plan.md");
+    ref("discovery/questions.json");
+  } else if (subject === "budget-override") {
+    if (r.blocker?.code !== "budget-exhausted") throw reject("out-of-order", "no budget is exhausted");
+    const counter = opts.counter, inc = Number(opts.increment);
+    if (!["checkRepairs", "reviewRepairs"].includes(counter) || !(inc >= 1)) throw new CpError("usage", "usage", "--counter checkRepairs|reviewRepairs --increment <n> (D-3)");
+    if (r.blocker.facts?.[0]?.counter !== counter) throw reject("wrong-counter", `the exhausted counter is ${r.blocker.facts?.[0]?.counter}`);
+    Object.assign(extra, { counter, increment: inc });
+  } else if (subject === "scope-extension") {
+    if (r.blocker?.code !== "scope-extension-required") throw reject("out-of-order", "no scope extension is pending");
+    const scope = opts.scope ? String(opts.scope).split(",").map((s) => s.trim()).filter(Boolean) : r.blocker.facts.map((f) => f.path);
+    extra.scope = scope;
+    ref("plan.md", r.pins.plan);
+  }
+
+  // §8 rule 2: An approval record that already cites these exact hashes and was never frozen is adopted, not repeated
+  // (the freeze was interrupted: the destinations are reconciled against the recorded hashes).
+  const pending = subject === "requirements" && decision === "approved" && r.stage === "requirements-approval" && !extra.overrides ? unfrozenApproval(ctx, refs) : null;
+  if (pending) {
+    ctx.event("RECONCILED", { what: "approval", adopted: pending.file });
+    return handoffGateAndFreeze(ctx, pending, pending.file);
+  }
+  const seq = ctx.approvals().length + 1;
+  const file = `approvals/${String(seq).padStart(3, "0")}-${subject}.json`;
+  const rec = { schemaVersion: 1, changeId: ctx.id, seq, subject, decision, approver: String(opts.approver), refs, note: opts.note ? String(opts.note) : null, at: nowIso(), source: "cp approve", stage: r.stage, ...extra };
+  ctx.writeJson(file, rec, "approval");
+  ctx.event("APPROVAL_RECORDED", { file, subject, decision, approver: rec.approver, refs, sha256: fileHash(join(ctx.dir, file)), ...(extra.overrides ? { overrides: extra.overrides } : {}) });
+
+  if (subject === "prd") {
+    if (decision === "rejected") {
+      ctx.run.blocker.clearedBy = `cp start ${ctx.id} prd (revise the draft; the rejection note is in ${file}), or write ${PRD_PATH} by hand with status reviewed or locked`;
+      ctx.save();
+      return result("D1", "return", { code: "rejected", next: ctx.run.blocker.clearedBy });
+    }
+    return gateBaseline(ctx);
+  }
+
+  if (subject === "requirements") {
+    if (decision === "rejected") {
+      const ticketOnly = Boolean(extra.ticketOnly);
+      if (r.stage === "requirements-approval") ctx.setState({ stage: "requirements", status: "active" }, "requirements rejected");
+      // A rejected pair whose PRD half is a cp-prd revision goes back to cp-prd, from the pin before that revision.
+      const pw = pairRevision(ctx);
+      if (pw && r.stage === "requirements" && ticketOnly) {
+        // The approver says only the ticket is wrong. The PRD revision and its delta stay as the pair's PRD half; cp-ticket revises the ticket
+        // against them and the next approval covers the same PRD bytes. No cp-prd attempt is spent on a delta that nobody disputed.
+        ctx.event("GUARD_RESULT", { gate: "D5", result: "return", code: "rejected", ticketOnly: true, reasons: ["the pair was rejected for the ticket only; the PRD revision and its delta stand"] });
+        ctx.save();
+        return result("D5", "return", { code: "rejected", reasons: ["ticket-only rejection: the PRD revision and its delta are kept"], next: `cp start ${ctx.id} ticket   (revise the ticket; the rejection note is in ${file}; one approval then covers the same PRD revision)` });
+      }
+      if (pw && r.stage === "requirements") {
+        r.pins.prd = pw.from;
+        // The rejected delta is invalidated: it is moved aside, so the next revision must write a new one.
+        const pc = join(ctx.dir, "discovery", "prd-change.md");
+        if (existsSync(pc)) renameSync(pc, join(ctx.dir, "discovery", `prd-change.rejected-${fileHash(pc).slice(7, 15)}.md`));
+        ctx.event("GUARD_RESULT", { gate: "D4", result: "block", code: "prd-change-required", pairRejected: true, reasons: ["the pair was rejected; cp-prd revises again from the pinned PRD"] });
+        ctx.save();
+        return result("D5", "return", { code: "rejected", next: `cp start ${ctx.id} prd   (revise from the pre-change pin; the rejection note is in ${file})` });
+      }
+      return result("D5", "return", { code: "rejected", next: `cp start ${ctx.id} ticket` });
+    }
+    return handoffGateAndFreeze(ctx, rec, file);
+  }
+  if (subject === "plan") {
+    if (decision === "rejected") {
+      r.pins.plan = null;
+      r.pins.planReview = null;
+      ctx.setState({ stage: "planning", status: "active" }, "plan changes required");
+      return result("I4", "return", { code: "changes-required", next: `cp start ${ctx.id} plan` });
+    }
+    const first = nextPlanStep(ctx);
+    ctx.setState({ stage: "implementing", status: "active", currentStep: first.id }, "plan approved, no blocking finding");
+    return result("I4", "pass", { evidence: refs, next: `cp start ${ctx.id} ${parsePlanPhases(planText(ctx)).find((p) => p.id === first.id)?.skill || "implement"} ${first.id}` });
+  }
+  if (subject === "research") {
+    if (decision === "rejected") {
+      const sa = setAsideResearch(ctx);
+      if (sa.baselineBad) ctx.event("RESEARCH_BASELINE_BAD", { why: "the pinned copy is missing or altered" });
+      ctx.setState({ stage: "planning", status: "active", currentStep: null }, r.stage === "research" ? "research abandoned" : "research declined");
+      return result("I2a", "pass", { reasons: ["research declined; planning continues with the recorded questions (AS-18)", ...(sa.setAside ? [`the unpinned draft was set aside as ${sa.setAside}`] : []), ...(sa.restored ? ["the pinned research.md was restored"] : []), ...(sa.baselineBad ? ["the pinned copy (discovery/research-baseline.md) is missing or altered, so research.md could not be restored: run cp-research again"] : [])], next: `cp start ${ctx.id} plan` });
+    }
+    ctx.setState({ stage: "research", status: "active", currentStep: "research" }, "research approved");
+    ctx.event("RESEARCH_APPROVED", { approval: file, questions: extra.questions });
+    return result("I2a", "pass", { reasons: [`research approved for ${extra.questions.join(", ")}`], next: `cp start ${ctx.id} research   (cp-research writes research.md; then cp gate ${ctx.id} research)` });
+  }
+  if (subject === "budget-override") {
+    if (decision === "rejected") return result("budget", "block", { next: `cp close ${ctx.id} --abandon` });
+    const f = r.blocker.facts[0];
+    r.budgets[extra.counter].max += extra.increment;
+    ctx.event("BUDGET_EXTENDED", { counter: extra.counter, increment: extra.increment, max: r.budgets[extra.counter].max });
+    ctx.save();
+    return routeRepair(ctx, f.repairKind, f.reason, f.evidence || []);
+  }
+  if (subject === "scope-extension") {
+    if (decision === "rejected") {
+      ctx.block("scope-extension-rejected", "the scope extension was rejected", "revert the out-of-scope changes and restart the step, or replan");
+      return result("scope", "block", { code: "scope-extension-rejected" });
+    }
+    ctx.setState({ status: "active" }, "scope extension approved");
+    return result("scope", "pass", { next: `cp checkpoint ${ctx.id}` });
+  }
+}
+
+export function latestPlanReview(ctx) {
+  const d = join(ctx.dir, "reviews");
+  if (!existsSync(d)) return null;
+  const files = readdirSync(d).filter((f) => /^plan-review-r\d+\.md$/.test(f)).sort((a, b) => Number(a.match(/\d+/)[0]) - Number(b.match(/\d+/)[0]));
+  return files.length ? `reviews/${files[files.length - 1]}` : null;
+}

@@ -1,0 +1,3705 @@
+{
+  "schemaVersion": 2,
+  "sources": {
+    "trials": {
+      "url": "docs/research/sources-rewrite.md#scaffold-command-evidence",
+      "version": "2026-11-29",
+      "scope": "Pinned generator probes and candidate commands"
+    },
+    "pilot-v03": {
+      "url": "docs/research/sources-rewrite.md#evidence-for-card-fields-and-defaults",
+      "version": "2026-11-29",
+      "scope": "Node template, npm install, compile and onboarding"
+    },
+    "so-2025": {
+      "url": "https://survey.stackoverflow.co/2025/technology",
+      "version": "2025",
+      "scope": "Language and runtime usage in the survey cohorts. Node.js usage was 48.7% of 23,678 web technology respondents."
+    },
+    "hono-package": {
+      "url": "https://registry.npmjs.org/create-hono/0.19.5",
+      "version": "0.19.5",
+      "scope": "Pinned generator with Node.js template"
+    },
+    "npm-lock": {
+      "url": "https://docs.npmjs.com/cli/v11/commands/npm-audit",
+      "version": "11",
+      "scope": "npm lockfile dependencies"
+    },
+    "pnpm-lock": {
+      "url": "https://pnpm.io/cli/audit",
+      "version": "12",
+      "scope": "pnpm lockfile dependencies"
+    },
+    "yarn-lock": {
+      "url": "https://yarnpkg.com/cli/npm/audit",
+      "version": "4",
+      "scope": "Yarn workspace dependencies"
+    },
+    "bun-lock": {
+      "url": "https://bun.com/docs/pm/cli/audit",
+      "version": "1.4.5",
+      "scope": "Bun lockfile dependencies"
+    },
+    "pip-requirements": {
+      "url": "https://github.com/pypa/pip-audit/tree/v2.10.1",
+      "version": "2.10.1",
+      "scope": "Dependencies from the requirements file"
+    },
+    "pip-locked": {
+      "url": "https://github.com/pypa/pip-audit/tree/v2.10.1",
+      "version": "2.10.1",
+      "scope": "Dependencies from pylock"
+    },
+    "uv-lock": {
+      "url": "https://docs.astral.sh/uv/reference/cli/#uv-audit",
+      "version": "0.13.10 preview",
+      "scope": "Packages resolved in the uv lockfile"
+    },
+    "bundler-lock": {
+      "url": "https://github.com/rubysec/bundler-audit",
+      "version": "0.9.3",
+      "scope": "Ruby gems resolved by Bundler"
+    },
+    "cargo-lock": {
+      "url": "https://docs.rs/crate/cargo-audit/0.23.0",
+      "version": "0.23.0",
+      "scope": "Cargo lockfile packages"
+    },
+    "go-module": {
+      "url": "https://pkg.go.dev/golang.org/x/vuln@v1.10.0/cmd/govulncheck",
+      "version": "1.10.0",
+      "scope": "Go package and call graph analysis"
+    },
+    "dotnet-assets": {
+      "url": "https://learn.microsoft.com/en-us/dotnet/core/tools/dotnet-package-list",
+      "version": "SDK 10+",
+      "scope": "Restored NuGet dependency graph"
+    },
+    "composer-lock": {
+      "url": "https://getcomposer.org/doc/03-cli.md#audit",
+      "version": "2.11.3",
+      "scope": "Composer lockfile packages"
+    },
+    "maven-dependencies": {
+      "url": "https://dependency-check.github.io/DependencyCheck/dependency-check-maven/check-mojo.html",
+      "version": "13.0.0",
+      "scope": "Dependencies resolved by Maven"
+    },
+    "gradle-dependencies": {
+      "url": "https://dependency-check.github.io/DependencyCheck/dependency-check-gradle/configuration.html",
+      "version": "13.0.0",
+      "scope": "Dependencies resolved by Gradle with the plugin configured"
+    },
+    "dart-lock": {
+      "url": "https://google.github.io/osv-scanner/supported-languages-and-lockfiles/",
+      "version": "2.7.1",
+      "scope": "Dart lockfile packages"
+    },
+    "osv-source": {
+      "url": "https://google.github.io/osv-scanner/output/#return-codes",
+      "version": "2.7.1",
+      "scope": "Supported dependency inputs found in the checkout"
+    },
+    "next-generator": {
+      "url": "https://nextjs.org/docs/app/api-reference/cli/create-next-app",
+      "version": "16.4.6",
+      "scope": "Upstream starter entry point and supported variant"
+    },
+    "astro-generator": {
+      "url": "https://docs.astro.build/en/install-and-setup/",
+      "version": "5.3.2",
+      "scope": "Upstream starter entry point and supported variant"
+    },
+    "vite-react-generator": {
+      "url": "https://vite.dev/guide/#scaffolding-your-first-vite-project",
+      "version": "9.4.0",
+      "scope": "Upstream starter entry point and supported variant"
+    },
+    "vite-vue-generator": {
+      "url": "https://vite.dev/guide/#scaffolding-your-first-vite-project",
+      "version": "9.4.0",
+      "scope": "Upstream starter entry point and supported variant"
+    },
+    "sveltekit-generator": {
+      "url": "https://svelte.dev/docs/cli/sv-create",
+      "version": "1.7.1",
+      "scope": "Upstream starter entry point and supported variant"
+    },
+    "nuxt-generator": {
+      "url": "https://nuxt.com/docs/4.x/getting-started/installation",
+      "version": "4.1.1",
+      "scope": "Upstream starter entry point and supported variant"
+    },
+    "react-router-generator": {
+      "url": "https://reactrouter.com/start/framework/installation",
+      "version": "8.5.3",
+      "scope": "Upstream starter entry point and supported variant"
+    },
+    "t3-generator": {
+      "url": "https://create.t3.gg/en/installation",
+      "version": "7.40.0",
+      "scope": "Upstream starter entry point and supported variant"
+    },
+    "expo-generator": {
+      "url": "https://docs.expo.dev/more/create-expo/",
+      "version": "5.1.10",
+      "scope": "Upstream starter entry point and supported variant"
+    },
+    "angular-generator": {
+      "url": "https://angular.dev/cli/new",
+      "version": "22.3.0",
+      "scope": "Upstream starter entry point and supported variant"
+    },
+    "nestjs-generator": {
+      "url": "https://docs.nestjs.com/cli/usages#nest-new",
+      "version": "12.0.15",
+      "scope": "Upstream starter entry point and supported variant"
+    },
+    "hono-generator": {
+      "url": "https://hono.dev/docs/getting-started/basic",
+      "version": "0.19.5",
+      "scope": "Upstream starter entry point and supported variant"
+    },
+    "fastify-generator": {
+      "url": "https://github.com/fastify/fastify-cli/tree/v8.0.4#generate",
+      "version": "8.0.4",
+      "scope": "Upstream starter entry point and supported variant"
+    },
+    "express-generator": {
+      "url": "https://expressjs.com/en/starter/generator/",
+      "version": "4.16.1",
+      "scope": "Upstream starter entry point and supported variant"
+    },
+    "turborepo-generator": {
+      "url": "https://turborepo.dev/docs/reference/create-turbo",
+      "version": "2.11.13",
+      "scope": "Upstream starter entry point and supported variant"
+    },
+    "nx-generator": {
+      "url": "https://nx.dev/docs/getting-started/start-new-project",
+      "version": "24.1.0",
+      "scope": "Upstream starter entry point and supported variant"
+    },
+    "tauri-generator": {
+      "url": "https://v2.tauri.app/start/create-project/",
+      "version": "4.7.5",
+      "scope": "Upstream starter entry point and supported variant"
+    },
+    "django-generator": {
+      "url": "https://docs.djangoproject.com/en/6.1/ref/django-admin/#startproject",
+      "version": "6.1.3",
+      "scope": "Upstream starter entry point and supported variant"
+    },
+    "fastapi-generator": {
+      "url": "https://github.com/fastapi/fastapi-new",
+      "version": "0.0.10",
+      "scope": "Upstream starter entry point and supported variant"
+    },
+    "rails-generator": {
+      "url": "https://guides.rubyonrails.org/v8.1/command_line.html",
+      "version": "8.1.4.1",
+      "scope": "Upstream starter entry point and supported variant"
+    },
+    "rails-api-generator": {
+      "url": "https://guides.rubyonrails.org/v8.1/command_line.html",
+      "version": "8.1.4.1",
+      "scope": "Upstream starter entry point and supported variant"
+    },
+    "spring-generator": {
+      "url": "https://docs.spring.io/initializr/docs/current/reference/html/",
+      "version": "4.2.0",
+      "scope": "Upstream starter entry point and supported variant"
+    },
+    "quarkus-generator": {
+      "url": "https://quarkus.io/guides/cli-tooling",
+      "version": "4.0.1",
+      "scope": "Upstream starter entry point and supported variant"
+    },
+    "laravel-generator": {
+      "url": "https://getcomposer.org/doc/03-cli.md#create-project-new-project",
+      "version": "13.11.0",
+      "scope": "Upstream starter entry point and supported variant"
+    },
+    "go-generator": {
+      "url": "https://go.dev/ref/mod#go-mod-init",
+      "version": "1.27.4",
+      "scope": "Upstream starter entry point and supported variant"
+    },
+    "rust-generator": {
+      "url": "https://doc.rust-lang.org/cargo/commands/cargo-new.html",
+      "version": "1.100.1",
+      "scope": "Upstream starter entry point and supported variant"
+    },
+    "axum-generator": {
+      "url": "https://docs.rs/axum/0.8.9/axum/",
+      "version": "0.8.9",
+      "scope": "Upstream starter entry point and supported variant"
+    },
+    "flutter-generator": {
+      "url": "https://docs.flutter.dev/reference/create-new-app",
+      "version": "3.50.1",
+      "scope": "Upstream starter entry point and supported variant"
+    },
+    "dotnet-generator": {
+      "url": "https://learn.microsoft.com/en-us/dotnet/core/tools/dotnet-new",
+      "version": "11.0.100",
+      "scope": "Upstream starter entry point and supported variant"
+    },
+    "hono-stage": {
+      "url": "docs/research/sources-rewrite.md#hono-staging-smoke",
+      "version": "2026-11-29",
+      "scope": "Pinned Node template generated with npm 11.19.0 and Node 24.20.0; staged markers, integration, npm ci and build passed"
+    }
+  },
+  "starters": {
+    "next": {
+      "name": "Next.js",
+      "language_family": "js",
+      "for": [
+        "web-app",
+        "full-stack"
+      ],
+      "description": "React pages with server features and the App Router.",
+      "fit": "React pages with server features and the App Router",
+      "gotchas": [
+        "The tested CLI rejected a destination containing a context directory."
+      ],
+      "docs_url": "https://nextjs.org/docs/app/api-reference/cli/create-next-app",
+      "toolchain": {
+        "package_manager": "pnpm"
+      },
+      "deployment_defaults": [],
+      "agent_friendly": {
+        "typed": false,
+        "convention_based": false,
+        "popular_in_training": false,
+        "well_documented": false
+      },
+      "assessment_evidence": {
+        "fit": [
+          "next-generator"
+        ],
+        "gotchas": [
+          "next-generator",
+          "trials"
+        ],
+        "typed": [],
+        "convention_based": [],
+        "popular_in_training": [],
+        "well_documented": []
+      },
+      "scaffold": {
+        "strategy": "directory-argument",
+        "recipe": {
+          "version": "16.4.6",
+          "steps": [
+            {
+              "executable": "npx",
+              "argv": [
+                "-y",
+                "create-next-app@16.4.6",
+                "{projectDir}",
+                "--ts",
+                "--tailwind",
+                "--eslint",
+                "--app",
+                "--src-dir",
+                "--import-alias",
+                "@/*",
+                "--use-pnpm",
+                "--skip-install",
+                "--disable-git",
+                "--no-agent-feedback",
+                "--yes"
+              ],
+              "cwd": "."
+            }
+          ],
+          "toolchain": {
+            "packageManagers": [
+              "pnpm"
+            ]
+          },
+          "sources": [
+            "next-generator",
+            "trials"
+          ],
+          "mutable_remote_template": false,
+          "mutable_dependencies": false
+        },
+        "prerequisites": [
+          "npx"
+        ],
+        "app_name": {
+          "mode": "directory-basename",
+          "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+        },
+        "expected_output": {
+          "root": "{appName}",
+          "required": [
+            {
+              "path": "package.json",
+              "type": "file"
+            },
+            {
+              "path": "src/app/page.tsx",
+              "type": "file"
+            }
+          ]
+        },
+        "side_effects": {
+          "install": false,
+          "git": "disabled-or-unobserved",
+          "generated_automation": "review the stage before trusting generated instructions"
+        },
+        "confidence": {
+          "level": "cli-observed",
+          "sources": [
+            "next-generator",
+            "trials"
+          ],
+          "scope": "Pinned CLI behavior on recorded fixture"
+        }
+      },
+      "audit_profiles": [
+        "npm-lock",
+        "pnpm-lock",
+        "yarn-lock",
+        "bun-lock",
+        "osv-source"
+      ]
+    },
+    "astro": {
+      "name": "Astro",
+      "language_family": "js",
+      "for": [
+        "website"
+      ],
+      "description": "Content-oriented sites starting with the minimal template.",
+      "fit": "Content-oriented sites starting with the minimal template",
+      "gotchas": [
+        "The occupied-target probe wrote to a different directory and exited successfully."
+      ],
+      "docs_url": "https://docs.astro.build/en/install-and-setup/",
+      "toolchain": {
+        "package_manager": "npm"
+      },
+      "deployment_defaults": [],
+      "agent_friendly": {
+        "typed": false,
+        "convention_based": false,
+        "popular_in_training": false,
+        "well_documented": false
+      },
+      "assessment_evidence": {
+        "fit": [
+          "astro-generator"
+        ],
+        "gotchas": [
+          "astro-generator",
+          "trials"
+        ],
+        "typed": [],
+        "convention_based": [],
+        "popular_in_training": [],
+        "well_documented": []
+      },
+      "scaffold": {
+        "strategy": "directory-argument",
+        "recipe": {
+          "version": "5.3.2",
+          "steps": [
+            {
+              "executable": "npx",
+              "argv": [
+                "-y",
+                "create-astro@5.3.2",
+                "{projectDir}",
+                "--template",
+                "minimal",
+                "--no-install",
+                "--no-git",
+                "--yes",
+                "--skip-houston"
+              ],
+              "cwd": "."
+            }
+          ],
+          "toolchain": {
+            "packageManagers": [
+              "npm"
+            ]
+          },
+          "sources": [
+            "astro-generator",
+            "trials"
+          ],
+          "mutable_remote_template": false,
+          "mutable_dependencies": false
+        },
+        "prerequisites": [
+          "npx"
+        ],
+        "app_name": {
+          "mode": "directory-basename",
+          "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+        },
+        "expected_output": {
+          "root": "{appName}",
+          "required": [
+            {
+              "path": "package.json",
+              "type": "file"
+            },
+            {
+              "path": "src/pages/index.astro",
+              "type": "file"
+            }
+          ]
+        },
+        "side_effects": {
+          "install": false,
+          "git": "disabled-or-unobserved",
+          "generated_automation": "review the stage before trusting generated instructions"
+        },
+        "confidence": {
+          "level": "cli-observed",
+          "sources": [
+            "astro-generator",
+            "trials"
+          ],
+          "scope": "Pinned CLI behavior on recorded fixture"
+        }
+      },
+      "audit_profiles": [
+        "npm-lock",
+        "pnpm-lock",
+        "yarn-lock",
+        "bun-lock",
+        "osv-source"
+      ]
+    },
+    "vite-react": {
+      "name": "Vite with React",
+      "language_family": "js",
+      "for": [
+        "web-app"
+      ],
+      "description": "Client-side React UI with TypeScript.",
+      "fit": "Client-side React UI with TypeScript",
+      "gotchas": [
+        "The occupied-target probe exited successfully without a project. Forced overwrite removed unrelated files."
+      ],
+      "docs_url": "https://vite.dev/guide/#scaffolding-your-first-vite-project",
+      "toolchain": {
+        "package_manager": "pnpm"
+      },
+      "deployment_defaults": [],
+      "agent_friendly": {
+        "typed": false,
+        "convention_based": false,
+        "popular_in_training": false,
+        "well_documented": false
+      },
+      "assessment_evidence": {
+        "fit": [
+          "vite-react-generator"
+        ],
+        "gotchas": [
+          "vite-react-generator",
+          "trials"
+        ],
+        "typed": [],
+        "convention_based": [],
+        "popular_in_training": [],
+        "well_documented": []
+      },
+      "scaffold": {
+        "strategy": "directory-argument",
+        "recipe": {
+          "version": "9.4.0",
+          "steps": [
+            {
+              "executable": "npx",
+              "argv": [
+                "-y",
+                "create-vite@9.4.0",
+                "{projectDir}",
+                "--template",
+                "react-ts",
+                "--no-interactive",
+                "--no-immediate"
+              ],
+              "cwd": "."
+            }
+          ],
+          "toolchain": {
+            "packageManagers": [
+              "pnpm"
+            ]
+          },
+          "sources": [
+            "vite-react-generator",
+            "trials"
+          ],
+          "mutable_remote_template": false,
+          "mutable_dependencies": false
+        },
+        "prerequisites": [
+          "npx"
+        ],
+        "app_name": {
+          "mode": "directory-basename",
+          "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+        },
+        "expected_output": {
+          "root": "{appName}",
+          "required": [
+            {
+              "path": "package.json",
+              "type": "file"
+            },
+            {
+              "path": "src/main.tsx",
+              "type": "file"
+            }
+          ]
+        },
+        "side_effects": {
+          "install": false,
+          "git": "disabled-or-unobserved",
+          "generated_automation": "review the stage before trusting generated instructions"
+        },
+        "confidence": {
+          "level": "cli-observed",
+          "sources": [
+            "vite-react-generator",
+            "trials"
+          ],
+          "scope": "Pinned CLI behavior on recorded fixture"
+        }
+      },
+      "audit_profiles": [
+        "npm-lock",
+        "pnpm-lock",
+        "yarn-lock",
+        "bun-lock",
+        "osv-source"
+      ]
+    },
+    "vite-vue": {
+      "name": "Vite with Vue",
+      "language_family": "js",
+      "for": [
+        "web-app"
+      ],
+      "description": "Client-side Vue UI with TypeScript.",
+      "fit": "Client-side Vue UI with TypeScript",
+      "gotchas": [
+        "The Vue TypeScript template generated in an empty target. Keep this candidate away from checkout data."
+      ],
+      "docs_url": "https://vite.dev/guide/#scaffolding-your-first-vite-project",
+      "toolchain": {
+        "package_manager": "pnpm"
+      },
+      "deployment_defaults": [],
+      "agent_friendly": {
+        "typed": false,
+        "convention_based": false,
+        "popular_in_training": false,
+        "well_documented": false
+      },
+      "assessment_evidence": {
+        "fit": [
+          "vite-vue-generator"
+        ],
+        "gotchas": [
+          "vite-vue-generator",
+          "trials"
+        ],
+        "typed": [],
+        "convention_based": [],
+        "popular_in_training": [],
+        "well_documented": []
+      },
+      "scaffold": {
+        "strategy": "directory-argument",
+        "recipe": {
+          "version": "9.4.0",
+          "steps": [
+            {
+              "executable": "npx",
+              "argv": [
+                "-y",
+                "create-vite@9.4.0",
+                "{projectDir}",
+                "--template",
+                "vue-ts",
+                "--no-interactive",
+                "--no-immediate"
+              ],
+              "cwd": "."
+            }
+          ],
+          "toolchain": {
+            "packageManagers": [
+              "pnpm"
+            ]
+          },
+          "sources": [
+            "vite-vue-generator",
+            "trials"
+          ],
+          "mutable_remote_template": false,
+          "mutable_dependencies": false
+        },
+        "prerequisites": [
+          "npx"
+        ],
+        "app_name": {
+          "mode": "directory-basename",
+          "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+        },
+        "expected_output": {
+          "root": "{appName}",
+          "required": [
+            {
+              "path": "package.json",
+              "type": "file"
+            },
+            {
+              "path": "src/main.ts",
+              "type": "file"
+            }
+          ]
+        },
+        "side_effects": {
+          "install": false,
+          "git": "disabled-or-unobserved",
+          "generated_automation": "review the stage before trusting generated instructions"
+        },
+        "confidence": {
+          "level": "cli-observed",
+          "sources": [
+            "vite-vue-generator",
+            "trials"
+          ],
+          "scope": "Pinned CLI behavior on recorded fixture"
+        }
+      },
+      "audit_profiles": [
+        "npm-lock",
+        "pnpm-lock",
+        "yarn-lock",
+        "bun-lock",
+        "osv-source"
+      ]
+    },
+    "sveltekit": {
+      "name": "SvelteKit",
+      "language_family": "js",
+      "for": [
+        "web-app",
+        "full-stack"
+      ],
+      "description": "Svelte routes in the minimal TypeScript project.",
+      "fit": "Svelte routes in the minimal TypeScript project",
+      "gotchas": [
+        "The directory prompt stopped generation with a zero exit. Bypassing it replaced an existing README."
+      ],
+      "docs_url": "https://svelte.dev/docs/cli/sv-create",
+      "toolchain": {
+        "package_manager": "npm"
+      },
+      "deployment_defaults": [],
+      "agent_friendly": {
+        "typed": false,
+        "convention_based": false,
+        "popular_in_training": false,
+        "well_documented": false
+      },
+      "assessment_evidence": {
+        "fit": [
+          "sveltekit-generator"
+        ],
+        "gotchas": [
+          "sveltekit-generator",
+          "trials"
+        ],
+        "typed": [],
+        "convention_based": [],
+        "popular_in_training": [],
+        "well_documented": []
+      },
+      "scaffold": {
+        "strategy": "directory-argument",
+        "recipe": {
+          "version": "1.7.1",
+          "steps": [
+            {
+              "executable": "npx",
+              "argv": [
+                "-y",
+                "sv@1.7.1",
+                "create",
+                "{projectDir}",
+                "--template",
+                "minimal",
+                "--types",
+                "ts",
+                "--no-add-ons",
+                "--no-install"
+              ],
+              "cwd": "."
+            }
+          ],
+          "toolchain": {
+            "packageManagers": [
+              "npm"
+            ]
+          },
+          "sources": [
+            "sveltekit-generator",
+            "trials"
+          ],
+          "mutable_remote_template": false,
+          "mutable_dependencies": false
+        },
+        "prerequisites": [
+          "npx"
+        ],
+        "app_name": {
+          "mode": "directory-basename",
+          "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+        },
+        "expected_output": {
+          "root": "{appName}",
+          "required": [
+            {
+              "path": "package.json",
+              "type": "file"
+            },
+            {
+              "path": "src/routes/+page.svelte",
+              "type": "file"
+            }
+          ]
+        },
+        "side_effects": {
+          "install": false,
+          "git": "disabled-or-unobserved",
+          "generated_automation": "review the stage before trusting generated instructions"
+        },
+        "confidence": {
+          "level": "cli-observed",
+          "sources": [
+            "sveltekit-generator",
+            "trials"
+          ],
+          "scope": "Pinned CLI behavior on recorded fixture"
+        }
+      },
+      "audit_profiles": [
+        "npm-lock",
+        "pnpm-lock",
+        "yarn-lock",
+        "bun-lock",
+        "osv-source"
+      ]
+    },
+    "nuxt": {
+      "name": "Nuxt",
+      "language_family": "js",
+      "for": [
+        "web-app",
+        "full-stack"
+      ],
+      "description": "Vue application using the minimal Nuxt template.",
+      "fit": "Vue application using the minimal Nuxt template",
+      "gotchas": [
+        "The tested generator returned an error for an occupied destination. Its force option replaced the seeded README."
+      ],
+      "docs_url": "https://nuxt.com/docs/4.x/getting-started/installation",
+      "toolchain": {
+        "package_manager": "pnpm"
+      },
+      "deployment_defaults": [],
+      "agent_friendly": {
+        "typed": false,
+        "convention_based": false,
+        "popular_in_training": false,
+        "well_documented": false
+      },
+      "assessment_evidence": {
+        "fit": [
+          "nuxt-generator"
+        ],
+        "gotchas": [
+          "nuxt-generator",
+          "trials"
+        ],
+        "typed": [],
+        "convention_based": [],
+        "popular_in_training": [],
+        "well_documented": []
+      },
+      "scaffold": {
+        "strategy": "directory-argument",
+        "recipe": {
+          "version": "4.1.1",
+          "steps": [
+            {
+              "executable": "npx",
+              "argv": [
+                "-y",
+                "create-nuxt@4.1.1",
+                "{projectDir}",
+                "--template",
+                "minimal",
+                "--no-install",
+                "--no-gitInit",
+                "--packageManager",
+                "pnpm"
+              ],
+              "cwd": "."
+            }
+          ],
+          "toolchain": {
+            "packageManagers": [
+              "pnpm"
+            ]
+          },
+          "sources": [
+            "nuxt-generator",
+            "trials"
+          ],
+          "mutable_remote_template": true,
+          "mutable_dependencies": false
+        },
+        "prerequisites": [
+          "npx"
+        ],
+        "app_name": {
+          "mode": "directory-basename",
+          "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+        },
+        "expected_output": {
+          "root": "{appName}",
+          "required": [
+            {
+              "path": "package.json",
+              "type": "file"
+            },
+            {
+              "path": "nuxt.config.ts",
+              "type": "file"
+            }
+          ]
+        },
+        "side_effects": {
+          "install": false,
+          "git": "disabled-or-unobserved",
+          "generated_automation": "review the stage before trusting generated instructions"
+        },
+        "confidence": {
+          "level": "cli-observed",
+          "sources": [
+            "nuxt-generator",
+            "trials"
+          ],
+          "scope": "Pinned CLI behavior on recorded fixture"
+        }
+      },
+      "audit_profiles": [
+        "npm-lock",
+        "pnpm-lock",
+        "yarn-lock",
+        "bun-lock",
+        "osv-source"
+      ]
+    },
+    "react-router": {
+      "name": "React Router",
+      "language_family": "js",
+      "for": [
+        "web-app",
+        "full-stack"
+      ],
+      "description": "React application in React Router framework mode.",
+      "fit": "React application in React Router framework mode",
+      "gotchas": [
+        "Fresh staged output avoids overlay conflict handling. The generator required an overwrite option when a file collided."
+      ],
+      "docs_url": "https://reactrouter.com/start/framework/installation",
+      "toolchain": {
+        "package_manager": "pnpm"
+      },
+      "deployment_defaults": [],
+      "agent_friendly": {
+        "typed": false,
+        "convention_based": false,
+        "popular_in_training": false,
+        "well_documented": false
+      },
+      "assessment_evidence": {
+        "fit": [
+          "react-router-generator"
+        ],
+        "gotchas": [
+          "react-router-generator",
+          "trials"
+        ],
+        "typed": [],
+        "convention_based": [],
+        "popular_in_training": [],
+        "well_documented": []
+      },
+      "scaffold": {
+        "strategy": "directory-argument",
+        "recipe": {
+          "version": "8.5.3",
+          "steps": [
+            {
+              "executable": "npx",
+              "argv": [
+                "-y",
+                "create-react-router@8.5.3",
+                "{projectDir}",
+                "--yes",
+                "--no-install",
+                "--no-git-init",
+                "--package-manager",
+                "pnpm"
+              ],
+              "cwd": "."
+            }
+          ],
+          "toolchain": {
+            "packageManagers": [
+              "pnpm"
+            ]
+          },
+          "sources": [
+            "react-router-generator",
+            "trials"
+          ],
+          "mutable_remote_template": true,
+          "mutable_dependencies": false
+        },
+        "prerequisites": [
+          "npx"
+        ],
+        "app_name": {
+          "mode": "directory-basename",
+          "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+        },
+        "expected_output": {
+          "root": "{appName}",
+          "required": [
+            {
+              "path": "package.json",
+              "type": "file"
+            },
+            {
+              "path": "app/root.tsx",
+              "type": "file"
+            }
+          ]
+        },
+        "side_effects": {
+          "install": false,
+          "git": "disabled-or-unobserved",
+          "generated_automation": "review the stage before trusting generated instructions"
+        },
+        "confidence": {
+          "level": "cli-observed",
+          "sources": [
+            "react-router-generator",
+            "trials"
+          ],
+          "scope": "Pinned CLI behavior on recorded fixture"
+        }
+      },
+      "audit_profiles": [
+        "npm-lock",
+        "pnpm-lock",
+        "yarn-lock",
+        "bun-lock",
+        "osv-source"
+      ]
+    },
+    "t3": {
+      "name": "T3 App",
+      "language_family": "js",
+      "for": [
+        "full-stack",
+        "saas"
+      ],
+      "description": "Typed React application starting from the T3 stack.",
+      "fit": "Typed React application starting from the T3 stack",
+      "gotchas": [
+        "CI mode still attempted a prompt in an occupied destination."
+      ],
+      "docs_url": "https://create.t3.gg/en/installation",
+      "toolchain": {
+        "package_manager": "npm"
+      },
+      "deployment_defaults": [],
+      "agent_friendly": {
+        "typed": false,
+        "convention_based": false,
+        "popular_in_training": false,
+        "well_documented": false
+      },
+      "assessment_evidence": {
+        "fit": [
+          "t3-generator"
+        ],
+        "gotchas": [
+          "t3-generator",
+          "trials"
+        ],
+        "typed": [],
+        "convention_based": [],
+        "popular_in_training": [],
+        "well_documented": []
+      },
+      "scaffold": {
+        "strategy": "directory-argument",
+        "recipe": {
+          "version": "7.40.0",
+          "steps": [
+            {
+              "executable": "npx",
+              "argv": [
+                "-y",
+                "create-t3-app@7.40.0",
+                "{projectDir}",
+                "--CI",
+                "--noGit",
+                "--noInstall"
+              ],
+              "cwd": "."
+            }
+          ],
+          "toolchain": {
+            "packageManagers": [
+              "npm"
+            ]
+          },
+          "sources": [
+            "t3-generator",
+            "trials"
+          ],
+          "mutable_remote_template": false,
+          "mutable_dependencies": false
+        },
+        "prerequisites": [
+          "npx"
+        ],
+        "app_name": {
+          "mode": "directory-basename",
+          "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+        },
+        "expected_output": {
+          "root": "{appName}",
+          "required": [
+            {
+              "path": "package.json",
+              "type": "file"
+            },
+            {
+              "path": "src/app/layout.tsx",
+              "type": "file"
+            }
+          ]
+        },
+        "side_effects": {
+          "install": false,
+          "git": "disabled-or-unobserved",
+          "generated_automation": "review the stage before trusting generated instructions"
+        },
+        "confidence": {
+          "level": "cli-observed",
+          "sources": [
+            "t3-generator",
+            "trials"
+          ],
+          "scope": "Pinned CLI behavior on recorded fixture"
+        }
+      },
+      "audit_profiles": [
+        "npm-lock",
+        "pnpm-lock",
+        "yarn-lock",
+        "bun-lock",
+        "osv-source"
+      ]
+    },
+    "expo": {
+      "name": "Expo",
+      "language_family": "js",
+      "for": [
+        "mobile"
+      ],
+      "description": "React Native app from Expo's default template.",
+      "fit": "React Native app from Expo's default template",
+      "gotchas": [
+        "The direct CLI wrote Git metadata outside a worktree even with installation disabled."
+      ],
+      "docs_url": "https://docs.expo.dev/more/create-expo/",
+      "toolchain": {
+        "package_manager": "npm"
+      },
+      "deployment_defaults": [],
+      "agent_friendly": {
+        "typed": false,
+        "convention_based": false,
+        "popular_in_training": false,
+        "well_documented": false
+      },
+      "assessment_evidence": {
+        "fit": [
+          "expo-generator"
+        ],
+        "gotchas": [
+          "expo-generator",
+          "trials"
+        ],
+        "typed": [],
+        "convention_based": [],
+        "popular_in_training": [],
+        "well_documented": []
+      },
+      "scaffold": {
+        "strategy": "directory-argument",
+        "recipe": {
+          "version": "5.1.10",
+          "steps": [
+            {
+              "executable": "npx",
+              "argv": [
+                "-y",
+                "create-expo@5.1.10",
+                "{projectDir}",
+                "--yes",
+                "--no-install",
+                "--template",
+                "default",
+                "--no-agents-md"
+              ],
+              "cwd": "."
+            }
+          ],
+          "toolchain": {
+            "packageManagers": [
+              "npm"
+            ]
+          },
+          "sources": [
+            "expo-generator",
+            "trials"
+          ],
+          "mutable_remote_template": false,
+          "mutable_dependencies": false
+        },
+        "prerequisites": [
+          "npx"
+        ],
+        "app_name": {
+          "mode": "directory-basename",
+          "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+        },
+        "expected_output": {
+          "root": "{appName}",
+          "required": [
+            {
+              "path": "package.json",
+              "type": "file"
+            },
+            {
+              "path": "app.json",
+              "type": "file"
+            }
+          ]
+        },
+        "side_effects": {
+          "install": false,
+          "git": "possible",
+          "generated_automation": "review the stage before trusting generated instructions"
+        },
+        "confidence": {
+          "level": "cli-observed",
+          "sources": [
+            "expo-generator",
+            "trials"
+          ],
+          "scope": "Pinned CLI behavior on recorded fixture"
+        }
+      },
+      "audit_profiles": [
+        "npm-lock",
+        "pnpm-lock",
+        "yarn-lock",
+        "bun-lock",
+        "osv-source"
+      ]
+    },
+    "angular": {
+      "name": "Angular",
+      "language_family": "js",
+      "for": [
+        "web-app"
+      ],
+      "description": "TypeScript UI with Angular workspace tooling.",
+      "fit": "TypeScript UI with Angular workspace tooling",
+      "gotchas": [
+        "The workspace name and destination are different arguments. A colliding README blocked the trial."
+      ],
+      "docs_url": "https://angular.dev/cli/new",
+      "toolchain": {
+        "package_manager": "pnpm"
+      },
+      "deployment_defaults": [],
+      "agent_friendly": {
+        "typed": false,
+        "convention_based": false,
+        "popular_in_training": false,
+        "well_documented": false
+      },
+      "assessment_evidence": {
+        "fit": [
+          "angular-generator"
+        ],
+        "gotchas": [
+          "angular-generator",
+          "trials"
+        ],
+        "typed": [],
+        "convention_based": [],
+        "popular_in_training": [],
+        "well_documented": []
+      },
+      "scaffold": {
+        "strategy": "directory-argument",
+        "recipe": {
+          "version": "22.3.0",
+          "steps": [
+            {
+              "executable": "npx",
+              "argv": [
+                "-y",
+                "-p",
+                "@angular/cli@22.3.0",
+                "ng",
+                "new",
+                "{appName}",
+                "--directory",
+                "{projectDir}",
+                "--defaults",
+                "--interactive=false",
+                "--skip-install",
+                "--skip-git",
+                "--package-manager",
+                "pnpm"
+              ],
+              "cwd": "."
+            }
+          ],
+          "toolchain": {
+            "packageManagers": [
+              "pnpm"
+            ]
+          },
+          "sources": [
+            "angular-generator",
+            "trials"
+          ],
+          "mutable_remote_template": false,
+          "mutable_dependencies": false
+        },
+        "prerequisites": [
+          "npx"
+        ],
+        "app_name": {
+          "mode": "explicit",
+          "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+        },
+        "expected_output": {
+          "root": "{appName}",
+          "required": [
+            {
+              "path": "package.json",
+              "type": "file"
+            },
+            {
+              "path": "angular.json",
+              "type": "file"
+            }
+          ]
+        },
+        "side_effects": {
+          "install": false,
+          "git": "disabled-or-unobserved",
+          "generated_automation": "review the stage before trusting generated instructions"
+        },
+        "confidence": {
+          "level": "cli-observed",
+          "sources": [
+            "angular-generator",
+            "trials"
+          ],
+          "scope": "Pinned CLI behavior on recorded fixture"
+        }
+      },
+      "audit_profiles": [
+        "npm-lock",
+        "pnpm-lock",
+        "yarn-lock",
+        "bun-lock",
+        "osv-source"
+      ]
+    },
+    "nestjs": {
+      "name": "NestJS",
+      "language_family": "js",
+      "for": [
+        "api"
+      ],
+      "description": "Server with Nest modules and controllers.",
+      "fit": "Server with Nest modules and controllers",
+      "gotchas": [
+        "The recipe includes the option that disabled Observe integration in the tested CLI."
+      ],
+      "docs_url": "https://docs.nestjs.com/cli/usages#nest-new",
+      "toolchain": {
+        "package_manager": "pnpm"
+      },
+      "deployment_defaults": [],
+      "agent_friendly": {
+        "typed": false,
+        "convention_based": false,
+        "popular_in_training": false,
+        "well_documented": false
+      },
+      "assessment_evidence": {
+        "fit": [
+          "nestjs-generator"
+        ],
+        "gotchas": [
+          "nestjs-generator",
+          "trials"
+        ],
+        "typed": [],
+        "convention_based": [],
+        "popular_in_training": [],
+        "well_documented": []
+      },
+      "scaffold": {
+        "strategy": "directory-argument",
+        "recipe": {
+          "version": "12.0.15",
+          "steps": [
+            {
+              "executable": "npx",
+              "argv": [
+                "-y",
+                "-p",
+                "@nestjs/cli@12.0.15",
+                "nest",
+                "new",
+                "{appName}",
+                "--directory",
+                "{projectDir}",
+                "--skip-install",
+                "--skip-git",
+                "--package-manager",
+                "pnpm",
+                "--no-interactive",
+                "--skip-skills",
+                "--no-observe"
+              ],
+              "cwd": "."
+            }
+          ],
+          "toolchain": {
+            "packageManagers": [
+              "pnpm"
+            ]
+          },
+          "sources": [
+            "nestjs-generator",
+            "trials"
+          ],
+          "mutable_remote_template": false,
+          "mutable_dependencies": false
+        },
+        "prerequisites": [
+          "npx"
+        ],
+        "app_name": {
+          "mode": "explicit",
+          "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+        },
+        "expected_output": {
+          "root": "{appName}",
+          "required": [
+            {
+              "path": "package.json",
+              "type": "file"
+            },
+            {
+              "path": "src/main.ts",
+              "type": "file"
+            }
+          ]
+        },
+        "side_effects": {
+          "install": false,
+          "git": "disabled-or-unobserved",
+          "generated_automation": "review the stage before trusting generated instructions"
+        },
+        "confidence": {
+          "level": "cli-observed",
+          "sources": [
+            "nestjs-generator",
+            "trials"
+          ],
+          "scope": "Pinned CLI behavior on recorded fixture"
+        }
+      },
+      "audit_profiles": [
+        "npm-lock",
+        "pnpm-lock",
+        "yarn-lock",
+        "bun-lock",
+        "osv-source"
+      ]
+    },
+    "hono": {
+      "name": "Hono on Node.js",
+      "language_family": "js",
+      "for": [
+        "api"
+      ],
+      "description": "Small HTTP API with typed routes and the Node adapter.",
+      "fit": "Small HTTP API with typed routes and the Node adapter",
+      "gotchas": [
+        "The generator installs dependencies and retrieves a mutable template. The staged package lock is retained and verification reinstalls dependencies in the checkout."
+      ],
+      "docs_url": "https://hono.dev/docs/getting-started/basic",
+      "toolchain": {
+        "package_manager": "npm"
+      },
+      "deployment_defaults": [],
+      "agent_friendly": {
+        "typed": true,
+        "convention_based": true,
+        "popular_in_training": true,
+        "well_documented": true
+      },
+      "assessment_evidence": {
+        "fit": [
+          "hono-generator"
+        ],
+        "gotchas": [
+          "hono-stage",
+          "hono-package"
+        ],
+        "typed": [
+          "hono-stage",
+          "hono-package"
+        ],
+        "convention_based": [
+          "hono-stage",
+          "hono-package"
+        ],
+        "popular_in_training": [
+          "so-2025"
+        ],
+        "well_documented": [
+          "hono-generator",
+          "hono-package",
+          "hono-stage"
+        ]
+      },
+      "scaffold": {
+        "strategy": "directory-argument",
+        "recipe": {
+          "version": "0.19.5",
+          "steps": [
+            {
+              "executable": "npm",
+              "argv": [
+                "create",
+                "hono@0.19.5",
+                "{appName}",
+                "--yes",
+                "--",
+                "--template",
+                "nodejs",
+                "--pm",
+                "npm",
+                "--install"
+              ],
+              "cwd": "."
+            }
+          ],
+          "toolchain": {
+            "packageManagers": [
+              "npm"
+            ],
+            "nodeMajor": 24,
+            "npmMajor": 11
+          },
+          "sources": [
+            "hono-generator",
+            "trials",
+            "pilot-v03",
+            "hono-package"
+          ],
+          "mutable_remote_template": true,
+          "mutable_dependencies": true
+        },
+        "prerequisites": [
+          "npm"
+        ],
+        "app_name": {
+          "mode": "directory-basename",
+          "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+        },
+        "expected_output": {
+          "root": "{appName}",
+          "required": [
+            {
+              "path": "package.json",
+              "type": "file",
+              "json": {
+                "name": "{appName}",
+                "script": "build"
+              }
+            },
+            {
+              "path": "src/index.ts",
+              "type": "file"
+            },
+            {
+              "path": "tsconfig.json",
+              "type": "file"
+            }
+          ]
+        },
+        "side_effects": {
+          "install": true,
+          "git": "disabled-or-unobserved",
+          "generated_automation": "review the stage before trusting generated instructions"
+        },
+        "confidence": {
+          "level": "pilot-verified",
+          "sources": [
+            "pilot-v03",
+            "hono-package",
+            "hono-stage"
+          ],
+          "scope": "Node.js template with npm 11 on Node 24, fresh staged directory; npm ci and TypeScript build"
+        }
+      },
+      "audit_profiles": [
+        "npm-lock",
+        "pnpm-lock",
+        "yarn-lock",
+        "bun-lock",
+        "osv-source"
+      ]
+    },
+    "fastify": {
+      "name": "Fastify",
+      "language_family": "js",
+      "for": [
+        "api"
+      ],
+      "description": "TypeScript API using Fastify CLI's project generator.",
+      "fit": "TypeScript API using Fastify CLI's project generator",
+      "gotchas": [
+        "The generator refuses an existing destination passed as a child directory."
+      ],
+      "docs_url": "https://github.com/fastify/fastify-cli/tree/v8.0.4#generate",
+      "toolchain": {
+        "package_manager": "npm"
+      },
+      "deployment_defaults": [],
+      "agent_friendly": {
+        "typed": false,
+        "convention_based": false,
+        "popular_in_training": false,
+        "well_documented": false
+      },
+      "assessment_evidence": {
+        "fit": [
+          "fastify-generator"
+        ],
+        "gotchas": [
+          "fastify-generator",
+          "trials"
+        ],
+        "typed": [],
+        "convention_based": [],
+        "popular_in_training": [],
+        "well_documented": []
+      },
+      "scaffold": {
+        "strategy": "directory-argument",
+        "recipe": {
+          "version": "8.0.4",
+          "steps": [
+            {
+              "executable": "npx",
+              "argv": [
+                "-y",
+                "fastify-cli@8.0.4",
+                "generate",
+                "{projectDir}",
+                "--lang=ts"
+              ],
+              "cwd": "."
+            }
+          ],
+          "toolchain": {
+            "packageManagers": [
+              "npm"
+            ]
+          },
+          "sources": [
+            "fastify-generator",
+            "trials"
+          ],
+          "mutable_remote_template": false,
+          "mutable_dependencies": false
+        },
+        "prerequisites": [
+          "npx"
+        ],
+        "app_name": {
+          "mode": "directory-basename",
+          "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+        },
+        "expected_output": {
+          "root": "{appName}",
+          "required": [
+            {
+              "path": "package.json",
+              "type": "file"
+            },
+            {
+              "path": "tsconfig.json",
+              "type": "file"
+            }
+          ]
+        },
+        "side_effects": {
+          "install": false,
+          "git": "disabled-or-unobserved",
+          "generated_automation": "review the stage before trusting generated instructions"
+        },
+        "confidence": {
+          "level": "cli-observed",
+          "sources": [
+            "fastify-generator",
+            "trials"
+          ],
+          "scope": "Pinned CLI behavior on recorded fixture"
+        }
+      },
+      "audit_profiles": [
+        "npm-lock",
+        "pnpm-lock",
+        "yarn-lock",
+        "bun-lock",
+        "osv-source"
+      ]
+    },
+    "express": {
+      "name": "Express Generator",
+      "language_family": "js",
+      "for": [
+        "api",
+        "web-app"
+      ],
+      "description": "Legacy Express 4 application with EJS views.",
+      "fit": "Legacy Express 4 application with EJS views",
+      "gotchas": [
+        "The tested template declares Express 4.16.1-compatible dependencies. An occupied target can produce a zero exit with no app."
+      ],
+      "docs_url": "https://expressjs.com/en/starter/generator/",
+      "toolchain": {
+        "package_manager": "npm"
+      },
+      "deployment_defaults": [],
+      "agent_friendly": {
+        "typed": false,
+        "convention_based": false,
+        "popular_in_training": false,
+        "well_documented": false
+      },
+      "assessment_evidence": {
+        "fit": [
+          "express-generator"
+        ],
+        "gotchas": [
+          "express-generator",
+          "trials"
+        ],
+        "typed": [],
+        "convention_based": [],
+        "popular_in_training": [],
+        "well_documented": []
+      },
+      "scaffold": {
+        "strategy": "directory-argument",
+        "recipe": {
+          "version": "4.16.1",
+          "steps": [
+            {
+              "executable": "npx",
+              "argv": [
+                "-y",
+                "express-generator@4.16.1",
+                "{projectDir}",
+                "--view=ejs",
+                "--git"
+              ],
+              "cwd": "."
+            }
+          ],
+          "toolchain": {
+            "packageManagers": [
+              "npm"
+            ]
+          },
+          "sources": [
+            "express-generator",
+            "trials"
+          ],
+          "mutable_remote_template": false,
+          "mutable_dependencies": false
+        },
+        "prerequisites": [
+          "npx"
+        ],
+        "app_name": {
+          "mode": "directory-basename",
+          "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+        },
+        "expected_output": {
+          "root": "{appName}",
+          "required": [
+            {
+              "path": "package.json",
+              "type": "file"
+            },
+            {
+              "path": "app.js",
+              "type": "file"
+            }
+          ]
+        },
+        "side_effects": {
+          "install": false,
+          "git": "disabled-or-unobserved",
+          "generated_automation": "review the stage before trusting generated instructions"
+        },
+        "confidence": {
+          "level": "cli-observed",
+          "sources": [
+            "express-generator",
+            "trials"
+          ],
+          "scope": "Pinned CLI behavior on recorded fixture"
+        }
+      },
+      "audit_profiles": [
+        "npm-lock",
+        "pnpm-lock",
+        "yarn-lock",
+        "bun-lock",
+        "osv-source"
+      ]
+    },
+    "turborepo": {
+      "name": "Turborepo",
+      "language_family": "js",
+      "for": [
+        "monorepo"
+      ],
+      "description": "JavaScript workspace with a shared task graph.",
+      "fit": "JavaScript workspace with a shared task graph",
+      "gotchas": [
+        "The generator emitted a lockfile even with dependency installation skipped."
+      ],
+      "docs_url": "https://turborepo.dev/docs/reference/create-turbo",
+      "toolchain": {
+        "package_manager": "pnpm"
+      },
+      "deployment_defaults": [],
+      "agent_friendly": {
+        "typed": false,
+        "convention_based": false,
+        "popular_in_training": false,
+        "well_documented": false
+      },
+      "assessment_evidence": {
+        "fit": [
+          "turborepo-generator"
+        ],
+        "gotchas": [
+          "turborepo-generator",
+          "trials"
+        ],
+        "typed": [],
+        "convention_based": [],
+        "popular_in_training": [],
+        "well_documented": []
+      },
+      "scaffold": {
+        "strategy": "directory-argument",
+        "recipe": {
+          "version": "2.11.13",
+          "steps": [
+            {
+              "executable": "npx",
+              "argv": [
+                "-y",
+                "create-turbo@2.11.13",
+                "{projectDir}",
+                "--package-manager",
+                "pnpm",
+                "--skip-install",
+                "--no-git"
+              ],
+              "cwd": "."
+            }
+          ],
+          "toolchain": {
+            "packageManagers": [
+              "pnpm"
+            ]
+          },
+          "sources": [
+            "turborepo-generator",
+            "trials"
+          ],
+          "mutable_remote_template": false,
+          "mutable_dependencies": false
+        },
+        "prerequisites": [
+          "npx"
+        ],
+        "app_name": {
+          "mode": "directory-basename",
+          "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+        },
+        "expected_output": {
+          "root": "{appName}",
+          "required": [
+            {
+              "path": "package.json",
+              "type": "file"
+            },
+            {
+              "path": "turbo.json",
+              "type": "file"
+            }
+          ]
+        },
+        "side_effects": {
+          "install": false,
+          "git": "disabled-or-unobserved",
+          "generated_automation": "review the stage before trusting generated instructions"
+        },
+        "confidence": {
+          "level": "cli-observed",
+          "sources": [
+            "turborepo-generator",
+            "trials"
+          ],
+          "scope": "Pinned CLI behavior on recorded fixture"
+        }
+      },
+      "audit_profiles": [
+        "npm-lock",
+        "pnpm-lock",
+        "yarn-lock",
+        "bun-lock",
+        "osv-source"
+      ]
+    },
+    "nx": {
+      "name": "Nx",
+      "language_family": "js",
+      "for": [
+        "monorepo"
+      ],
+      "description": "TypeScript workspace managed with Nx.",
+      "fit": "TypeScript workspace managed with Nx",
+      "gotchas": [
+        "The CLI derives a new child directory from the name and installs dependencies."
+      ],
+      "docs_url": "https://nx.dev/docs/getting-started/start-new-project",
+      "toolchain": {
+        "package_manager": "pnpm"
+      },
+      "deployment_defaults": [],
+      "agent_friendly": {
+        "typed": false,
+        "convention_based": false,
+        "popular_in_training": false,
+        "well_documented": false
+      },
+      "assessment_evidence": {
+        "fit": [
+          "nx-generator"
+        ],
+        "gotchas": [
+          "nx-generator",
+          "trials"
+        ],
+        "typed": [],
+        "convention_based": [],
+        "popular_in_training": [],
+        "well_documented": []
+      },
+      "scaffold": {
+        "strategy": "named-child",
+        "recipe": {
+          "version": "24.1.0",
+          "steps": [
+            {
+              "executable": "npx",
+              "argv": [
+                "-y",
+                "create-nx-workspace@24.1.0",
+                "{appName}",
+                "--preset=ts",
+                "--interactive=false",
+                "--nxCloud=skip",
+                "--skipGit",
+                "--pm",
+                "pnpm",
+                "--aiAgents",
+                "none"
+              ],
+              "cwd": "."
+            }
+          ],
+          "toolchain": {
+            "packageManagers": [
+              "pnpm"
+            ]
+          },
+          "sources": [
+            "nx-generator",
+            "trials"
+          ],
+          "mutable_remote_template": true,
+          "mutable_dependencies": true
+        },
+        "prerequisites": [
+          "npx"
+        ],
+        "app_name": {
+          "mode": "explicit",
+          "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+        },
+        "expected_output": {
+          "root": "{appName}",
+          "required": [
+            {
+              "path": "package.json",
+              "type": "file"
+            },
+            {
+              "path": "nx.json",
+              "type": "file"
+            }
+          ]
+        },
+        "side_effects": {
+          "install": true,
+          "git": "disabled-or-unobserved",
+          "generated_automation": "review the stage before trusting generated instructions"
+        },
+        "confidence": {
+          "level": "cli-observed",
+          "sources": [
+            "nx-generator",
+            "trials"
+          ],
+          "scope": "Pinned CLI behavior on recorded fixture"
+        }
+      },
+      "audit_profiles": [
+        "npm-lock",
+        "pnpm-lock",
+        "yarn-lock",
+        "bun-lock",
+        "osv-source"
+      ]
+    },
+    "tauri": {
+      "name": "Tauri with React",
+      "language_family": "js",
+      "for": [
+        "desktop"
+      ],
+      "description": "Desktop shell with a React frontend and Rust backend.",
+      "fit": "Desktop shell with a React frontend and Rust backend",
+      "gotchas": [
+        "The force option removed unrelated sentinel files in the occupied-target probe."
+      ],
+      "docs_url": "https://v2.tauri.app/start/create-project/",
+      "toolchain": {
+        "package_manager": "pnpm"
+      },
+      "deployment_defaults": [],
+      "agent_friendly": {
+        "typed": false,
+        "convention_based": false,
+        "popular_in_training": false,
+        "well_documented": false
+      },
+      "assessment_evidence": {
+        "fit": [
+          "tauri-generator"
+        ],
+        "gotchas": [
+          "tauri-generator",
+          "trials"
+        ],
+        "typed": [],
+        "convention_based": [],
+        "popular_in_training": [],
+        "well_documented": []
+      },
+      "scaffold": {
+        "strategy": "directory-argument",
+        "recipe": {
+          "version": "4.7.5",
+          "steps": [
+            {
+              "executable": "npx",
+              "argv": [
+                "-y",
+                "create-tauri-app@4.7.5",
+                "{projectDir}",
+                "--template",
+                "react-ts",
+                "--manager",
+                "pnpm",
+                "--identifier",
+                "com.example.{appName}",
+                "--yes"
+              ],
+              "cwd": "."
+            }
+          ],
+          "toolchain": {
+            "packageManagers": [
+              "pnpm"
+            ]
+          },
+          "sources": [
+            "tauri-generator",
+            "trials"
+          ],
+          "mutable_remote_template": false,
+          "mutable_dependencies": false
+        },
+        "prerequisites": [
+          "npx"
+        ],
+        "app_name": {
+          "mode": "explicit",
+          "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+        },
+        "expected_output": {
+          "root": "{appName}",
+          "required": [
+            {
+              "path": "package.json",
+              "type": "file"
+            },
+            {
+              "path": "src-tauri/Cargo.toml",
+              "type": "file"
+            }
+          ]
+        },
+        "side_effects": {
+          "install": false,
+          "git": "disabled-or-unobserved",
+          "generated_automation": "review the stage before trusting generated instructions"
+        },
+        "confidence": {
+          "level": "cli-observed",
+          "sources": [
+            "tauri-generator",
+            "trials"
+          ],
+          "scope": "Pinned CLI behavior on recorded fixture"
+        }
+      },
+      "audit_profiles": [
+        "npm-lock",
+        "pnpm-lock",
+        "yarn-lock",
+        "bun-lock",
+        "osv-source"
+      ]
+    },
+    "django": {
+      "name": "Django",
+      "language_family": "python",
+      "for": [
+        "web-app",
+        "full-stack"
+      ],
+      "description": "Python site with Django's project settings and URL configuration.",
+      "fit": "Python site with Django's project settings and URL configuration",
+      "gotchas": [
+        "The application identifier follows Python naming rules. The current-directory recipe therefore uses a transformed name."
+      ],
+      "docs_url": "https://docs.djangoproject.com/en/6.1/ref/django-admin/#startproject",
+      "toolchain": {
+        "package_manager": "uv"
+      },
+      "deployment_defaults": [],
+      "agent_friendly": {
+        "typed": false,
+        "convention_based": false,
+        "popular_in_training": false,
+        "well_documented": false
+      },
+      "assessment_evidence": {
+        "fit": [
+          "django-generator"
+        ],
+        "gotchas": [
+          "django-generator",
+          "trials"
+        ],
+        "typed": [],
+        "convention_based": [],
+        "popular_in_training": [],
+        "well_documented": []
+      },
+      "scaffold": {
+        "strategy": "staged-cwd",
+        "recipe": {
+          "version": "6.1.3",
+          "steps": [
+            {
+              "executable": "uvx",
+              "argv": [
+                "--from",
+                "django==6.1.3",
+                "django-admin",
+                "startproject",
+                "{appName}",
+                "."
+              ],
+              "cwd": "project"
+            }
+          ],
+          "toolchain": {
+            "packageManagers": [
+              "uv"
+            ]
+          },
+          "sources": [
+            "django-generator",
+            "trials"
+          ],
+          "mutable_remote_template": false,
+          "mutable_dependencies": false
+        },
+        "prerequisites": [
+          "uvx"
+        ],
+        "app_name": {
+          "mode": "explicit",
+          "pattern": "^[a-z][a-z0-9_]*$",
+          "transform": "kebab-to-snake"
+        },
+        "expected_output": {
+          "root": "project",
+          "required": [
+            {
+              "path": "manage.py",
+              "type": "file"
+            },
+            {
+              "path": "{appName}/settings.py",
+              "type": "file"
+            }
+          ]
+        },
+        "side_effects": {
+          "install": false,
+          "git": "disabled-or-unobserved",
+          "generated_automation": "review the stage before trusting generated instructions"
+        },
+        "confidence": {
+          "level": "cli-observed",
+          "sources": [
+            "django-generator",
+            "trials"
+          ],
+          "scope": "Pinned CLI behavior on recorded fixture"
+        }
+      },
+      "audit_profiles": [
+        "pip-requirements",
+        "pip-locked",
+        "uv-lock",
+        "osv-source"
+      ]
+    },
+    "fastapi": {
+      "name": "FastAPI-new",
+      "language_family": "python",
+      "for": [
+        "api"
+      ],
+      "description": "Lightweight FastAPI application managed by uv.",
+      "fit": "Lightweight FastAPI application managed by uv",
+      "gotchas": [
+        "This generator runs uv and produces a lockfile and environment. Its cwd form replaced existing source during testing."
+      ],
+      "docs_url": "https://github.com/fastapi/fastapi-new",
+      "toolchain": {
+        "package_manager": "uv"
+      },
+      "deployment_defaults": [],
+      "agent_friendly": {
+        "typed": false,
+        "convention_based": false,
+        "popular_in_training": false,
+        "well_documented": false
+      },
+      "assessment_evidence": {
+        "fit": [
+          "fastapi-generator"
+        ],
+        "gotchas": [
+          "fastapi-generator",
+          "trials"
+        ],
+        "typed": [],
+        "convention_based": [],
+        "popular_in_training": [],
+        "well_documented": []
+      },
+      "scaffold": {
+        "strategy": "named-child",
+        "recipe": {
+          "version": "0.0.10",
+          "steps": [
+            {
+              "executable": "uvx",
+              "argv": [
+                "fastapi-new@0.0.10",
+                "{appName}"
+              ],
+              "cwd": "."
+            }
+          ],
+          "toolchain": {
+            "packageManagers": [
+              "uv"
+            ]
+          },
+          "sources": [
+            "fastapi-generator",
+            "trials"
+          ],
+          "mutable_remote_template": false,
+          "mutable_dependencies": true
+        },
+        "prerequisites": [
+          "uvx"
+        ],
+        "app_name": {
+          "mode": "explicit",
+          "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+        },
+        "expected_output": {
+          "root": "{appName}",
+          "required": [
+            {
+              "path": "pyproject.toml",
+              "type": "file"
+            },
+            {
+              "path": "main.py",
+              "type": "file"
+            }
+          ]
+        },
+        "side_effects": {
+          "install": true,
+          "git": "disabled-or-unobserved",
+          "generated_automation": "review the stage before trusting generated instructions"
+        },
+        "confidence": {
+          "level": "cli-observed",
+          "sources": [
+            "fastapi-generator",
+            "trials"
+          ],
+          "scope": "Pinned CLI behavior on recorded fixture"
+        }
+      },
+      "audit_profiles": [
+        "pip-requirements",
+        "pip-locked",
+        "uv-lock",
+        "osv-source"
+      ]
+    },
+    "rails": {
+      "name": "Ruby on Rails",
+      "language_family": "ruby",
+      "for": [
+        "web-app",
+        "full-stack"
+      ],
+      "description": "Rails application with MVC defaults.",
+      "fit": "Rails application with MVC defaults",
+      "gotchas": [
+        "Skip guards against replacing individual files. An existing ignore file still received new lines in the probe."
+      ],
+      "docs_url": "https://guides.rubyonrails.org/v8.1/command_line.html",
+      "toolchain": {
+        "package_manager": "bundle"
+      },
+      "deployment_defaults": [],
+      "agent_friendly": {
+        "typed": false,
+        "convention_based": false,
+        "popular_in_training": false,
+        "well_documented": false
+      },
+      "assessment_evidence": {
+        "fit": [
+          "rails-generator"
+        ],
+        "gotchas": [
+          "rails-generator",
+          "trials"
+        ],
+        "typed": [],
+        "convention_based": [],
+        "popular_in_training": [],
+        "well_documented": []
+      },
+      "scaffold": {
+        "strategy": "directory-argument",
+        "recipe": {
+          "version": "8.1.4.1",
+          "steps": [
+            {
+              "executable": "rails",
+              "argv": [
+                "_8.1.4.1_",
+                "new",
+                "{projectDir}",
+                "--skip",
+                "--skip-git",
+                "--skip-bundle",
+                "--quiet"
+              ],
+              "cwd": "."
+            }
+          ],
+          "toolchain": {
+            "packageManagers": [
+              "bundle"
+            ]
+          },
+          "sources": [
+            "rails-generator",
+            "trials"
+          ],
+          "mutable_remote_template": false,
+          "mutable_dependencies": false
+        },
+        "prerequisites": [
+          "rails"
+        ],
+        "app_name": {
+          "mode": "directory-basename",
+          "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+        },
+        "expected_output": {
+          "root": "{appName}",
+          "required": [
+            {
+              "path": "Gemfile",
+              "type": "file"
+            },
+            {
+              "path": "config/application.rb",
+              "type": "file"
+            }
+          ]
+        },
+        "side_effects": {
+          "install": false,
+          "git": "disabled-or-unobserved",
+          "generated_automation": "review the stage before trusting generated instructions"
+        },
+        "confidence": {
+          "level": "cli-observed",
+          "sources": [
+            "rails-generator",
+            "trials"
+          ],
+          "scope": "Pinned CLI behavior on recorded fixture"
+        }
+      },
+      "audit_profiles": [
+        "bundler-lock",
+        "osv-source"
+      ]
+    },
+    "rails-api": {
+      "name": "Rails API",
+      "language_family": "ruby",
+      "for": [
+        "api"
+      ],
+      "description": "Rails with the API-only setting enabled.",
+      "fit": "Rails with the API-only setting enabled",
+      "gotchas": [
+        "The fresh API fixture enabled the API-only configuration. The parent Rails generator can append ignore lines."
+      ],
+      "docs_url": "https://guides.rubyonrails.org/v8.1/command_line.html",
+      "toolchain": {
+        "package_manager": "bundle"
+      },
+      "deployment_defaults": [],
+      "agent_friendly": {
+        "typed": false,
+        "convention_based": false,
+        "popular_in_training": false,
+        "well_documented": false
+      },
+      "assessment_evidence": {
+        "fit": [
+          "rails-api-generator"
+        ],
+        "gotchas": [
+          "rails-api-generator",
+          "trials"
+        ],
+        "typed": [],
+        "convention_based": [],
+        "popular_in_training": [],
+        "well_documented": []
+      },
+      "scaffold": {
+        "strategy": "directory-argument",
+        "recipe": {
+          "version": "8.1.4.1",
+          "steps": [
+            {
+              "executable": "rails",
+              "argv": [
+                "_8.1.4.1_",
+                "new",
+                "{projectDir}",
+                "--skip",
+                "--skip-git",
+                "--skip-bundle",
+                "--quiet",
+                "--api"
+              ],
+              "cwd": "."
+            }
+          ],
+          "toolchain": {
+            "packageManagers": [
+              "bundle"
+            ]
+          },
+          "sources": [
+            "rails-api-generator",
+            "trials"
+          ],
+          "mutable_remote_template": false,
+          "mutable_dependencies": false
+        },
+        "prerequisites": [
+          "rails"
+        ],
+        "app_name": {
+          "mode": "directory-basename",
+          "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+        },
+        "expected_output": {
+          "root": "{appName}",
+          "required": [
+            {
+              "path": "Gemfile",
+              "type": "file"
+            },
+            {
+              "path": "config/application.rb",
+              "type": "file"
+            }
+          ]
+        },
+        "side_effects": {
+          "install": false,
+          "git": "disabled-or-unobserved",
+          "generated_automation": "review the stage before trusting generated instructions"
+        },
+        "confidence": {
+          "level": "cli-observed",
+          "sources": [
+            "rails-api-generator",
+            "trials"
+          ],
+          "scope": "Pinned CLI behavior on recorded fixture"
+        }
+      },
+      "audit_profiles": [
+        "bundler-lock",
+        "osv-source"
+      ]
+    },
+    "spring": {
+      "name": "Spring Boot",
+      "language_family": "java",
+      "for": [
+        "api"
+      ],
+      "description": "Maven service with the Spring Web dependency.",
+      "fit": "Maven service with the Spring Web dependency",
+      "gotchas": [
+        "The server controls availability of the requested Boot release. The observed archive has project files at its root."
+      ],
+      "docs_url": "https://docs.spring.io/initializr/docs/current/reference/html/",
+      "toolchain": {
+        "package_manager": "maven"
+      },
+      "deployment_defaults": [],
+      "agent_friendly": {
+        "typed": false,
+        "convention_based": false,
+        "popular_in_training": false,
+        "well_documented": false
+      },
+      "assessment_evidence": {
+        "fit": [
+          "spring-generator"
+        ],
+        "gotchas": [
+          "spring-generator",
+          "trials"
+        ],
+        "typed": [],
+        "convention_based": [],
+        "popular_in_training": [],
+        "well_documented": []
+      },
+      "scaffold": {
+        "strategy": "staged-archive",
+        "recipe": {
+          "version": "4.2.0",
+          "steps": [
+            {
+              "executable": "curl",
+              "argv": [
+                "-fsSL",
+                "https://start.spring.io/starter.zip?type=maven-project&language=java&bootVersion=4.2.0&javaVersion=21&groupId=com.example&artifactId=demo&name=demo&packageName=com.example.demo&dependencies=web",
+                "-o",
+                "starter.zip"
+              ],
+              "cwd": "."
+            }
+          ],
+          "toolchain": {
+            "packageManagers": [
+              "maven"
+            ]
+          },
+          "sources": [
+            "spring-generator",
+            "trials"
+          ],
+          "mutable_remote_template": true,
+          "mutable_dependencies": false,
+          "archive": {
+            "download": "starter.zip",
+            "extractionRoot": "project",
+            "layout": "flat"
+          }
+        },
+        "prerequisites": [
+          "curl"
+        ],
+        "app_name": {
+          "mode": "unused",
+          "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+        },
+        "expected_output": {
+          "root": "project",
+          "required": [
+            {
+              "path": "pom.xml",
+              "type": "file"
+            },
+            {
+              "path": "src/main",
+              "type": "directory"
+            }
+          ]
+        },
+        "side_effects": {
+          "install": false,
+          "git": "disabled-or-unobserved",
+          "generated_automation": "review the stage before trusting generated instructions"
+        },
+        "confidence": {
+          "level": "cli-observed",
+          "sources": [
+            "spring-generator",
+            "trials"
+          ],
+          "scope": "Pinned CLI behavior on recorded fixture"
+        }
+      },
+      "audit_profiles": [
+        "maven-dependencies",
+        "gradle-dependencies",
+        "osv-source"
+      ]
+    },
+    "quarkus": {
+      "name": "Quarkus",
+      "language_family": "java",
+      "for": [
+        "api"
+      ],
+      "description": "JVM service with REST and Maven.",
+      "fit": "JVM service with REST and Maven",
+      "gotchas": [
+        "The separate HTTP probe used a platform stream. Evidence for the pinned CLI command comes from upstream documentation."
+      ],
+      "docs_url": "https://quarkus.io/guides/cli-tooling",
+      "toolchain": {
+        "package_manager": "maven"
+      },
+      "deployment_defaults": [],
+      "agent_friendly": {
+        "typed": false,
+        "convention_based": false,
+        "popular_in_training": false,
+        "well_documented": false
+      },
+      "assessment_evidence": {
+        "fit": [
+          "quarkus-generator"
+        ],
+        "gotchas": [
+          "quarkus-generator"
+        ],
+        "typed": [],
+        "convention_based": [],
+        "popular_in_training": [],
+        "well_documented": []
+      },
+      "scaffold": {
+        "strategy": "named-child",
+        "recipe": {
+          "version": "4.0.1",
+          "steps": [
+            {
+              "executable": "quarkus",
+              "argv": [
+                "create",
+                "app",
+                "com.example:demo:1.0",
+                "-x",
+                "rest",
+                "--maven",
+                "-P",
+                "io.quarkus.platform:quarkus-bom:4.0.1"
+              ],
+              "cwd": "."
+            }
+          ],
+          "toolchain": {
+            "packageManagers": [
+              "maven"
+            ]
+          },
+          "sources": [
+            "quarkus-generator"
+          ],
+          "mutable_remote_template": false,
+          "mutable_dependencies": false
+        },
+        "prerequisites": [
+          "quarkus"
+        ],
+        "app_name": {
+          "mode": "unused",
+          "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+        },
+        "expected_output": {
+          "root": "demo",
+          "required": [
+            {
+              "path": "pom.xml",
+              "type": "file"
+            },
+            {
+              "path": "src/main",
+              "type": "directory"
+            }
+          ]
+        },
+        "side_effects": {
+          "install": false,
+          "git": "disabled-or-unobserved",
+          "generated_automation": "review the stage before trusting generated instructions"
+        },
+        "confidence": {
+          "level": "documented",
+          "sources": [
+            "quarkus-generator"
+          ],
+          "scope": "Documented candidate"
+        }
+      },
+      "audit_profiles": [
+        "maven-dependencies",
+        "gradle-dependencies",
+        "osv-source"
+      ]
+    },
+    "laravel": {
+      "name": "Laravel",
+      "language_family": "php",
+      "for": [
+        "web-app",
+        "full-stack"
+      ],
+      "description": "PHP application using the Laravel project skeleton.",
+      "fit": "PHP application using the Laravel project skeleton",
+      "gotchas": [
+        "The Composer candidate targets an absent or empty directory and disables scripts and installation."
+      ],
+      "docs_url": "https://getcomposer.org/doc/03-cli.md#create-project-new-project",
+      "toolchain": {
+        "package_manager": "composer"
+      },
+      "deployment_defaults": [],
+      "agent_friendly": {
+        "typed": false,
+        "convention_based": false,
+        "popular_in_training": false,
+        "well_documented": false
+      },
+      "assessment_evidence": {
+        "fit": [
+          "laravel-generator"
+        ],
+        "gotchas": [
+          "laravel-generator"
+        ],
+        "typed": [],
+        "convention_based": [],
+        "popular_in_training": [],
+        "well_documented": []
+      },
+      "scaffold": {
+        "strategy": "directory-argument",
+        "recipe": {
+          "version": "13.11.0",
+          "steps": [
+            {
+              "executable": "composer",
+              "argv": [
+                "create-project",
+                "laravel/laravel",
+                "{projectDir}",
+                "13.11.0",
+                "--no-interaction",
+                "--prefer-install=dist",
+                "--no-scripts",
+                "--no-install"
+              ],
+              "cwd": "."
+            }
+          ],
+          "toolchain": {
+            "packageManagers": [
+              "composer"
+            ]
+          },
+          "sources": [
+            "laravel-generator"
+          ],
+          "mutable_remote_template": false,
+          "mutable_dependencies": false
+        },
+        "prerequisites": [
+          "composer"
+        ],
+        "app_name": {
+          "mode": "directory-basename",
+          "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+        },
+        "expected_output": {
+          "root": "{appName}",
+          "required": [
+            {
+              "path": "composer.json",
+              "type": "file"
+            },
+            {
+              "path": "artisan",
+              "type": "file"
+            }
+          ]
+        },
+        "side_effects": {
+          "install": false,
+          "git": "disabled-or-unobserved",
+          "generated_automation": "review the stage before trusting generated instructions"
+        },
+        "confidence": {
+          "level": "documented",
+          "sources": [
+            "laravel-generator"
+          ],
+          "scope": "Documented candidate"
+        }
+      },
+      "audit_profiles": [
+        "composer-lock",
+        "osv-source"
+      ]
+    },
+    "go": {
+      "name": "Go module",
+      "language_family": "go",
+      "for": [
+        "api",
+        "cli"
+      ],
+      "description": "Go module initialization for an application assembled separately.",
+      "fit": "Go module initialization for an application assembled separately",
+      "gotchas": [
+        "The recorded command wrote a module definition only. The service or command source needs an independent recipe."
+      ],
+      "docs_url": "https://go.dev/ref/mod#go-mod-init",
+      "toolchain": {
+        "package_manager": "go"
+      },
+      "deployment_defaults": [],
+      "agent_friendly": {
+        "typed": false,
+        "convention_based": false,
+        "popular_in_training": false,
+        "well_documented": false
+      },
+      "assessment_evidence": {
+        "fit": [
+          "go-generator"
+        ],
+        "gotchas": [
+          "go-generator",
+          "trials"
+        ],
+        "typed": [],
+        "convention_based": [],
+        "popular_in_training": [],
+        "well_documented": []
+      },
+      "scaffold": {
+        "strategy": "manual",
+        "recipe": null,
+        "prerequisites": [],
+        "app_name": {
+          "mode": "unused",
+          "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+        },
+        "expected_output": {
+          "root": null,
+          "required": []
+        },
+        "side_effects": {
+          "install": false,
+          "git": "disabled-or-unobserved",
+          "generated_automation": "review the stage before trusting generated instructions"
+        },
+        "confidence": {
+          "level": "incomplete",
+          "sources": [
+            "go-generator",
+            "trials"
+          ],
+          "scope": "Partial initializer or library examples"
+        }
+      },
+      "audit_profiles": [
+        "go-module",
+        "osv-source"
+      ]
+    },
+    "rust": {
+      "name": "Cargo binary",
+      "language_family": "rust",
+      "for": [
+        "cli"
+      ],
+      "description": "Rust binary crate with edition 2024.",
+      "fit": "Rust binary crate with edition 2024",
+      "gotchas": [
+        "Cargo new needs a new destination. Cargo init has different overwrite and ignore-file behavior."
+      ],
+      "docs_url": "https://doc.rust-lang.org/cargo/commands/cargo-new.html",
+      "toolchain": {
+        "package_manager": "cargo"
+      },
+      "deployment_defaults": [],
+      "agent_friendly": {
+        "typed": false,
+        "convention_based": false,
+        "popular_in_training": false,
+        "well_documented": false
+      },
+      "assessment_evidence": {
+        "fit": [
+          "rust-generator"
+        ],
+        "gotchas": [
+          "rust-generator",
+          "trials"
+        ],
+        "typed": [],
+        "convention_based": [],
+        "popular_in_training": [],
+        "well_documented": []
+      },
+      "scaffold": {
+        "strategy": "directory-argument",
+        "recipe": {
+          "version": "1.100.1",
+          "steps": [
+            {
+              "executable": "cargo",
+              "argv": [
+                "+1.100.1",
+                "new",
+                "{projectDir}",
+                "--vcs",
+                "none",
+                "--edition",
+                "2024"
+              ],
+              "cwd": "."
+            }
+          ],
+          "toolchain": {
+            "packageManagers": [
+              "cargo"
+            ]
+          },
+          "sources": [
+            "rust-generator",
+            "trials"
+          ],
+          "mutable_remote_template": false,
+          "mutable_dependencies": false
+        },
+        "prerequisites": [
+          "cargo"
+        ],
+        "app_name": {
+          "mode": "directory-basename",
+          "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+        },
+        "expected_output": {
+          "root": "{appName}",
+          "required": [
+            {
+              "path": "Cargo.toml",
+              "type": "file"
+            },
+            {
+              "path": "src/main.rs",
+              "type": "file"
+            }
+          ]
+        },
+        "side_effects": {
+          "install": false,
+          "git": "disabled-or-unobserved",
+          "generated_automation": "review the stage before trusting generated instructions"
+        },
+        "confidence": {
+          "level": "cli-observed",
+          "sources": [
+            "rust-generator",
+            "trials"
+          ],
+          "scope": "Pinned CLI behavior on recorded fixture"
+        }
+      },
+      "audit_profiles": [
+        "cargo-lock",
+        "osv-source"
+      ]
+    },
+    "axum": {
+      "name": "Axum",
+      "language_family": "rust",
+      "for": [
+        "api"
+      ],
+      "description": "Rust HTTP service assembled from Axum and a runtime.",
+      "fit": "Rust HTTP service assembled from Axum and a runtime",
+      "gotchas": [
+        "The framework repository supplies examples. This card has no verified application initializer."
+      ],
+      "docs_url": "https://docs.rs/axum/0.8.9/axum/",
+      "toolchain": {
+        "package_manager": "cargo"
+      },
+      "deployment_defaults": [],
+      "agent_friendly": {
+        "typed": false,
+        "convention_based": false,
+        "popular_in_training": false,
+        "well_documented": false
+      },
+      "assessment_evidence": {
+        "fit": [
+          "axum-generator"
+        ],
+        "gotchas": [
+          "axum-generator"
+        ],
+        "typed": [],
+        "convention_based": [],
+        "popular_in_training": [],
+        "well_documented": []
+      },
+      "scaffold": {
+        "strategy": "manual",
+        "recipe": null,
+        "prerequisites": [],
+        "app_name": {
+          "mode": "unused",
+          "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+        },
+        "expected_output": {
+          "root": null,
+          "required": []
+        },
+        "side_effects": {
+          "install": false,
+          "git": "disabled-or-unobserved",
+          "generated_automation": "review the stage before trusting generated instructions"
+        },
+        "confidence": {
+          "level": "incomplete",
+          "sources": [
+            "axum-generator"
+          ],
+          "scope": "Partial initializer or library examples"
+        }
+      },
+      "audit_profiles": [
+        "cargo-lock",
+        "osv-source"
+      ]
+    },
+    "flutter": {
+      "name": "Flutter",
+      "language_family": "dart",
+      "for": [
+        "mobile"
+      ],
+      "description": "Flutter app skeleton targeting Android, iOS and web.",
+      "fit": "Flutter app skeleton targeting Android, iOS and web",
+      "gotchas": [
+        "The documented CLI can repair an existing app. This candidate uses a fresh target with dependency resolution disabled."
+      ],
+      "docs_url": "https://docs.flutter.dev/reference/create-new-app",
+      "toolchain": {
+        "package_manager": "pub"
+      },
+      "deployment_defaults": [],
+      "agent_friendly": {
+        "typed": false,
+        "convention_based": false,
+        "popular_in_training": false,
+        "well_documented": false
+      },
+      "assessment_evidence": {
+        "fit": [
+          "flutter-generator"
+        ],
+        "gotchas": [
+          "flutter-generator"
+        ],
+        "typed": [],
+        "convention_based": [],
+        "popular_in_training": [],
+        "well_documented": []
+      },
+      "scaffold": {
+        "strategy": "directory-argument",
+        "recipe": {
+          "version": "3.50.1",
+          "steps": [
+            {
+              "executable": "flutter",
+              "argv": [
+                "create",
+                "--project-name",
+                "demo",
+                "--org",
+                "com.example",
+                "--platforms",
+                "ios,android,web",
+                "--template",
+                "app",
+                "--no-pub",
+                "{projectDir}"
+              ],
+              "cwd": "."
+            }
+          ],
+          "toolchain": {
+            "packageManagers": [
+              "pub"
+            ]
+          },
+          "sources": [
+            "flutter-generator"
+          ],
+          "mutable_remote_template": false,
+          "mutable_dependencies": false
+        },
+        "prerequisites": [
+          "flutter"
+        ],
+        "app_name": {
+          "mode": "unused",
+          "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+        },
+        "expected_output": {
+          "root": "{appName}",
+          "required": [
+            {
+              "path": "pubspec.yaml",
+              "type": "file"
+            },
+            {
+              "path": "lib/main.dart",
+              "type": "file"
+            }
+          ]
+        },
+        "side_effects": {
+          "install": false,
+          "git": "disabled-or-unobserved",
+          "generated_automation": "review the stage before trusting generated instructions"
+        },
+        "confidence": {
+          "level": "documented",
+          "sources": [
+            "flutter-generator"
+          ],
+          "scope": "Documented candidate"
+        }
+      },
+      "audit_profiles": [
+        "dart-lock",
+        "osv-source"
+      ]
+    },
+    "dotnet": {
+      "name": "ASP.NET Core Web API",
+      "language_family": "dotnet",
+      "for": [
+        "api"
+      ],
+      "description": "ASP.NET Core minimal API template.",
+      "fit": "ASP.NET Core minimal API template",
+      "gotchas": [
+        "The SDK reports potential overwrites. The documented candidate uses the minimal API template without restore."
+      ],
+      "docs_url": "https://learn.microsoft.com/en-us/dotnet/core/tools/dotnet-new",
+      "toolchain": {
+        "package_manager": "dotnet"
+      },
+      "deployment_defaults": [],
+      "agent_friendly": {
+        "typed": false,
+        "convention_based": false,
+        "popular_in_training": false,
+        "well_documented": false
+      },
+      "assessment_evidence": {
+        "fit": [
+          "dotnet-generator"
+        ],
+        "gotchas": [
+          "dotnet-generator"
+        ],
+        "typed": [],
+        "convention_based": [],
+        "popular_in_training": [],
+        "well_documented": []
+      },
+      "scaffold": {
+        "strategy": "directory-argument",
+        "recipe": {
+          "version": "11.0.100",
+          "steps": [
+            {
+              "executable": "dotnet",
+              "argv": [
+                "new",
+                "webapi",
+                "-n",
+                "Demo",
+                "-o",
+                "{projectDir}",
+                "-f",
+                "net11.0",
+                "--no-restore"
+              ],
+              "cwd": "."
+            }
+          ],
+          "toolchain": {
+            "packageManagers": [
+              "dotnet"
+            ]
+          },
+          "sources": [
+            "dotnet-generator"
+          ],
+          "mutable_remote_template": false,
+          "mutable_dependencies": false
+        },
+        "prerequisites": [
+          "dotnet"
+        ],
+        "app_name": {
+          "mode": "unused",
+          "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+        },
+        "expected_output": {
+          "root": "{appName}",
+          "required": [
+            {
+              "path": "Demo.csproj",
+              "type": "file"
+            },
+            {
+              "path": "Program.cs",
+              "type": "file"
+            }
+          ]
+        },
+        "side_effects": {
+          "install": false,
+          "git": "disabled-or-unobserved",
+          "generated_automation": "review the stage before trusting generated instructions"
+        },
+        "confidence": {
+          "level": "documented",
+          "sources": [
+            "dotnet-generator"
+          ],
+          "scope": "Documented candidate"
+        }
+      },
+      "audit_profiles": [
+        "dotnet-assets",
+        "osv-source"
+      ]
+    }
+  },
+  "recommended_defaults": {
+    "web": {
+      "js": null,
+      "python": null,
+      "ruby": null,
+      "rust": null,
+      "go": null,
+      "dotnet": null,
+      "php": null,
+      "java": null,
+      "dart": null,
+      "multi": null
+    },
+    "saas": {
+      "js": null,
+      "python": null,
+      "ruby": null,
+      "rust": null,
+      "go": null,
+      "dotnet": null,
+      "php": null,
+      "java": null,
+      "dart": null,
+      "multi": null
+    },
+    "api": {
+      "js": "hono",
+      "python": null,
+      "ruby": null,
+      "rust": null,
+      "go": null,
+      "dotnet": null,
+      "php": null,
+      "java": null,
+      "dart": null,
+      "multi": null
+    },
+    "mobile": {
+      "js": null,
+      "python": null,
+      "ruby": null,
+      "rust": null,
+      "go": null,
+      "dotnet": null,
+      "php": null,
+      "java": null,
+      "dart": null,
+      "multi": null
+    },
+    "desktop": {
+      "js": null,
+      "python": null,
+      "ruby": null,
+      "rust": null,
+      "go": null,
+      "dotnet": null,
+      "php": null,
+      "java": null,
+      "dart": null,
+      "multi": null
+    },
+    "cli": {
+      "js": null,
+      "python": null,
+      "ruby": null,
+      "rust": null,
+      "go": null,
+      "dotnet": null,
+      "php": null,
+      "java": null,
+      "dart": null,
+      "multi": null
+    },
+    "monorepo": {
+      "js": null,
+      "python": null,
+      "ruby": null,
+      "rust": null,
+      "go": null,
+      "dotnet": null,
+      "php": null,
+      "java": null,
+      "dart": null,
+      "multi": null
+    }
+  },
+  "default_evidence": {
+    "api": {
+      "js": {
+        "rationale": "The Node template has a TypeScript build and a documented route entry point. Node.js usage supports ecosystem familiarity. This exact command passed isolated generation and integration checks.",
+        "sources": [
+          "hono-generator",
+          "hono-package",
+          "so-2025",
+          "hono-stage"
+        ]
+      }
+    }
+  },
+  "audit_profiles": {
+    "npm-lock": {
+      "argv": [
+        "npm",
+        "audit",
+        "--json"
+      ],
+      "inputs": [
+        "package-lock.json|npm-shrinkwrap.json"
+      ],
+      "toolchain": "npm",
+      "coverage": "npm lockfile dependencies",
+      "interpreter": "npm-json",
+      "sources": [
+        "npm-lock"
+      ]
+    },
+    "pnpm-lock": {
+      "argv": [
+        "pnpm",
+        "audit"
+      ],
+      "inputs": [
+        "pnpm-lock.yaml"
+      ],
+      "toolchain": "pnpm",
+      "coverage": "pnpm lockfile dependencies",
+      "interpreter": "unclassified",
+      "sources": [
+        "pnpm-lock"
+      ]
+    },
+    "yarn-lock": {
+      "argv": [
+        "yarn",
+        "npm",
+        "audit",
+        "--all",
+        "--recursive"
+      ],
+      "inputs": [
+        "yarn.lock"
+      ],
+      "toolchain": "yarn",
+      "coverage": "Yarn workspace dependencies",
+      "interpreter": "unclassified",
+      "sources": [
+        "yarn-lock"
+      ]
+    },
+    "bun-lock": {
+      "argv": [
+        "bun",
+        "audit"
+      ],
+      "inputs": [
+        "bun.lock"
+      ],
+      "toolchain": "bun",
+      "coverage": "Bun lockfile dependencies",
+      "interpreter": "unclassified",
+      "sources": [
+        "bun-lock"
+      ]
+    },
+    "pip-requirements": {
+      "argv": [
+        "pip-audit",
+        "-r",
+        "requirements.txt"
+      ],
+      "inputs": [
+        "requirements.txt"
+      ],
+      "toolchain": "pip",
+      "coverage": "Dependencies from the requirements file",
+      "interpreter": "unclassified",
+      "sources": [
+        "pip-requirements"
+      ]
+    },
+    "pip-locked": {
+      "argv": [
+        "pip-audit",
+        "--locked",
+        "."
+      ],
+      "inputs": [
+        "pylock.toml"
+      ],
+      "toolchain": "pip",
+      "coverage": "Dependencies from pylock",
+      "interpreter": "unclassified",
+      "sources": [
+        "pip-locked"
+      ]
+    },
+    "uv-lock": {
+      "argv": [
+        "uv",
+        "audit",
+        "--locked"
+      ],
+      "inputs": [
+        "uv.lock"
+      ],
+      "toolchain": "uv",
+      "coverage": "Packages resolved in the uv lockfile",
+      "interpreter": "unclassified",
+      "sources": [
+        "uv-lock"
+      ]
+    },
+    "bundler-lock": {
+      "argv": [
+        "bundle-audit",
+        "check",
+        "--update"
+      ],
+      "inputs": [
+        "Gemfile.lock"
+      ],
+      "toolchain": "bundle",
+      "coverage": "Ruby gems resolved by Bundler",
+      "interpreter": "unclassified",
+      "sources": [
+        "bundler-lock"
+      ]
+    },
+    "cargo-lock": {
+      "argv": [
+        "cargo",
+        "audit"
+      ],
+      "inputs": [
+        "Cargo.lock"
+      ],
+      "toolchain": "cargo",
+      "coverage": "Cargo lockfile packages",
+      "interpreter": "unclassified",
+      "sources": [
+        "cargo-lock"
+      ]
+    },
+    "go-module": {
+      "argv": [
+        "govulncheck",
+        "./..."
+      ],
+      "inputs": [
+        "go.mod"
+      ],
+      "toolchain": "go",
+      "coverage": "Go package and call graph analysis",
+      "interpreter": "unclassified",
+      "sources": [
+        "go-module"
+      ]
+    },
+    "dotnet-assets": {
+      "argv": [
+        "dotnet",
+        "package",
+        "list",
+        "--vulnerable",
+        "--include-transitive"
+      ],
+      "inputs": [
+        "obj/project.assets.json"
+      ],
+      "toolchain": "dotnet",
+      "coverage": "Restored NuGet dependency graph",
+      "interpreter": "unclassified",
+      "sources": [
+        "dotnet-assets"
+      ]
+    },
+    "composer-lock": {
+      "argv": [
+        "composer",
+        "audit",
+        "--locked"
+      ],
+      "inputs": [
+        "composer.lock"
+      ],
+      "toolchain": "composer",
+      "coverage": "Composer lockfile packages",
+      "interpreter": "unclassified",
+      "sources": [
+        "composer-lock"
+      ]
+    },
+    "maven-dependencies": {
+      "argv": [
+        "mvn",
+        "org.owasp:dependency-check-maven:13.0.0:check"
+      ],
+      "inputs": [
+        "pom.xml"
+      ],
+      "toolchain": "maven",
+      "coverage": "Dependencies resolved by Maven",
+      "interpreter": "unclassified",
+      "sources": [
+        "maven-dependencies"
+      ]
+    },
+    "gradle-dependencies": {
+      "argv": [
+        "./gradlew",
+        "dependencyCheckAnalyze"
+      ],
+      "inputs": [
+        "gradlew",
+        "build.gradle|build.gradle.kts"
+      ],
+      "toolchain": "gradle",
+      "coverage": "Dependencies resolved by Gradle with the plugin configured",
+      "interpreter": "unclassified",
+      "sources": [
+        "gradle-dependencies"
+      ]
+    },
+    "dart-lock": {
+      "argv": [
+        "osv-scanner",
+        "scan",
+        "source",
+        "-L",
+        "pubspec.lock"
+      ],
+      "inputs": [
+        "pubspec.lock"
+      ],
+      "toolchain": "pub",
+      "coverage": "Dart lockfile packages",
+      "interpreter": "unclassified",
+      "sources": [
+        "dart-lock"
+      ]
+    },
+    "osv-source": {
+      "argv": [
+        "osv-scanner",
+        "scan",
+        "source",
+        "-r",
+        "."
+      ],
+      "inputs": [
+        "package-lock.json|pnpm-lock.yaml|yarn.lock|bun.lock|uv.lock|Gemfile.lock|go.mod|Cargo.lock|composer.lock|pom.xml|pubspec.lock"
+      ],
+      "toolchain": "any",
+      "coverage": "Supported dependency inputs found in the checkout",
+      "interpreter": "unclassified",
+      "sources": [
+        "osv-source"
+      ]
+    }
+  }
+}
