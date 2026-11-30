@@ -7,8 +7,9 @@
   "type": "module",
   "engines": { "node": ">=20" },
   "scripts": {
-    "test": "npm run test:harness && npm run test:skills",
+    "test": "npm run test:harness && npm run test:skills && npm run test:setup",
     "test:harness": "cd harness && node --test test/*.test.mjs",
-    "test:skills": "for s in skills/*/; do (cd \"$s\" && node --test test/*.test.mjs) || exit 1; done"
+    "test:skills": "for s in skills/*/; do (cd \"$s\" && node --test test/*.test.mjs) || exit 1; done",
+    "test:setup": "node --test test/*.test.mjs"
   }
 }

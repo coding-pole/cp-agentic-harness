@@ -8,6 +8,8 @@
 
 > **Status:** experimental, single-maintainer. The workflow `cp-workflow@1` is complete: every step in the contract is built and gated. It has been piloted end to end on two real repositories (see [Pilots](#pilots)). Expect breaking changes before 1.0.
 
+**Quick start:** `node setup.mjs /path/to/your-repo --agent claude,codex` sets up the harness in a repository for Claude Code, Codex, Cursor, Gemini CLI, OpenCode or GitHub Copilot. See [Setup](#setup).
+
 ## Why
 
 Agent workflows tend to fail in a few recurring ways. Agents skip steps. Evidence goes stale when the code changes after a check. A plan is approved and then edited. A crashed session loses its place, and a rerun opens a second PR. `cp` addresses each of these:
@@ -54,29 +56,45 @@ flowchart TD
 - [GitHub CLI](https://cli.github.com/) (`gh`), authenticated against the target repository. It is used only by `cp publish`, `cp ci` and `cp ready`. All other commands are local.
 - An agent that loads `SKILL.md` skills, such as Claude Code. The skills use Read, Write, Edit, Bash, Glob, Grep and Agent.
 
-## Install
+## Setup
 
 ```sh
 git clone https://github.com/coding-pole/cp-agentic-harness.git cp-harness
+node cp-harness/setup.mjs /path/to/your-repo --agent claude,codex
 
-# 1. Vendor the runner into the target repository (copies to .cp/harness/)
-#    --agent-guard (recommended) sets CP_AGENT_SESSION=1 in .claude/settings.local.json
-node cp-harness/harness/install.mjs /path/to/your-repo --agent-guard
-
-# 2. Make the skills available to your agent (copy or symlink)
-mkdir -p /path/to/your-repo/.claude/skills
-cp -R cp-harness/skills/cp-* /path/to/your-repo/.claude/skills/
-
-# 3. Review and commit the vendored runner. .cp/** is protected, so skills can't change it
 cd /path/to/your-repo
-git add .cp && git commit -m "Vendor cp harness"
-
+git add .cp .claude/skills .agents/skills && git commit -m "Set up cp harness"   # .cp/** is protected: skills can't change it
 alias cpr='node .cp/harness/bin/cp.mjs'   # optional; avoids shadowing the cp(1) copy command
 ```
 
-`cp approve`, `cp answer` and `cp qa --manual` refuse to run when `CP_AGENT_SESSION=1`. Nothing sets that variable unless you do: `--agent-guard` adds it to the operator's (uncommitted) `.claude/settings.local.json`, so Claude Code agent sessions get it. The setting also applies to `!` commands in that session, so with the guard on, answer questions from a separate terminal. With other agents, export `CP_AGENT_SESSION=1` in the agent's environment yourself.
+`setup.mjs` does three things:
 
-The installer also writes `.cp/repository-profile.yaml` from a template. The template isn't accepted as a profile: run `cp-onboard` to inspect the repository and fill in the real profile (base branch, check commands, paths, CI). Each run records the runner's content hash. To upgrade, run `install.mjs <repo> --force`. Skills refuse with `runner-too-old` when the vendored runner is behind them.
+1. Vendors the runner into `.cp/harness/` (through `harness/install.mjs`) and writes `.cp/repository-profile.yaml` from a template.
+2. Copies the `cp-*` skills (without their `test/` folders) into each agent's project skills directory.
+3. Sets the agent guard, `CP_AGENT_SESSION=1`, wherever the agent has a project setting for it.
+
+| `--agent` | Skills directory | Agent guard |
+| --- | --- | --- |
+| `claude` | `.claude/skills/` | `env` in `.claude/settings.local.json` (not committed) |
+| `codex` | `.agents/skills/` | `[shell_environment_policy.set]` in `.codex/config.toml` (Codex loads it for trusted projects only) |
+| `cursor` | `.cursor/skills/` | export it yourself |
+| `gemini` | `.gemini/skills/` | export it yourself |
+| `opencode` | `.opencode/skills/` | export it yourself |
+| `copilot` | `.github/skills/` | export it yourself |
+
+Pass several agents comma-separated, or `--agent all`. Without `--agent`, the script picks the agents whose files it finds in the repository (`CLAUDE.md`, `AGENTS.md`, `.cursor/` and so on). Other options:
+
+- `--skills-dir <dir>` installs the skills into one more directory.
+- `--link` symlinks the skills to the clone instead of copying them. Use it for local development only, and don't commit the links.
+- `--force` replaces a different vendored runner and any `cp-*` skill that differs from the clone. Without it, a re-run leaves changed skills alone and exits with code 3.
+- `--no-agent-guard` skips step 3.
+- `--list-agents` prints the table above.
+
+`cp approve`, `cp answer` and `cp qa --manual` refuse to run when `CP_AGENT_SESSION=1`, so answer and approve from a separate terminal. The skills were written for Claude Code. Their `allowed-tools` frontmatter and the AskUserQuestion step are Claude Code names, and other agents map them to their own tools.
+
+The template profile isn't accepted as a profile: run `cp-onboard` to inspect the repository and fill in the real one (base branch, check commands, paths, CI). Each run records the runner's content hash. To upgrade, pull the clone and run `setup.mjs <repo> --force`. Skills refuse with `runner-too-old` when the vendored runner is behind them.
+
+To install by hand instead: `node cp-harness/harness/install.mjs <repo> [--agent-guard]` vendors the runner, then copy `cp-harness/skills/cp-*` into your agent's skills directory.
 
 ## One run, start to finish
 
@@ -111,6 +129,7 @@ cpr close order-cancel                         # after a human merges
 
 | Path | Contents |
 | --- | --- |
+| `setup.mjs` | Sets the harness up in a target repository for one or more agents (runner, skills, agent guard). Tests in `test/`. |
 | `harness/` | The runner: `bin/cp.mjs`, `lib/`, 17 JSON schemas, templates, tests and `install.mjs`. See [`harness/README.md`](harness/README.md) for the design decisions and blocker codes. |
 | `skills/cp-*/` | One folder per skill: `SKILL.md`, `references/`, helper scripts in `scripts/` (usually `cp-<name>.mjs`; `cp-new` uses `inspect.mjs`, and `cp-bootstrapper` adds `scaffold-stage.mjs`) and `test/`. |
 | `docs/` | The workflow design: [overview](docs/overview.md), [product discovery](docs/product-discovery.md), [implementation](docs/implementation.md), and the [shared contracts](docs/contracts.md) (actors, artifact formats, guard matrix, transition table, recovery rules, acceptance scenarios). |
@@ -142,6 +161,7 @@ Each run lives in `context/changes/<change-id>/` in the target repository (`run.
 ```sh
 cd harness && node --test test/*.test.mjs          # runner: 281 tests
 for s in skills/*/; do (cd "$s" && node --test test/*.test.mjs); done   # skills: 169 tests
+node --test test/*.test.mjs                        # setup.mjs: 6 tests
 ```
 
 The tests build throwaway Git repositories in the OS temp directory and use a fake remote adapter (`CP_ADAPTER=fake`). They need no network.
