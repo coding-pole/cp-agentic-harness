@@ -107,7 +107,7 @@ const evs = () => ctx.events();
 const readText = (p) => readFileSync(p, "utf8");
 const run1 = (command, { timeoutSec = 600, env = {} } = {}) => {
   const t0 = Date.now();
-  const r = spawnSync("sh", ["-c", command], { cwd: root, encoding: "utf8", timeout: timeoutSec * 1000, maxBuffer: 256 * 1024 * 1024, env: { ...process.env, CI: "1", CP_AGENT_SESSION: "", ...env } });
+  const r = spawnSync("sh", ["-c", command], { cwd: root, encoding: "utf8", timeout: timeoutSec * 1000, maxBuffer: 256 * 1024 * 1024, env: { ...process.env, CI: "1", ...env } });
   const timedOut = r.error?.code === "ETIMEDOUT" || r.signal === "SIGTERM";
   return { exitCode: timedOut ? null : r.status, timedOut, stdout: r.stdout || "", stderr: r.stderr || "", ms: Date.now() - t0 };
 };

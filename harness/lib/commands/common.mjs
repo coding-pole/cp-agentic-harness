@@ -211,9 +211,14 @@ export function implReviews(ctx) {
   });
 }
 
-/** Approvals and answers come from a human terminal (§1). A speed bump, not a security boundary. */
-export function assertHuman(cmd) {
+/** Approvals and answers never come from an agent session (§1, decision 16). A speed bump, not a security boundary. */
+export function assertNotAgent(cmd) {
   if (process.env.CP_AGENT_SESSION === "1") throw reject("agent-session", `${cmd} must be run by a human, not from an agent session (§1)`);
+}
+
+/** Approvals come from a human terminal (§1): not an agent session, and an interactive TTY. */
+export function assertHuman(cmd) {
+  assertNotAgent(cmd);
   if (!process.stdin.isTTY && process.env.CP_APPROVAL_NONINTERACTIVE !== "1") {
     throw reject("not-interactive", `${cmd} records a human decision and needs an interactive terminal (set CP_APPROVAL_NONINTERACTIVE=1 only for scripted human use)`);
   }

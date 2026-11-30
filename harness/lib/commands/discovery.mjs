@@ -10,7 +10,7 @@ import { validateTicket, validateLedger, validateProfileText, validatePrdText, v
 import { validate } from "../schema.mjs";
 import * as G from "../git.mjs";
 import { entryOnboardingBlock, lastBaseline } from "./onboard.mjs";
-import { result, loadProfile, PROFILE_PATH, resolveWorktreeRoot, revisionOf } from "./common.mjs";
+import { result, loadProfile, PROFILE_PATH, resolveWorktreeRoot, revisionOf, assertNotAgent } from "./common.mjs";
 
 /** Route revision marker: cp-shape and cp-ticket refuse a vendored runner older than this. */
 export const SHAPE_ROUTE_REV = 5;
@@ -742,6 +742,8 @@ export function routePrd(ctx, h) {
 
 export function cmdAnswer(ctx, qid, opts) {
   if (!qid || !opts.answer || !opts.by) throw new CpError("usage", "usage", 'cp answer <change-id> <Q-n> --answer "…" --by "<name>"');
+  // Decision 16: answers are human records. No TTY requirement here, so `!cp answer` still works where the variable is unset.
+  assertNotAgent("cp answer");
   if (CONTROL_CHARS.test(String(opts.by))) throw reject("bad-answerer", "--by must be one plain line without control or format characters (line breaks, NEL, VT, FF, zero-width): it names who answered and is stored in the ledger");
   const open = ctx.openAttempt("skill");
   if (open?.skill === "cp-research") throw reject("research-attempt-open", `${open.id} is open: the ledger may only grow during a research attempt; finish or abandon the research attempt first (cp gate ${ctx.id} research, or cp resume ${ctx.id} --abandon), then cp answer`);

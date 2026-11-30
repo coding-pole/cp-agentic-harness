@@ -46,7 +46,7 @@ export function stageRecipe({ root, scaffold, appName, custom, timeoutSec, onSta
       cwd, encoding: "utf8", timeout: timeoutSec * 1000,
       maxBuffer: 64 * 1024 * 1024,
       stdio: ["ignore", "pipe", "pipe"],
-      env: { ...process.env, CI: "1", CP_AGENT_SESSION: "" },
+      env: { ...process.env, CI: "1" },
     });
     result.exitCode = proc.status;
     result.timedOut = proc.error?.code === "ETIMEDOUT";

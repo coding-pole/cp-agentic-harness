@@ -60,7 +60,8 @@ flowchart TD
 git clone https://github.com/coding-pole/cp-agentic-harness.git cp-harness
 
 # 1. Vendor the runner into the target repository (copies to .cp/harness/)
-node cp-harness/harness/install.mjs /path/to/your-repo
+#    --agent-guard (recommended) sets CP_AGENT_SESSION=1 in .claude/settings.local.json
+node cp-harness/harness/install.mjs /path/to/your-repo --agent-guard
 
 # 2. Make the skills available to your agent (copy or symlink)
 mkdir -p /path/to/your-repo/.claude/skills
@@ -72,6 +73,8 @@ git add .cp && git commit -m "Vendor cp harness"
 
 alias cpr='node .cp/harness/bin/cp.mjs'   # optional; avoids shadowing the cp(1) copy command
 ```
+
+`cp approve`, `cp answer` and `cp qa --manual` refuse to run when `CP_AGENT_SESSION=1`. Nothing sets that variable unless you do: `--agent-guard` adds it to the operator's (uncommitted) `.claude/settings.local.json`, so Claude Code agent sessions get it. The setting also applies to `!` commands in that session, so with the guard on, answer questions from a separate terminal. With other agents, export `CP_AGENT_SESSION=1` in the agent's environment yourself.
 
 The installer also writes `.cp/repository-profile.yaml` from a template. The template isn't accepted as a profile: run `cp-onboard` to inspect the repository and fill in the real profile (base branch, check commands, paths, CI). Each run records the runner's content hash. To upgrade, run `install.mjs <repo> --force`. Skills refuse with `runner-too-old` when the vendored runner is behind them.
 

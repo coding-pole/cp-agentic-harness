@@ -322,3 +322,10 @@ test("Stops write nothing: an existing repository, a stale runner, a bad ID, an 
   }
   for (const row of Object.values(reg.recommended_defaults)) for (const v of Object.values(row)) assert.ok(v === null || Object.values(reg.starters[v].agent_friendly).every(Boolean), v);
 });
+
+test("the starter registry copies in cp-tech-stack-selector and cp-bootstrapper are byte-identical", () => {
+  const rel = "references/starter-registry.json";
+  const mine = readFileSync(join(SKILLS, "cp-tech-stack-selector", rel));
+  const theirs = readFileSync(join(SKILLS, "cp-bootstrapper", rel));
+  assert.ok(mine.equals(theirs), `skills/cp-tech-stack-selector/${rel} and skills/cp-bootstrapper/${rel} differ: edit one, then copy it over the other`);
+});
