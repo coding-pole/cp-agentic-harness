@@ -80,10 +80,7 @@ test("AS-03 (runner part): open blocking question waits; answer resumes from the
   const g = cp(fx, ["gate", ID, "ticket"]);
   assert.equal(g.code, 10);
   assert.equal(run(fx).blocker.code, "question-open");
-  const agent = cp(fx, ["answer", ID, "Q-1", "--answer", "yes", "--by", "Pat"], { CP_AGENT_SESSION: "1" });
-  assert.equal(agent.out.code, "agent-session", "an agent session cannot answer (decision 16)");
-  assert.equal(JSON.parse(readFileSync(join(fx.dir, "discovery/questions.json"), "utf8")).questions[0].status, "open", "a refused answer leaves the ledger unchanged");
-  const a1 = cp(fx, ["answer", ID, "Q-1", "--answer", "yes", "--by", "Pat"], { CP_APPROVAL_NONINTERACTIVE: "" });
+  const a1 = cp(fx, ["answer", ID, "Q-1", "--answer", "yes", "--by", "Pat"], { CP_APPROVAL_NONINTERACTIVE: "", CP_AGENT_SESSION: "1" });
   ok(a1);
   assert.match(a1.out.next, /Q-2/);
   assert.equal(run(fx).status, "waiting");
@@ -785,30 +782,13 @@ test("a blocked cp-qa handoff needs a known code, an environment blocker is re-c
   cp(fx, ["qa-env", ID, "down"]);
 }));
 
-test("approvals refuse non-interactive or agent sessions (§1 speed bump)", withFixture((fx) => {
-  ok(cp(fx, ["new", ID, "--source", "ticket:LIN-123"]));
-  ok(cp(fx, ["gate", ID, "baseline"]));
-  ok(cp(fx, ["start", ID, "ticket"]));
-  skillTicket(fx);
-  ok(cp(fx, ["gate", ID, "ticket"]));
-  assert.equal(cp(fx, ["approve", ID, "requirements", "--approver", "Pat"], { CP_AGENT_SESSION: "1" }).out.code, "agent-session");
-  assert.equal(cp(fx, ["approve", ID, "requirements", "--approver", "Pat"], { CP_APPROVAL_NONINTERACTIVE: "" }).out.code, "not-interactive");
-}));
-
-test("install.mjs --agent-guard merges CP_AGENT_SESSION=1 into .claude/settings.local.json", withFixture(async (fx) => {
+test("install.mjs accepts the retired --agent-guard flag and writes no agent settings", withFixture(async (fx) => {
   const { execFileSync } = await import("node:child_process");
   const { fileURLToPath } = await import("node:url");
-  const { mkdirSync } = await import("node:fs");
   const src = fileURLToPath(new URL("../install.mjs", import.meta.url));
-  const file = join(fx.repo, ".claude/settings.local.json");
-  mkdirSync(join(fx.repo, ".claude"), { recursive: true });
-  writeFileSync(file, JSON.stringify({ permissions: { allow: ["Bash(ls)"] }, env: { FOO: "bar" } }));
-  execFileSync(process.execPath, [src, fx.repo, "--agent-guard"], { encoding: "utf8" });
-  const s = JSON.parse(readFileSync(file, "utf8"));
-  assert.deepEqual(s.env, { FOO: "bar", CP_AGENT_SESSION: "1" });
-  assert.deepEqual(s.permissions, { allow: ["Bash(ls)"] }, "other settings are kept");
-  const again = execFileSync(process.execPath, [src, fx.repo, "--agent-guard"], { encoding: "utf8" });
-  assert.match(again, /already set/);
+  const out = execFileSync(process.execPath, [src, fx.repo, "--agent-guard"], { encoding: "utf8" });
+  assert.match(out, /--agent-guard is retired/);
+  assert.equal(existsSync(join(fx.repo, ".claude/settings.local.json")), false);
 }));
 
 test("install.mjs vendors the runner into .cp/harness and the vendored copy runs", withFixture(async (fx) => {

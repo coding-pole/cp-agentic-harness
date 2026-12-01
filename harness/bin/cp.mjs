@@ -8,6 +8,7 @@ import { cmdStart, cmdGateSkill, cmdCheckpoint, cmdApprove } from "../lib/comman
 import { cmdVerify, cmdPublish, cmdCi, cmdQaEnv, cmdQaManual, cmdReady, cmdClose } from "../lib/commands/pr.mjs";
 import { cmdResume, cmdStatus, cmdBlock, cmdHash, cmdKill } from "../lib/commands/resume.mjs";
 import { cmdRetire } from "../lib/commands/retire.mjs";
+import { cmdDecision, cmdDecide } from "../lib/commands/decision.mjs";
 
 const BOOLEAN = new Set(["reject", "ticket-only", "manual", "abandon", "clear", "json", "help"]);
 
@@ -33,6 +34,9 @@ const USAGE = `cp ${RUNNER_VERSION} — gate runner for cp-workflow@1
   cp start <id> <step> [P<N>]            steps: shape prd roadmap ticket research plan plan-review implement tdd impl-review qa
                                          onboard tech-stack bootstrap  (entry: onboarding-required route)
   cp gate <id> baseline|entry|<step>     cp checkpoint <id>
+  cp decision <id>                       the one human decision the run waits on (question, approval, manual QA) and its key
+  cp decide <id> --key K --response approve|reject|answer|pass|fail --by "<name>" [--text "…"] [--ticket-only]
+                                         record the human's reply (relayed by the agent); refuses a stale key, never records twice
   cp answer <id> <Q-n> --answer "…" --by "<name>"
   cp approve <id> prd|requirements|plan|research|budget-override|scope-extension --approver "<name>"
              [--reject [--ticket-only]] [--note …] [--counter X --increment N] [--scope "glob,glob"]
@@ -62,6 +66,8 @@ async function dispatch(cmd, pos, opts) {
     }
     case "checkpoint": return cmdCheckpoint(load());
     case "answer": return cmdAnswer(load(), pos[1], opts);
+    case "decision": return cmdDecision(load());
+    case "decide": return cmdDecide(load(), opts);
     case "approve": return cmdApprove(load(), pos[1], opts);
     case "verify": return cmdVerify(load());
     case "publish": return cmdPublish(load());
@@ -93,6 +99,7 @@ function print(out, opts, ctxState) {
   const lines = [`${icon} ${out.gate}: ${out.result}${out.code ? ` (${out.code})` : ""}${out.message ? ` — ${out.message}` : ""}`];
   for (const r of out.reasons || []) lines.push(`  - ${r}`);
   for (const q of out.qaStates || []) lines.push(`  ${qaStatesLine(q)}`);
+  if (out.decision) lines.push(JSON.stringify(out.decision, null, 2).split("\n").map((l) => "  " + l).join("\n"));
   if (out.run) lines.push(JSON.stringify(out.run, null, 2).split("\n").map((l) => "  " + l).join("\n"));
   if (ctxState?.stage) lines.push(`  stage: ${ctxState.stage} · status: ${ctxState.status}`);
   if (out.next) lines.push(`  next: ${out.next}`);

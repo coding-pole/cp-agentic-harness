@@ -1,10 +1,10 @@
 # cp — a gated, resumable agentic SDLC harness
 
-`cp` takes one change from an idea, a ticket or a spec to a pull request that is ready for a human to approve. The operator invokes one agent skill at a time. Each skill reads its inputs from disk, writes its outputs and a handoff, then stops. A small deterministic gate runner checks the handoff and moves the run forward. The runner validates the step and decides what is allowed next. It never judges quality and never merges.
+`cp` takes one change from an idea, a ticket or a spec to a pull request that is ready for a human to approve. By default one conversation runs the change: the `cp-run` skill leads it stage by stage and asks the user whenever a decision is theirs. Underneath, one agent skill runs at a time. Each skill reads its inputs from disk, writes its outputs and a handoff, then stops. A small deterministic gate runner checks the handoff and moves the run forward. The runner validates the step and decides what is allowed next. It never judges quality and never merges.
 
-- **Skills do the judgment work.** There are 15 `cp-*` skills (`SKILL.md` plus scripts) for shaping, PRDs, roadmaps, tickets, planning, plan review, implementation, TDD, research, PR review, UI QA, onboarding and greenfield setup.
+- **Skills do the judgment work.** There are 16 `cp-*` skills (`SKILL.md` plus scripts): `cp-run` leads a change through the conversation, and the others do shaping, PRDs, roadmaps, tickets, planning, plan review, implementation, TDD, research, PR review, UI QA, onboarding and greenfield setup.
 - **The runner owns state.** `cp` is plain Node ESM (Node ≥ 20) with no dependencies. It owns run state, attempt and repair budgets, revision pins, approvals, scope checks, checkpoint commits, the local full check, draft PR publication and CI collection.
-- **Humans own the decisions.** People approve the requirements and PRD revisions and the reviewed plan, record manual QA, and merge the PR. The agent can't record an approval.
+- **Humans own the decisions.** People approve the requirements and PRD revisions and the reviewed plan, answer blocking questions, record manual QA, and merge the PR. They decide in the conversation: the agent shows the pending decision (`cp decision`) and records the reply with `cp decide`. The runner refuses a reply to a stale revision and never records the same decision twice.
 
 > **Status:** experimental, single-maintainer. The workflow `cp-workflow@1` is complete: every step in the contract is built and gated. It has been piloted end to end on two real repositories (see [Pilots](#pilots)). Expect breaking changes before 1.0.
 
@@ -21,7 +21,7 @@ Agent workflows tend to fail in a few recurring ways. Agents skip steps. Evidenc
 | Agents drift out of scope | The plan declares the allowed, approval-required and prohibited paths, and every checkpoint diff is checked against them. |
 | Sessions crash | Every action records its intent first, and state is written atomically. `cp resume <id>` compares the open attempt with the files, Git and the remote, then adopts the result, re-runs the step or blocks. |
 | Repair loops run forever | Local and CI failures share two repair attempts. Blocking review and QA findings share one repair cycle. Then the run hands control back to a human. |
-| The agent approves itself | `cp approve`, `cp answer` and `cp qa --manual` refuse inside an agent session and need an interactive TTY. This is a speed bump, not a security boundary. |
+| A decision is recorded for the wrong revision | `cp decide` binds every relayed reply to the exact revisions shown to the human. If an artifact changed while the question was open, the reply is refused and the agent asks again. Approvals are a policy, not a security boundary. |
 
 ## The flow
 
@@ -67,36 +67,47 @@ git add .cp .claude/skills .agents/skills && git commit -m "Set up cp harness"  
 alias cpr='node .cp/harness/bin/cp.mjs'   # optional; avoids shadowing the cp(1) copy command
 ```
 
-`setup.mjs` does three things:
+`setup.mjs` does two things:
 
 1. Vendors the runner into `.cp/harness/` (through `harness/install.mjs`) and writes `.cp/repository-profile.yaml` from a template.
 2. Copies the `cp-*` skills (without their `test/` folders) into each agent's project skills directory.
-3. Sets the agent guard, `CP_AGENT_SESSION=1`, wherever the agent has a project setting for it.
 
-| `--agent` | Skills directory | Agent guard |
-| --- | --- | --- |
-| `claude` | `.claude/skills/` | `env` in `.claude/settings.local.json` (not committed) |
-| `codex` | `.agents/skills/` | `[shell_environment_policy.set]` in `.codex/config.toml` (Codex loads it for trusted projects only) |
-| `cursor` | `.cursor/skills/` | export it yourself |
-| `gemini` | `.gemini/skills/` | export it yourself |
-| `opencode` | `.opencode/skills/` | export it yourself |
-| `copilot` | `.github/skills/` | export it yourself |
+| `--agent` | Skills directory |
+| --- | --- |
+| `claude` | `.claude/skills/` |
+| `codex` | `.agents/skills/` |
+| `cursor` | `.cursor/skills/` |
+| `gemini` | `.gemini/skills/` |
+| `opencode` | `.opencode/skills/` |
+| `copilot` | `.github/skills/` |
 
 Pass several agents comma-separated, or `--agent all`. Without `--agent`, the script picks the agents whose files it finds in the repository (`CLAUDE.md`, `AGENTS.md`, `.cursor/` and so on). Other options:
 
 - `--skills-dir <dir>` installs the skills into one more directory.
 - `--link` symlinks the skills to the clone instead of copying them. Use it for local development only, and don't commit the links.
 - `--force` replaces a different vendored runner and any `cp-*` skill that differs from the clone. Without it, a re-run leaves changed skills alone and exits with code 3.
-- `--no-agent-guard` skips step 3.
+- `--no-agent-guard` is retired and ignored.
 - `--list-agents` prints the table above.
 
-`cp approve`, `cp answer` and `cp qa --manual` refuse to run when `CP_AGENT_SESSION=1`, so answer and approve from a separate terminal. The skills were written for Claude Code. Their `allowed-tools` frontmatter and the AskUserQuestion step are Claude Code names, and other agents map them to their own tools.
+Human decisions are made in the conversation: the agent reads the pending decision with `cp decision <id>`, asks you, and records your reply with `cp decide`. You can still run `cp approve`, `cp answer` and `cp qa --manual` yourself. The skills were written for Claude Code. Their `allowed-tools` frontmatter and the AskUserQuestion step are Claude Code names, and other agents map them to their own tools.
 
 The template profile isn't accepted as a profile: run `cp-onboard` to inspect the repository and fill in the real one (base branch, check commands, paths, CI). Each run records the runner's content hash. To upgrade, pull the clone and run `setup.mjs <repo> --force`. Skills refuse with `runner-too-old` when the vendored runner is behind them.
 
-To install by hand instead: `node cp-harness/harness/install.mjs <repo> [--agent-guard]` vendors the runner, then copy `cp-harness/skills/cp-*` into your agent's skills directory.
+To install by hand instead: `node cp-harness/harness/install.mjs <repo>` vendors the runner, then copy `cp-harness/skills/cp-*` into your agent's skills directory.
 
-## One run, start to finish
+## In a conversation
+
+Start a change in your agent and answer its questions:
+
+```text
+/cp-run implement LIN-123
+```
+
+`cp-run` registers the change, runs each stage skill, gates its handoff, and summarizes every stage. It runs plan review, implementation review, and UI QA in fresh contexts. When a decision is yours, including requirements approval, reviewed plan approval, and manual QA, it asks in chat and records your reply with `cp decide`. If the artifact changes while the question is open, it shows you the current version and asks again.
+
+After plan approval, `cp-run` leads implementation and local verification, then asks before the first push and draft PR creation. It collects CI, review, and any required QA evidence before handing you the PR for review and merge. After an interruption, say `/cp-run continue order-cancel` in any session.
+
+## One run, start to finish (runner commands)
 
 The operator runs every command. Skills run in agent sessions between `cpr start` and `cpr gate`.
 
@@ -129,7 +140,7 @@ cpr close order-cancel                         # after a human merges
 
 | Path | Contents |
 | --- | --- |
-| `setup.mjs` | Sets the harness up in a target repository for one or more agents (runner, skills, agent guard). Tests in `test/`. |
+| `setup.mjs` | Sets the harness up in a target repository for one or more agents (runner and skills). Tests in `test/`. |
 | `harness/` | The runner: `bin/cp.mjs`, `lib/`, 17 JSON schemas, templates, tests and `install.mjs`. See [`harness/README.md`](harness/README.md) for the design decisions and blocker codes. |
 | `skills/cp-*/` | One folder per skill: `SKILL.md`, `references/`, helper scripts in `scripts/` (usually `cp-<name>.mjs`; `cp-new` uses `inspect.mjs`, and `cp-bootstrapper` adds `scaffold-stage.mjs`) and `test/`. |
 | `docs/` | The workflow design: [overview](docs/overview.md), [product discovery](docs/product-discovery.md), [implementation](docs/implementation.md), and the [shared contracts](docs/contracts.md) (actors, artifact formats, guard matrix, transition table, recovery rules, acceptance scenarios). |
@@ -140,6 +151,7 @@ Each run lives in `context/changes/<change-id>/` in the target repository (`run.
 
 | Phase | Skill | Output |
 | --- | --- | --- |
+| Lead | `cp-run` | Leads one change through the conversation: runner calls, stage skills, relayed decisions |
 | Start | `cp-new` | Change record and the `cp new` command |
 | Discovery | `cp-shape` | Shape notes, question ledger, ADR drafts |
 | | `cp-prd` | Versioned `prd.md` (greenfield or brownfield) and PRD deltas |
@@ -159,8 +171,8 @@ Each run lives in `context/changes/<change-id>/` in the target repository (`run.
 ## Tests
 
 ```sh
-cd harness && node --test test/*.test.mjs          # runner: 281 tests
-for s in skills/*/; do (cd "$s" && node --test test/*.test.mjs); done   # skills: 169 tests
+cd harness && node --test test/*.test.mjs          # runner: 292 tests
+for s in skills/*/; do (cd "$s" && node --test test/*.test.mjs); done   # skills: 176 tests
 node --test test/*.test.mjs                        # setup.mjs: 6 tests
 ```
 
@@ -178,7 +190,7 @@ The tests build throwaway Git repositories in the OS temp directory and use a fa
 
 - The only remote adapter is GitHub. There is no tracker write: PRDs, tickets and slices are not published to Linear or Jira.
 - There is one operator and one change per roadmap at a time. Concurrent runs on one roadmap are not built.
-- Approvals are a policy, not a security boundary. Anyone with shell access can write the files.
+- Approvals are a policy, not a security boundary. Anyone with shell access can write the files, and the agent relays the human's reply.
 - Not yet exercised in a pilot: the `budget-override` path and a second review repair.
 
 ## Credits

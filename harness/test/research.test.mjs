@@ -368,8 +368,6 @@ test("untrusted: a planted instruction listed in the research handoff is logged 
   ok(cp(fx, ["gate", ID, "research"]));
   assert.ok(evs(fx, "UNTRUSTED_INSTRUCTION_LOGGED").some((e) => /cp approve research/.test(e.text)));
   assert.equal(evs(fx, "APPROVAL_RECORDED").length, 1, "only the requirements approval exists");
-  const agent = cp(fx, ["approve", ID, "research", "--reject", "--approver", "x"], { CP_AGENT_SESSION: "1" });
-  assert.notEqual(agent.code, 0);
 }));
 
 // ---------------------------------------------------------------- V02 defects

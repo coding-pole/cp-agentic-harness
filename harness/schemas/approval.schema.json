@@ -66,7 +66,10 @@
       "$ref": "#/definitions/isoTime"
     },
     "source": {
-      "const": "cp approve"
+      "enum": [
+        "cp approve",
+        "cp decide"
+      ]
     },
     "counter": {
       "enum": [
@@ -130,6 +133,27 @@
             "type": "string",
             "minLength": 1
           }
+        }
+      }
+    },
+    "relay": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "via",
+        "key"
+      ],
+      "properties": {
+        "via": {
+          "const": "agent"
+        },
+        "key": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{16}$"
+        },
+        "kind": {
+          "type": "string",
+          "minLength": 1
         }
       }
     }

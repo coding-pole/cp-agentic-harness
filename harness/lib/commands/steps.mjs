@@ -8,7 +8,7 @@ import { parseReview, parsePlanPhases, appendProgressSha, planRevisionHash, pars
 import * as G from "../git.mjs";
 import {
   result, loadProfile, revisionOf, planText, currentPlanHash, worktreePath, codeTree, mirror,
-  classifyScope, planSteps, nextPlanStep, routeRepair, uiQaAcs, assertHuman, onlyContextSince,
+  classifyScope, planSteps, nextPlanStep, routeRepair, uiQaAcs, onlyContextSince,
 } from "./common.mjs";
 import { gateBaseline, frozenPrdChange, pairRevision, unfrozenApproval, prdChangeInPair, prdApprovalState, routeTicket, routeShape, routePrd, handoffGateAndFreeze, discoveryHandoffErrors, shapingStep, prdApproved, prdStartMode, prdSnapshot, prdChangePending, notesEditedSinceD2, recordGapQuestion, reconcileFreeze, needsRetire, roadmapForTicket, PRD_PATH, ROADMAP_PATH } from "./discovery.mjs";
 import { routeImplReview, routeQa } from "./pr.mjs";
@@ -37,12 +37,12 @@ export const STEPS = {
   bootstrapper: { skill: "cp-bootstrapper", stages: ["entry"], m1: true, row: "S12" },
 };
 
-function ticketEditedSinceApproval(ctx) {
+export function ticketEditedSinceApproval(ctx) {
   const tp = join(ctx.dir, "requirements", "ticket.md");
   return ctx.run.pins.requirements && existsSync(tp) && fileHash(tp) !== ctx.run.pins.requirements;
 }
 /** AS-02, §7.1: The approval covers the PRD and ticket pair, so a PRD edited after the freeze voids it exactly as a ticket edit does. */
-function prdEditedSinceApproval(ctx) {
+export function prdEditedSinceApproval(ctx) {
   const pp = join(ctx.root, PRD_PATH);
   if (!ctx.run.pins.requirements) return false;
   if (ctx.run.pins.prd && existsSync(pp) && fileHash(pp) !== ctx.run.pins.prd) return true;
@@ -577,8 +577,21 @@ export function cmdCheckpoint(ctx) {
 
 // ---------------------------------------------------------------- cp approve
 
+/** The exact revisions one requirements approval covers (§7.1, AS-02): ticket, PRD, the pinned roadmap, and the PRD delta in the pair. */
+export function requirementsRefs(ctx) {
+  const refs = [{ path: "requirements/ticket.md", sha256: revisionOf(ctx, "requirements/ticket.md") }];
+  refs.push({ path: PRD_PATH, sha256: fileHash(join(ctx.root, PRD_PATH)) });
+  const fm = parseTicket(readText(join(ctx.dir, "requirements", "ticket.md"))).frontmatter || {};
+  if (fm.roadmap_revision && existsSync(join(ctx.root, ROADMAP_PATH))) refs.push({ path: ROADMAP_PATH, sha256: roadmapForTicket(ctx).hash });
+  if (prdChangeInPair(ctx) || frozenPrdChange(ctx)) refs.push({ path: "discovery/prd-change.md", sha256: revisionOf(ctx, "discovery/prd-change.md") });
+  return refs;
+}
+
+/**
+ * Record a human decision (§4 approval record). Any human, or the agent relaying a human's reply in the conversation
+ * (cp decide passes opts._relay; the record then carries source "cp decide" and the relay), D-2.
+ */
 export function cmdApprove(ctx, subject, opts) {
-  assertHuman("cp approve");
   const SUBJECTS = ["requirements", "prd", "plan", "research", "budget-override", "scope-extension"];
   if (!SUBJECTS.includes(subject)) throw new CpError("usage", "usage", `cp approve <change-id> <${SUBJECTS.join("|")}> --approver "<name>" [--reject] [--note …]`);
   if (!opts.approver || opts.approver === true) throw new CpError("usage", "usage", "--approver <name> is required (free text, D-2)");
@@ -623,11 +636,9 @@ export function cmdApprove(ctx, subject, opts) {
     if (opts["ticket-only"] && decision !== "rejected") throw new CpError("usage", "usage", "--ticket-only belongs to a rejection (cp approve <id> requirements --reject --ticket-only --note \"…\")");
     if (opts["ticket-only"] && (!opts.note || opts.note === true || !String(opts.note).trim())) throw new CpError("usage", "usage", '--ticket-only needs --note "<what is wrong with the ticket>": the note is what the next ticket attempt works from');
     if (opts["ticket-only"]) extra.ticketOnly = true;
-    ref("requirements/ticket.md");
-    ref(PRD_PATH, fileHash(join(ctx.root, PRD_PATH)));
+    // §7.1, AS-02: The one requirements approval covers the ticket, the PRD, the roadmap the ticket pins and the PRD delta in the pair.
+    refs.push(...requirementsRefs(ctx));
     const fm = parseTicket(readText(join(ctx.dir, "requirements", "ticket.md"))).frontmatter || {};
-    // §7.1, AS-02: The one requirements approval covers the roadmap the ticket pins, by its exact hash (no separate roadmap subject).
-    if (fm.roadmap_revision && existsSync(join(ctx.root, ROADMAP_PATH))) ref(ROADMAP_PATH, roadmapForTicket(ctx).hash);
     // A human may override one roadmap blocking dependency; the record carries the ref and the reason.
     if (opts["override-dependency"]) {
       if (decision !== "approved") throw new CpError("usage", "usage", "--override-dependency belongs to an approval");
@@ -638,8 +649,6 @@ export function cmdApprove(ctx, subject, opts) {
       for (const x of refsO) if (!blocking.includes(x)) throw reject("not-a-roadmap-dependency", `${x} is not a blocking dependency of the slice in the pinned roadmap; only those are overridden this way`);
       extra.overrides = refsO.map((x) => ({ ref: x, note: String(opts.note) }));
     }
-    // D4 (a PRD change has a matching revision): the delta the PRD revision answers to is part of the pair's record.
-    if (prdChangeInPair(ctx) || frozenPrdChange(ctx)) ref("discovery/prd-change.md");
   } else if (subject === "plan") {
     if (r.stage !== "plan-approval") throw reject("out-of-order", `plan approval is not accepted in stage ${r.stage} (AS-05)`);
     const cur = currentPlanHash(ctx);
@@ -696,9 +705,10 @@ export function cmdApprove(ctx, subject, opts) {
   }
   const seq = ctx.approvals().length + 1;
   const file = `approvals/${String(seq).padStart(3, "0")}-${subject}.json`;
-  const rec = { schemaVersion: 1, changeId: ctx.id, seq, subject, decision, approver: String(opts.approver), refs, note: opts.note ? String(opts.note) : null, at: nowIso(), source: "cp approve", stage: r.stage, ...extra };
+  const relay = opts._relay || null;
+  const rec = { schemaVersion: 1, changeId: ctx.id, seq, subject, decision, approver: String(opts.approver), refs, note: opts.note ? String(opts.note) : null, at: nowIso(), source: relay ? "cp decide" : "cp approve", stage: r.stage, ...extra, ...(relay ? { relay } : {}) };
   ctx.writeJson(file, rec, "approval");
-  ctx.event("APPROVAL_RECORDED", { file, subject, decision, approver: rec.approver, refs, sha256: fileHash(join(ctx.dir, file)), ...(extra.overrides ? { overrides: extra.overrides } : {}) });
+  ctx.event("APPROVAL_RECORDED", { file, subject, decision, approver: rec.approver, refs, sha256: fileHash(join(ctx.dir, file)), ...(extra.overrides ? { overrides: extra.overrides } : {}), ...(relay ? { relay } : {}) });
 
   if (subject === "prd") {
     if (decision === "rejected") {

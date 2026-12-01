@@ -125,7 +125,7 @@ For a further behavior, write its test and run `red` again, naming only the new 
 node <skill-dir>/scripts/cp-tdd.mjs ask --id <id> --text "<question, with the concrete case and path:line>" --recommended "<recommended answer and why>"
 ```
 
-It appends a blocking `Q-<n>` and prints `answerCommand`. Show the question, the options, and the command to the operator, then stop with `question-open` (§6). Keep your work in the worktree; the next attempt resumes from it and carries the red forward.
+It appends a blocking `Q-<n>` and prints `answerCommand`. Show the question and the options, then stop with `question-open` (§6). Don't relay an answer here: the run waits, and `cp-run` asks the human and records the reply. Keep your work in the worktree; the next attempt resumes from it and carries the red forward.
 
 ## 4 · Verify the step
 

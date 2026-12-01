@@ -2,17 +2,15 @@
 // Set up the cp harness in a target repository, for one or more coding agents:
 //   1. vendor the runner into <repo>/.cp/harness/ (harness/install.mjs),
 //   2. install the cp-* skills into each agent's project skills directory,
-//   3. set the agent guard (CP_AGENT_SESSION=1) where the agent has a project-level way to set it.
 //
 // Usage: node setup.mjs <target-repo> [--agent <name>[,<name>...] | --agent all] [--link] [--force]
-//                       [--skills-dir <path>] [--no-agent-guard] [--list-agents]
+//                       [--skills-dir <path>] [--list-agents]
 // Without --agent, agents are detected from the files already in the target repository.
 import { existsSync, readFileSync, readdirSync, cpSync, rmSync, mkdirSync, symlinkSync, lstatSync, statSync, readlinkSync } from "node:fs";
 import { join, dirname, resolve, relative, basename, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { atomicWrite } from "./harness/lib/util.mjs";
 
 const SRC = dirname(fileURLToPath(import.meta.url));
 const SKILLS_SRC = join(SRC, "skills");
@@ -22,12 +20,11 @@ const skipped = (skillRoot, p) => basename(p) === ".DS_Store" || SKIP_TOP.has(re
 
 /**
  * Supported agents. `skillsDir` is the project-scoped directory the agent loads SKILL.md skills from.
- * `detect` lists repo paths that suggest the agent is already used there. `guard` writes CP_AGENT_SESSION=1
- * into the agent's project config, or is absent when the agent has no such setting (the operator exports it).
+ * `detect` lists repo paths that suggest the agent is already used there.
  */
 export const AGENTS = {
-  claude: { label: "Claude Code", skillsDir: ".claude/skills", detect: [".claude", "CLAUDE.md"], guard: "claude" },
-  codex: { label: "OpenAI Codex", skillsDir: ".agents/skills", detect: [".codex", ".agents", "AGENTS.md"], guard: "codex" },
+  claude: { label: "Claude Code", skillsDir: ".claude/skills", detect: [".claude", "CLAUDE.md"] },
+  codex: { label: "OpenAI Codex", skillsDir: ".agents/skills", detect: [".codex", ".agents", "AGENTS.md"] },
   cursor: { label: "Cursor", skillsDir: ".cursor/skills", detect: [".cursor", ".cursorrules"] },
   gemini: { label: "Gemini CLI", skillsDir: ".gemini/skills", detect: [".gemini", "GEMINI.md"] },
   opencode: { label: "OpenCode", skillsDir: ".opencode/skills", detect: [".opencode", "opencode.json"] },
@@ -41,7 +38,6 @@ const USAGE = `usage: node setup.mjs <target-repo> [options]
   --skills-dir <dir>  also install the skills into this directory (relative to the repo)
   --link              symlink the skills to this checkout instead of copying (local development only)
   --force             replace a different vendored runner and changed cp-* skills
-  --no-agent-guard    do not set CP_AGENT_SESSION=1 in agent settings
   --list-agents       print the supported agents and their skills directories`;
 
 function fail(msg) {
@@ -50,7 +46,7 @@ function fail(msg) {
 }
 
 function parseArgs(argv) {
-  const opts = { agents: null, skillsDirs: [], link: false, force: false, guard: true, target: null };
+  const opts = { agents: null, skillsDirs: [], link: false, force: false, target: null };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     const value = () => {
@@ -60,7 +56,7 @@ function parseArgs(argv) {
     };
     if (a === "--help" || a === "-h") { process.stdout.write(USAGE + "\n"); process.exit(0); }
     else if (a === "--list-agents") {
-      for (const [k, v] of Object.entries(AGENTS)) process.stdout.write(`${k.padEnd(9)} ${v.label.padEnd(15)} ${v.skillsDir}${v.guard ? "" : "  (guard: export CP_AGENT_SESSION=1 yourself)"}\n`);
+      for (const [k, v] of Object.entries(AGENTS)) process.stdout.write(`${k.padEnd(9)} ${v.label.padEnd(15)} ${v.skillsDir}\n`);
       process.exit(0);
     }
     else if (a === "--agent" || a.startsWith("--agent=") || a === "--agents" || a.startsWith("--agents=")) {
@@ -69,7 +65,7 @@ function parseArgs(argv) {
     else if (a === "--skills-dir" || a.startsWith("--skills-dir=")) opts.skillsDirs.push(value());
     else if (a === "--link") opts.link = true;
     else if (a === "--force") opts.force = true;
-    else if (a === "--no-agent-guard") opts.guard = false;
+    else if (a === "--no-agent-guard") { /* retired: no agent guard is set any more */ }
     else if (a.startsWith("--")) fail(`unknown option ${a}\n${USAGE}`);
     else if (opts.target) fail(`more than one target repository given\n${USAGE}`);
     else opts.target = a;
@@ -140,19 +136,6 @@ function installSkills(top, skillsDir, { link, force }) {
   return { dir: rel.split(sep).join("/"), ...result };
 }
 
-/** Codex: project config .codex/config.toml, [shell_environment_policy].set (loaded for trusted projects). */
-function writeCodexGuard(top) {
-  const file = join(top, ".codex", "config.toml");
-  const text = existsSync(file) ? readFileSync(file, "utf8") : "";
-  if (/CP_AGENT_SESSION\s*=\s*"1"/.test(text)) return `agent guard already set in ${relative(top, file)}`;
-  if (/^\s*\[shell_environment_policy(\.set)?\]/m.test(text)) {
-    return `WARNING: ${relative(top, file)} already has [shell_environment_policy]; add CP_AGENT_SESSION = "1" to its "set" table by hand`;
-  }
-  const block = `${text && !text.endsWith("\n") ? "\n" : ""}${text ? "\n" : ""}# cp harness agent guard: agent sessions cannot run cp approve, cp answer or cp qa --manual.\n[shell_environment_policy.set]\nCP_AGENT_SESSION = "1"\n`;
-  atomicWrite(file, text + block);
-  return `set CP_AGENT_SESSION=1 in ${relative(top, file)} (Codex loads project config only for trusted projects)`;
-}
-
 function main() {
   const opts = parseArgs(process.argv.slice(2));
   const repo = resolve(opts.target);
@@ -180,10 +163,9 @@ function main() {
     dirs.set(d, [...(dirs.get(d) || []), "custom"]);
   }
 
-  // 1. Runner. install.mjs owns the version check, the profile template and the Claude Code guard.
+  // 1. Runner. install.mjs owns the version check and the profile template.
   const installArgs = [join(SRC, "harness", "install.mjs"), top];
   if (opts.force) installArgs.push("--force");
-  if (opts.guard && agents.includes("claude")) installArgs.push("--agent-guard");
   try {
     process.stdout.write(execFileSync(process.execPath, installArgs, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }));
   } catch (e) {
@@ -207,20 +189,10 @@ function main() {
     }
   }
 
-  // 3. Agent guard for agents other than Claude Code (install.mjs handled that one).
-  const notes = [];
-  if (opts.guard) {
-    if (agents.includes("codex")) notes.push(writeCodexGuard(top));
-    const manual = agents.filter((a) => !AGENTS[a].guard).map((a) => AGENTS[a].label);
-    if (manual.length) notes.push(`${manual.join(", ")}: no project setting for the guard; export CP_AGENT_SESSION=1 in the agent's environment`);
-  } else notes.push("agent guard off (--no-agent-guard): approvals and answers are not blocked in agent sessions");
-  if (notes.length) process.stdout.write(`\nagent guard:\n${notes.map((n) => `  ${n}`).join("\n")}\n`);
-
   process.stdout.write(`
 next:
   review and commit .cp/ and the skills directories${opts.link ? " (symlinked skills point into this checkout; do not commit them)" : ""}
-  start a change with the cp-new skill, then run: node .cp/harness/bin/cp.mjs status <change-id>
-  run cp approve / cp answer / cp qa --manual from a separate terminal, not from an agent session
+  start a change in your agent with the cp-run skill: "cp-run implement <ticket, spec or idea>" (or "cp-run continue <change-id>")
 `);
   if (conflicts) process.exit(3);
 }

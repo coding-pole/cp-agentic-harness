@@ -103,6 +103,27 @@
                 "type": "null"
               }
             ]
+          },
+          "relay": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "via",
+              "key"
+            ],
+            "properties": {
+              "via": {
+                "const": "agent"
+              },
+              "key": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{16}$"
+              },
+              "kind": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
           }
         }
       }
