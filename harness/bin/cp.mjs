@@ -8,6 +8,7 @@ import { cmdStart, cmdGateSkill, cmdCheckpoint, cmdApprove } from "../lib/comman
 import { cmdVerify, cmdPublish, cmdCi, cmdQaEnv, cmdQaManual, cmdReady, cmdClose } from "../lib/commands/pr.mjs";
 import { cmdResume, cmdStatus, cmdBlock, cmdHash, cmdKill } from "../lib/commands/resume.mjs";
 import { cmdRetire } from "../lib/commands/retire.mjs";
+import { cmdLight } from "../lib/commands/light.mjs";
 import { cmdDecision, cmdDecide } from "../lib/commands/decision.mjs";
 
 const BOOLEAN = new Set(["reject", "ticket-only", "manual", "abandon", "clear", "json", "help"]);
@@ -30,6 +31,7 @@ function parseArgs(argv) {
 const USAGE = `cp ${RUNNER_VERSION} — gate runner for cp-workflow@1
 
   cp new <id> --source ticket:<ref>|spec:<path>|idea:<text> [--title T] [--repo owner/repo]
+  cp light <id> --kind tweak|rename|ui|test --reason "<why the scope and verification are clear>"
   cp status <id>                         cp hash <id> <path>
   cp start <id> <step> [P<N>]            steps: shape prd roadmap ticket research plan plan-review implement tdd impl-review qa
                                          onboard tech-stack bootstrap  (entry: onboarding-required route)
@@ -38,7 +40,7 @@ const USAGE = `cp ${RUNNER_VERSION} — gate runner for cp-workflow@1
   cp decide <id> --key K --response approve|reject|answer|pass|fail --by "<name>" [--text "…"] [--ticket-only]
                                          record the human's reply (relayed by the agent); refuses a stale key, never records twice
   cp answer <id> <Q-n> --answer "…" --by "<name>"
-  cp approve <id> prd|requirements|plan|research|budget-override|scope-extension --approver "<name>"
+  cp approve <id> prd|requirements|plan|light-plan|research|budget-override|scope-extension --approver "<name>"
              [--reject [--ticket-only]] [--note …] [--counter X --increment N] [--scope "glob,glob"]
   cp verify <id>   cp publish <id>   cp ci <id>   cp ready <id>
   cp qa-env <id> up|down                 cp qa <id> --manual --ac AC-n --result pass|fail --by "<name>"
@@ -54,6 +56,7 @@ async function dispatch(cmd, pos, opts) {
   const load = () => { assertId(id); return new RunCtx(root, id).load(); };
   switch (cmd) {
     case "new": return cmdNew(root, id, opts);
+    case "light": { const ctx = load(); assertEnabled(root, id); return cmdLight(ctx, opts); }
     case "status": return cmdStatus(load());
     case "hash": return cmdHash(load(), pos[1]);
     case "start": return cmdStart(load(), pos[1], pos[2]);

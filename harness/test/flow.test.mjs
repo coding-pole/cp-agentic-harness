@@ -244,28 +244,33 @@ test("AS-25: a skill editing the run's change folder in the worktree is blocked"
   assert.equal(commitCount(fx), n0);
 }));
 
-test("handoff gets exactly one repair pass that may edit only the handoff (Shared Contracts §4)", withFixture((fx) => {
+test("handoff gets two repair passes before blocking (Shared Contracts §4)", withFixture((fx) => {
   toImplementing(fx);
   ok(cp(fx, ["start", ID, "implement", "P1"]));
   skillImplement(fx, "P1", { changedFiles: ["src/orders/wrong.js"] });
   const r1 = cp(fx, ["gate", ID, "implement"]);
   assert.equal(r1.code, 11);
   assert.equal(r1.out.code, "handoff-invalid");
+  assert.match(r1.out.next, /repair pass 1\/2/);
+  const secondPass = cp(fx, ["gate", ID, "implement"]);
+  assert.equal(secondPass.code, 11);
+  assert.match(secondPass.out.next, /repair pass 2\/2/);
   const hp = join(fx.dir, "handoffs/P1-a1.json");
   const h = JSON.parse(readFileSync(hp, "utf8"));
   h.changedFiles = ["src/orders/P1.js"];
   writeFileSync(hp, JSON.stringify(h));
   ok(cp(fx, ["gate", ID, "implement"]));
-  // Second failure blocks.
+  // Both repair passes fail.
   ok(cp(fx, ["start", ID, "implement", "P2"]));
   skillImplement(fx, "P2", { changedFiles: [] });
+  assert.equal(cp(fx, ["gate", ID, "implement"]).code, 11);
   assert.equal(cp(fx, ["gate", ID, "implement"]).code, 11);
   const r3 = cp(fx, ["gate", ID, "implement"]);
   assert.equal(r3.code, 12);
   assert.equal(run(fx).blocker.code, "handoff-invalid");
 }));
 
-test("a repair pass that touches more than the handoff is blocked", withFixture((fx) => {
+test("both repair passes enforce the original worktree baseline", withFixture((fx) => {
   toImplementing(fx);
   ok(cp(fx, ["start", ID, "implement", "P1"]));
   skillImplement(fx, "P1", { changedFiles: [] });
@@ -275,9 +280,31 @@ test("a repair pass that touches more than the handoff is blocked", withFixture(
   const h = JSON.parse(readFileSync(hp, "utf8"));
   h.changedFiles = ["src/orders/P1.js", "src/orders/sneaky.js"];
   writeFileSync(hp, JSON.stringify(h));
+  const firstRepair = cp(fx, ["gate", ID, "implement"]);
+  assert.equal(firstRepair.code, 11);
+  assert.match(firstRepair.out.reasons.join(), /repair pass changed files other than the handoff/);
   const r = cp(fx, ["gate", ID, "implement"]);
   assert.equal(r.code, 12);
   assert.match(JSON.stringify(run(fx).blocker), /repair pass changed files other than the handoff/);
+}));
+
+test("a repaired handoff cannot hide edits by omitting the original artifact list", withFixture((fx) => {
+  toImplementing(fx);
+  ok(cp(fx, ["start", ID, "implement", "P1"]));
+  skillImplement(fx, "P1");
+  const hp = join(fx.dir, "handoffs/P1-a1.json");
+  const valid = readFileSync(hp, "utf8");
+  const plan = join(fx.dir, "plan.md");
+  const originalPlan = readFileSync(plan, "utf8");
+  writeFileSync(hp, "{");
+  assert.equal(cp(fx, ["gate", ID, "implement"]).code, 11);
+  writeFileSync(plan, originalPlan + "\n");
+  writeFileSync(hp, valid);
+  const rejected = cp(fx, ["gate", ID, "implement"]);
+  assert.equal(rejected.code, 11);
+  assert.match(rejected.out.reasons.join(), /repair pass changed files other than the handoff: plan\.md/);
+  writeFileSync(plan, originalPlan);
+  ok(cp(fx, ["gate", ID, "implement"]));
 }));
 
 test("AS-10: local check fails twice then passes — two check repairs used, run continues", withFixture((fx) => {
@@ -353,7 +380,7 @@ test("AS-13: a review report for an older head is not accepted", withFixture((fx
   assert.equal(r.out.code, "stale-review");
 }));
 
-test("AS-14: blocking finding, one review repair, still blocking → blocked", withFixture((fx) => {
+test("AS-14: blocking finding, two review repairs, still blocking → blocked", withFixture((fx) => {
   toPrChecks(fx);
   ok(cp(fx, ["start", ID, "impl-review"]));
   skillImplReview(fx, { blocking: true });
@@ -367,6 +394,15 @@ test("AS-14: blocking finding, one review repair, still blocking → blocked", w
   assert.equal(fake(fx).prs.length, 1, "the same PR is updated");
   ok(cp(fx, ["start", ID, "impl-review"]));
   skillImplReview(fx, { blocking: true, attempt: 2 });
+  assert.equal(cp(fx, ["gate", ID, "impl-review"]).code, 11);
+  assert.equal(run(fx).repair.step, "R2");
+  ok(cp(fx, ["start", ID, "implement"]));
+  skillImplement(fx, "R2", { files: { "src/orders/fix.js": "y\n" } });
+  ok(cp(fx, ["gate", ID, "implement"]));
+  ok(cp(fx, ["verify", ID]));
+  ok(cp(fx, ["publish", ID]));
+  ok(cp(fx, ["start", ID, "impl-review"]));
+  skillImplReview(fx, { blocking: true, attempt: 3 });
   assert.equal(cp(fx, ["gate", ID, "impl-review"]).code, 12);
   assert.equal(run(fx).blocker.code, "budget-exhausted");
 }));
@@ -494,7 +530,7 @@ test("AS-20: kill switch rejects new attempts and preserves state", withFixture(
   ok(cp(fx, ["start", ID, "plan"]));
 }));
 
-test("AS-21: QA fail returns to implementation using the review repair", withFixture(async (fx) => {
+test("AS-21: automated and manual QA share a repair budget separate from review", withFixture(async (fx) => {
   toPrChecks(fx, { acs: { "AC-1": "automated", "AC-2": "manual", "AC-3": "ui-qa" } });
   ok(cp(fx, ["qa-env", ID, "up"]));
   ok(cp(fx, ["start", ID, "qa"]));
@@ -502,8 +538,51 @@ test("AS-21: QA fail returns to implementation using the review repair", withFix
   const r = cp(fx, ["gate", ID, "qa"]);
   cp(fx, ["qa-env", ID, "down"]);
   assert.equal(r.code, 11);
-  assert.equal(run(fx).budgets.reviewRepairs.used, 1);
+  assert.deepEqual(run(fx).budgets, {
+    checkRepairs: { used: 0, max: 2 },
+    reviewRepairs: { used: 0, max: 2 },
+    qaRepairs: { used: 1, max: 2 },
+  });
   assert.equal(run(fx).stage, "implementing");
+  for (const n of [1, 2]) {
+    ok(cp(fx, ["start", ID, "implement"]));
+    skillImplement(fx, `R${n}`, { files: { "src/orders/fix.js": `// QA repair ${n}\n` } });
+    ok(cp(fx, ["gate", ID, "implement"]));
+    ok(cp(fx, ["verify", ID]));
+    ok(cp(fx, ["publish", ID]));
+    const out = cp(fx, ["qa", ID, "--manual", "--ac", "AC-2", "--result", "fail", "--by", "Pat"]).out;
+    assert.equal(out.code, n === 1 ? "qa-repair" : "budget-exhausted");
+  }
+  assert.equal(run(fx).blocker.facts[0].counter, "qaRepairs");
+  assert.equal(cp(fx, ["approve", ID, "budget-override", "--counter", "reviewRepairs", "--increment", "1", "--approver", "Pat"]).out.code, "wrong-counter");
+  assert.equal(cp(fx, ["approve", ID, "budget-override", "--counter", "qaRepairs", "--increment", "1", "--approver", "Pat"]).out.code, "qa-repair");
+  assert.deepEqual(run(fx).budgets, {
+    checkRepairs: { used: 0, max: 2 },
+    reviewRepairs: { used: 0, max: 2 },
+    qaRepairs: { used: 3, max: 3 },
+  });
+
+  ok(cp(fx, ["start", ID, "implement"]));
+  handoff(fx, { step: "R3", skill: "cp-implement", inputs: ["plan.md"], status: "blocked", blockers: [{ code: "needs-replan", detail: "revise the QA plan" }] });
+  assert.equal(cp(fx, ["gate", ID, "implement"]).out.code, "needs-replan");
+  ok(cp(fx, ["start", ID, "plan"]));
+  skillPlan(fx, { acs: { "AC-1": "automated", "AC-2": "manual", "AC-3": "ui-qa" }, attempt: 2, extra: "Cover the QA regression." });
+  ok(cp(fx, ["gate", ID, "plan"]));
+  ok(cp(fx, ["start", ID, "plan-review"]));
+  skillPlanReview(fx, { k: 2, attempt: 2 });
+  ok(cp(fx, ["gate", ID, "plan-review"]));
+  assert.deepEqual(run(fx).budgets.qaRepairs, { used: 3, max: 3 }, "reviewing the plan preserves the budget and override");
+  ok(cp(fx, ["approve", ID, "plan", "--approver", "Pat"]));
+  assert.deepEqual(run(fx).budgets.qaRepairs, { used: 0, max: 2 }, "approving the revised plan clears usage and the override");
+  for (const n of [1, 2]) {
+    ok(cp(fx, ["start", ID, "implement", `P${n}`]));
+    skillImplement(fx, `P${n}`, { attempt: 2, changedFiles: [], files: {} });
+    ok(cp(fx, ["gate", ID, "implement"]));
+  }
+  ok(cp(fx, ["verify", ID]));
+  ok(cp(fx, ["publish", ID]));
+  assert.equal(cp(fx, ["qa", ID, "--manual", "--ac", "AC-2", "--result", "fail", "--by", "Pat"]).out.code, "qa-repair");
+  assert.equal(run(fx).repair.step, "R4", "reset budgets do not reuse repair IDs");
 }));
 
 test("AS-22: app does not start → cp-qa blocked handoff → run waits, no budget used", withFixture((fx) => {
@@ -723,6 +802,7 @@ test("after needs-replan, QA and reviews accepted before the invalidation no lon
   handoff(fx, { step: "R1", skill: "cp-implement", inputs: ["plan.md"], status: "blocked", blockers: [{ code: "needs-replan", detail: "AC-2 must be checked in a browser" }] });
   assert.equal(cp(fx, ["gate", ID, "implement"]).code, 11);
   assert.equal(run(fx).stage, "planning");
+  assert.equal(run(fx).budgets.reviewRepairs.used, 1, "returning to planning preserves the spent budget");
   // The new plan maps AC-2 to ui-qa as well; the code does not change.
   ok(cp(fx, ["start", ID, "plan"]));
   skillPlan(fx, { acs: { "AC-1": "automated", "AC-2": "ui-qa", "AC-3": "ui-qa" }, attempt: 2 });
@@ -731,6 +811,12 @@ test("after needs-replan, QA and reviews accepted before the invalidation no lon
   skillPlanReview(fx, { k: 2, attempt: 2 });
   ok(cp(fx, ["gate", ID, "plan-review"]));
   ok(cp(fx, ["approve", ID, "plan", "--approver", "Pat"]));
+  assert.deepEqual(run(fx).budgets, {
+    checkRepairs: { used: 0, max: 2 },
+    reviewRepairs: { used: 0, max: 2 },
+    qaRepairs: { used: 0, max: 2 },
+  });
+  assert.equal(run(fx).repairCount, 1, "approval preserves the repair ID sequence");
   for (const n of [1, 2]) {
     ok(cp(fx, ["start", ID, "implement", `P${n}`]));
     skillImplement(fx, `P${n}`, { attempt: 2, changedFiles: [] });

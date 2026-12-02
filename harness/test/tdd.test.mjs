@@ -2,13 +2,15 @@
 // and the I5 gate verifies red and green evidence. Same fixtures as flow.test.mjs.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { execFileSync } from "node:child_process";
 import {
   makeFixture, cp, run, events, ok, ID, toImplementing, toPlanning, skillPlan, skillImplement, skillTdd, queueChecks, commitCount, handoff, wt,
 } from "./helpers.mjs";
 import { resolveTemplate, isTestPath } from "../lib/commands/tdd.mjs";
+import { runReportedTests } from "../lib/commands/tdd-replay.mjs";
 
 function withFixture(fn, opts = {}) {
   return async () => {
@@ -18,6 +20,22 @@ function withFixture(fn, opts = {}) {
 }
 const MIXED = { skills: { 2: "tdd" } };
 const cpEvidence = (fx, step) => JSON.parse(readFileSync(join(fx.dir, "evidence/checkpoints", `${step}.json`), "utf8"));
+
+test("the Node replay reporter identifies the same test across different target sets", () => {
+  const cwd = mkdtempSync(join(tmpdir(), "cp-tdd-reporter-test-"));
+  try {
+    const source = `const { test } = require("node:test"); test("named", () => {});\n`;
+    writeFileSync(join(cwd, "a.test.cjs"), source);
+    writeFileSync(join(cwd, "b.test.cjs"), source);
+    const one = runReportedTests(cwd, ["b.test.cjs"]);
+    const both = runReportedTests(cwd, ["a.test.cjs", "b.test.cjs"]);
+    assert.equal(one.result.status, 0);
+    assert.equal(both.result.status, 0);
+    assert.deepEqual(one.report.passed, both.report.passed.filter((p) => p.file === "b.test.cjs"));
+  } finally {
+    rmSync(cwd, { force: true, recursive: true });
+  }
+});
 
 test("a plan mixing implement and tdd steps runs end to end; the checkpoint evidence records the red and green runs", withFixture((fx) => {
   toImplementing(fx, MIXED);

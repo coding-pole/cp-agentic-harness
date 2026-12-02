@@ -482,6 +482,9 @@ test("a PRD edited after approval stops tech-stack at start, at its gate, and th
   assert.notEqual(g.code, 0);
   assert.match(g.out.reasons.join("\n"), /prd\.md changed since the requirements were approved/);
   writeFileSync(prd, orig);
+  ok(cp(fx, ["resume", ID, "--abandon"]));
+  ok(cp(fx, ["start", ID, "tech-stack"]));
+  skillStack(fx, { attempt: 2 });
   ok(cp(fx, ["gate", ID, "tech-stack"]));
   ok(cp(fx, ["start", ID, "bootstrap"]));
   skillBootstrap(fx);

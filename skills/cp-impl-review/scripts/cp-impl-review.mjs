@@ -658,7 +658,7 @@ function inspect() {
   }
   if (existsSync(abs(handoffFile))) {
     const errFile = handoffFile.replace(/\.json$/, ".errors.json");
-    if (existsSync(abs(errFile)) && reviewAttempt.handoffRepairs === 1) {
+    if (existsSync(abs(errFile)) && reviewAttempt.handoffRepairs > 0) {
       return out({ ...base, case: "handoff-repair", action: "repair-handoff", attempt: attemptInfo(), errors: JSON.parse(readFileSync(abs(errFile), "utf8")).errors, detail: `fix only ${handoffFile} with: cp-impl-review.mjs handoff … --repair` });
     }
     stop("handoff-written", `${handoffFile} already exists for this attempt`, `cp gate ${id} impl-review (if the gate rejected the report: cp resume ${id} --abandon, then cp start ${id} impl-review)`, base);
@@ -742,8 +742,8 @@ function handoff() {
   const summary = typeof args.summary === "string" ? args.summary.trim() : "";
   if (!summary) usage("--summary is required");
   const repair = args.repair === true;
-  if (existsSync(abs(handoffFile)) && !(repair && reviewAttempt.handoffRepairs === 1)) stop("handoff-written", `${handoffFile} already exists; one handoff per attempt`, `cp gate ${id} impl-review`);
-  if (repair && reviewAttempt.handoffRepairs !== 1) stop("no-repair-pending", "the runner has not opened a handoff repair pass", `cp gate ${id} impl-review`);
+  if (existsSync(abs(handoffFile)) && !(repair && reviewAttempt.handoffRepairs > 0)) stop("handoff-written", `${handoffFile} already exists; one handoff per attempt`, `cp gate ${id} impl-review`);
+  if (repair && reviewAttempt.handoffRepairs <= 0) stop("no-repair-pending", "the runner has not opened a handoff repair pass", `cp gate ${id} impl-review`);
   const blockers = (args.blocker || []).map((b) => {
     const [code, ...rest] = String(b).split("=");
     return { code: code.trim(), detail: rest.join("=").trim() };
@@ -809,7 +809,7 @@ function handoff() {
   const rb = run.budgets.reviewRepairs;
   const expect = status === "completed"
     ? (checkResult.blocking.length
-      ? (rb.used < rb.max ? `I8 return → review repair R${run.budgets.checkRepairs.used + rb.used + 1} (fix-review) for ${checkResult.blocking.join(", ")}; reviewRepairs ${rb.used + 1}/${rb.max}` : `blocked budget-exhausted (reviewRepairs ${rb.used}/${rb.max}); only a human budget-override continues`)
+      ? (rb.used < rb.max ? `I8 return → review repair R${run.repairCount + 1} (fix-review) for ${checkResult.blocking.join(", ")}; reviewRepairs ${rb.used + 1}/${rb.max}` : `blocked budget-exhausted (reviewRepairs ${rb.used}/${rb.max}); only a human budget-override continues`)
       : "I8 pass → no blocking finding; cp ready once CI is green and QA/manual evidence exists")
     : `block ${blockers[0].code}`;
   out({ case: "written", file: handoffFile, handoff: h, report: status === "completed" ? rf.report : null, verdict: checkResult?.verdict ?? null, blocking: checkResult?.blocking ?? null, operatorRunsNext: `node .cp/harness/bin/cp.mjs gate ${id} impl-review`, expect });

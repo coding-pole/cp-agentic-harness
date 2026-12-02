@@ -266,7 +266,7 @@ function preconditions({ forHandoff = false } = {}) {
   if (run.stage !== "pr-checks") stop("wrong-stage", `cp-qa runs in stage pr-checks; the run is in ${run.stage}`, `cp status ${id}`);
   if (!qaAttempt) stop("no-attempt", "no open cp-qa attempt", `cp start ${id} qa`);
   if (!forHandoff && existsSync(abs(handoffFile))) {
-    if (qaAttempt.handoffRepairs === 1) return "handoff-repair";
+    if (qaAttempt.handoffRepairs > 0) return "handoff-repair";
     stop("handoff-written", `${handoffFile} already exists; one handoff per attempt`, `cp gate ${id} qa, or if the gate rejected it: cp resume ${id} --abandon, then cp start ${id} qa and re-run cp-qa in a fresh session`);
   }
   if (!head) stop("no-pr", "no published PR head is recorded", `cp publish ${id}`);
@@ -546,8 +546,8 @@ function handoff() {
   const repair = args.repair === true;
   if (disabled) stop("disabled", "the kill switch is on", "a human runs cp enable");
   if (!qaAttempt) stop("no-attempt", "no open cp-qa attempt", `cp start ${id} qa`);
-  if (existsSync(abs(handoffFile)) && !(repair && qaAttempt.handoffRepairs === 1)) stop("handoff-written", `${handoffFile} already exists; one handoff per attempt`, `cp gate ${id} qa`);
-  if (repair && qaAttempt.handoffRepairs !== 1) stop("no-repair-pending", "the runner has not opened a handoff repair pass", `cp gate ${id} qa`);
+  if (existsSync(abs(handoffFile)) && !(repair && qaAttempt.handoffRepairs > 0)) stop("handoff-written", `${handoffFile} already exists; one handoff per attempt`, `cp gate ${id} qa`);
+  if (repair && qaAttempt.handoffRepairs <= 0) stop("no-repair-pending", "the runner has not opened a handoff repair pass", `cp gate ${id} qa`);
   preconditions({ forHandoff: true });
   const blockers = (args.blocker || []).map((b) => {
     const [code, ...rest] = String(b).split("=");
@@ -612,7 +612,7 @@ function handoff() {
   });
   if (errors.length) out({ case: "handoff-invalid", action: "stop", errors, handoff: h }, 4);
   util.atomicWriteJson(abs(handoffFile), h);
-  const rb = run.budgets.reviewRepairs;
+  const rb = run.budgets.qaRepairs;
   const res = checkResult?.result;
   const expect = status === "blocked"
     ? (blockers.every((b) => ENV_BLOCKERS.includes(b.code))
@@ -620,8 +620,8 @@ function handoff() {
       : "I8 wait browser-unavailable: no budget used; the operator makes the profile's browser tool available, then cp start qa again")
     : res === "pass" ? "I8 pass → the ui-qa criteria count for cp ready on this code tree"
       : res === "incomplete" ? "I8 wait qa-incomplete: no budget used; the operator makes the missing criteria exercisable, then cp start qa again"
-        : rb.used < rb.max ? `I8 return → review repair R${run.budgets.checkRepairs.used + rb.used + 1} (fix-review) for the failed criteria; reviewRepairs ${rb.used + 1}/${rb.max} (AS-21)`
-          : `blocked budget-exhausted (reviewRepairs ${rb.used}/${rb.max}); only a human budget-override continues`;
+        : rb.used < rb.max ? `I8 return → QA repair R${run.repairCount + 1} (fix-review) for the failed criteria; qaRepairs ${rb.used + 1}/${rb.max} (AS-21)`
+          : `blocked budget-exhausted (qaRepairs ${rb.used}/${rb.max}); only a human budget-override continues`;
   out({ case: "written", file: handoffFile, handoff: h, report: status === "completed" ? reportJson : null, result: res ?? null, operatorRunsNext: `node .cp/harness/bin/cp.mjs gate ${id} qa`, expect });
 }
 

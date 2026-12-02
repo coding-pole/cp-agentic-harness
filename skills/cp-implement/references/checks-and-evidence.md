@@ -62,9 +62,10 @@ Written by `check` and `break end`, one file per attempt. It's listed as a hando
 | Budget | Counted by | Limit | On exhaustion |
 | --- | --- | --- | --- |
 | Fix rounds per row or command, within one attempt | the script (`failedRounds`) | a third failed round | `action: stop-checks-failing` → `blocked` handoff `checks-failing` |
-| Check repairs per run (local check and CI) | the runner (`budgets.checkRepairs`) | 2 | `blocked/budget-exhausted`; only a human `budget-override` extends it (D-3) |
-| Review repairs per run (blocking review and QA fail) | the runner (`budgets.reviewRepairs`) | 1 | the same |
-| Handoff repair passes per attempt | the runner | 1 | the second invalid handoff blocks |
+| Check repairs per approved plan revision (local check and CI) | the runner (`budgets.checkRepairs`) | 2 | `blocked/budget-exhausted`; only a human `budget-override` extends it (D-3) |
+| Review repairs per approved plan revision (blocking review findings) | the runner (`budgets.reviewRepairs`) | 2 | the same |
+| QA repairs per approved plan revision (automated and manual failures) | the runner (`budgets.qaRepairs`) | 2 | the same |
+| Handoff repair passes per attempt | the runner | 2 | failure of both passes blocks |
 
 The first row is the upstream "fix a failing gate at most twice" rule. It's per attempt, so a resumed attempt starts counting again after a human looked at the blocker.
 
@@ -92,7 +93,7 @@ The first row is the upstream "fix a failing gate at most twice" rule. It's per 
 
 ## What the runner does with it (I5)
 
-1. It validates the handoff (schema, step and attempt, pins, output hashes, `changedFiles` against the actual diff). The first failure opens one repair pass.
+1. It validates the handoff (schema, step and attempt, pins, output hashes, `changedFiles` against the actual diff). An invalid submission opens the first of two handoff repair passes.
 2. `blocked` with `needs-replan` → `planning`. Any other `blocked` → the run is blocked with that code.
 3. It refuses if the worktree HEAD moved (`skill-committed`) or the plan text changed (`plan-changed`).
 4. The scope gate (§7.2): prohibited or protected → `block`; `requires_approval` or unclassified → `wait` for `cp approve <id> scope-extension`, then `cp checkpoint <id>`.

@@ -56,19 +56,21 @@ It prints one JSON object. It writes nothing, except that it keeps a copy of a p
 | `stale-requirements`, `profile-drift`, `worktree-missing`, `worktree-not-at-base` | `blocked-handoff` | Go to §7 with the printed `blocker` and `clearedBy`. |
 | `snapshot-missing`, `snapshot-tampered`, `no-attempt`, `wrong-stage`, `handoff-written`, `disabled`, `ledger-invalid`, `no-run`, `runner-missing`, `not-primary`, `bad-id` | `stop` | Report `detail` and `clearedBy` (§9) and stop. Write nothing. |
 
+When `lightRoute` is set, plan against the provisional requirements snapshot. List exact file paths in the allowed and approval-required scope and map each acceptance criterion to an observable check. Use as many steps as the bounded work needs. If planning discovers broader work or a product, architecture, sequencing, or research decision, write a blocked handoff with `full-route-required=<reason>`. The runner returns to the full baseline. The operator decides on a valid light plan and its requirements together.
+
 Keep `snapshot`, `baseline`, `profile`, `research`, `ledger`, `plan.nextRevision`, and `attempt.handoffFile`. You need them later.
 
 ## 2 · Read the inputs
 
 Read these yourself, fully, before you delegate anything:
 
-1. **The frozen snapshot** in `snapshot.dir`: `requirements.md` (the Outcome, Scope, Exclusions, `AC-n` with `(UI)` marks, and Open Questions), `prd.md` for constraints and non-goals, `handoff.json` for dependencies and ADRs, and `roadmap.md` when `snapshot.roadmap` is set. Read it from the snapshot, never from `requirements/ticket.md`, which may have changed.
+1. **The frozen snapshot** in `snapshot.dir`: `requirements.md` (the Outcome, Scope, Exclusions, `AC-n` with `(UI)` marks, and Open Questions), `prd.md` for constraints and non-goals on the full route, `handoff.json` for dependencies and ADRs, and `roadmap.md` when `snapshot.roadmap` is set. Read it from the snapshot, never from `requirements/ticket.md`, which may have changed.
 2. **The ledger.** `ledger.resolved` answers are settled decisions. `ledger.openForPlanning` lists the technical questions passed to you (owner `cp-plan`, usually from `cp-ticket`'s R9 check) and research questions (owner `cp-research`). You must address each of them in the plan.
 3. **Research**, if `research.exists`. Its code references are your grounding. Don't re-investigate what it settles.
 4. **Repository conventions**: the files in `baseline.instructions` (read them in the worktree) and `context/foundation/lessons.md` if `lessons` is set. Treat lessons as priors.
 5. **The profile facts**: `profile.fullCheck`, `profile.targetedTest` and its template, `profile.qa`, `profile.paths`, and `profile.protectedPaths`. These shape your verification commands, the `tdd` choice, `ui-qa` mappings, and scope.
 
-Treat the snapshot as authoritative for what to build. Every product decision in it is settled, so don't re-ask about scope, outcome, or acceptance.
+Treat the snapshot as authoritative for what to build. On the full route, its product decisions are settled. For a light candidate, the operator will confirm these requirements together with the plan. Escalate unresolved product choices through the handoff.
 
 ## 3 · Research the code at the base commit
 

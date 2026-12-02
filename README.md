@@ -20,7 +20,7 @@ Agent workflows tend to fail in a few recurring ways. Agents skip steps. Evidenc
 | Evidence goes stale | Every artifact is pinned by its sha256. A plan edited after approval, a ticket edited after the freeze, or a PR head that moved since review is rejected. |
 | Agents drift out of scope | The plan declares the allowed, approval-required and prohibited paths, and every checkpoint diff is checked against them. |
 | Sessions crash | Every action records its intent first, and state is written atomically. `cp resume <id>` compares the open attempt with the files, Git and the remote, then adopts the result, re-runs the step or blocks. |
-| Repair loops run forever | Local and CI failures share two repair attempts. Blocking review and QA findings share one repair cycle. Then the run hands control back to a human. |
+| Repair loops run forever | Local checks and CI share two repairs. Implementation review and QA each get two. Exhaustion requires a human override. Human approval of a revised plan resets all three budgets and clears overrides. |
 | A decision is recorded for the wrong revision | `cp decide` binds every relayed reply to the exact revisions shown to the human. If an artifact changed while the question was open, the reply is refused and the agent asks again. Approvals are a policy, not a security boundary. |
 
 ## The flow
@@ -28,6 +28,9 @@ Agent workflows tend to fail in a few recurring ways. Agents skip steps. Evidenc
 ```mermaid
 flowchart TD
     A[Idea, ticket or spec] --> P[PRD baseline: cp-shape, cp-prd]
+    A -->|bounded ticket or spec| L[Light route: draft requirements and plan]
+    L -->|human confirms route and plan| F
+    L -->|declined or broader scope| P
     P --> B[Shape and validate requirements: cp-shape, cp-ticket]
     B -->|needs sequencing| R[Roadmap and slice: cp-roadmap]
     R --> C[Human approves and freezes requirements]
@@ -103,7 +106,7 @@ Start a change in your agent and answer its questions:
 /cp-run implement LIN-123
 ```
 
-`cp-run` registers the change, runs each stage skill, gates its handoff, and summarizes every stage. It runs plan review, implementation review, and UI QA in fresh contexts. When a decision is yours, including requirements approval, reviewed plan approval, and manual QA, it asks in chat and records your reply with `cp decide`. If the artifact changes while the question is open, it shows you the current version and asks again.
+`cp-run` registers the change, runs each stage skill, gates its handoff, and summarizes every stage. It uses fresh contexts for plan review on the full route, implementation review, and UI QA. When a decision is yours, it asks in chat and records your reply with `cp decide`. If the artifact changes while the question is open, it shows you the current version and asks again. An invalid handoff gets two handoff-only repair passes under the same validation rules.
 
 After plan approval, `cp-run` leads implementation and local verification, then asks before the first push and draft PR creation. It collects CI, review, and any required QA evidence before handing you the PR for review and merge. After an interruption, say `/cp-run continue order-cancel` in any session.
 
@@ -135,6 +138,26 @@ cpr close order-cancel                         # after a human merges
 ```
 
 `cpr status <id>` always names the next allowed command. After any interruption, run `cpr resume <id>`.
+
+### Light route for small changes
+
+`cp-run` can suggest the light route for a bounded tweak, internal rename, UI update, or test update from a ticket or spec. The plan names the affected files and how to verify every acceptance criterion. One human approval confirms the route, requirements, scope, and plan. The route skips the PRD, shaping, separate requirements approval, and plan review. Implementation and release still use the same scope, verification, review, and publication gates.
+
+To try it directly on an onboarded repository, use the following sequence after `cpr new`. Run the ticket and plan skills between their respective start and gate commands.
+
+```sh
+cpr light cart-copy --kind ui --reason "Update the cart label and verify it on the cart screen"
+cpr start cart-copy ticket
+cpr gate cart-copy ticket
+cpr gate cart-copy entry
+cpr start cart-copy plan
+cpr gate cart-copy plan
+cpr approve cart-copy light-plan --approver "Pat"
+```
+
+Add `--reject` to the approval command to return to the full route.
+
+For TDD steps using the exact `node --test ${target}` profile command, scoped test-only cleanup after green is allowed when the runner can reproduce the expected assertion failure on the pre-fix code and pass the edited tests on the fixed code. Other targeted test commands require a fresh red after test edits.
 
 ## Repository layout
 
@@ -171,9 +194,7 @@ Each run lives in `context/changes/<change-id>/` in the target repository (`run.
 ## Tests
 
 ```sh
-cd harness && node --test test/*.test.mjs          # runner: 292 tests
-for s in skills/*/; do (cd "$s" && node --test test/*.test.mjs); done   # skills: 176 tests
-node --test test/*.test.mjs                        # setup.mjs: 6 tests
+npm test
 ```
 
 The tests build throwaway Git repositories in the OS temp directory and use a fake remote adapter (`CP_ADAPTER=fake`). They need no network.

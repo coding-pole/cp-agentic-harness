@@ -551,7 +551,7 @@ test("repair (fix-check): a failed local check returns to cp-implement with its 
   }
 });
 
-test("scope extension and handoff repair: a requires_approval path waits for an approver; one --repair pass", async () => {
+test("scope extension and handoff repair: a requires_approval path waits for an approver; --repair fixes the handoff", async () => {
   const fx = fixture();
   try {
     await toImplementing(fx);
@@ -562,7 +562,7 @@ test("scope extension and handoff repair: a requires_approval path waits for an 
     const h = tool(fx, "handoff", "--id", ID, "--status", "completed", "--summary", "P1 done; package.json needs approval for a sum script.");
     assert.match(h.out.expect, /wait scope-extension-required for package\.json/);
 
-    // Corrupt the handoff once: the runner opens one repair pass.
+    // Corrupt the handoff once: the runner opens the first repair pass.
     const file = join(fx.dir, "handoffs/P1-a1.json");
     const good = JSON.parse(readFileSync(file, "utf8"));
     writeFileSync(file, JSON.stringify({ ...good, changedFiles: ["src/math.js"] }, null, 2));

@@ -9,12 +9,15 @@
     "workflowVersion",
     "title",
     "source",
+    "lightRoute",
     "repository",
     "stage",
     "status",
     "currentStep",
     "attempt",
     "budgets",
+    "repairCount",
+    "lastApprovedPlan",
     "pins",
     "worktree",
     "pr",
@@ -71,6 +74,21 @@
           ]
         }
       }
+    },
+    "lightRoute": {
+      "anyOf": [
+        { "type": "null" },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["status", "kind", "reason"],
+          "properties": {
+            "status": { "enum": ["candidate", "approved", "full"] },
+            "kind": { "enum": ["tweak", "rename", "ui", "test"] },
+            "reason": { "type": "string", "minLength": 1 }
+          }
+        }
+      ]
     },
     "repository": {
       "type": "object",
@@ -248,7 +266,7 @@
             "handoffRepairs": {
               "type": "integer",
               "minimum": 0,
-              "maximum": 1
+              "maximum": 2
             },
             "repairBaseline": {
               "anyOf": [
@@ -274,7 +292,8 @@
       "type": "object",
       "required": [
         "checkRepairs",
-        "reviewRepairs"
+        "reviewRepairs",
+        "qaRepairs"
       ],
       "additionalProperties": false,
       "properties": {
@@ -313,8 +332,40 @@
               "minimum": 0
             }
           }
+        },
+        "qaRepairs": {
+          "type": "object",
+          "required": [
+            "used",
+            "max"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "used": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "max": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
         }
       }
+    },
+    "repairCount": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "lastApprovedPlan": {
+      "anyOf": [
+        {
+          "$ref": "#/definitions/sha256"
+        },
+        {
+          "type": "null"
+        }
+      ]
     },
     "pins": {
       "type": "object",
@@ -512,7 +563,8 @@
             "kind": {
               "enum": [
                 "check",
-                "review"
+                "review",
+                "qa"
               ]
             },
             "n": {

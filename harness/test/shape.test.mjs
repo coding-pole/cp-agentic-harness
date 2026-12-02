@@ -125,7 +125,7 @@ test("D-5: after cp answer in planning the hint names cp-plan, not cp-ticket", w
   assert.equal(run(fx).status, "active");
 }));
 
-test("shape handoff validation: wrong artifacts, a missing notes output, needs-input without an open blocking question, and a second invalid handoff", withFixture((fx) => {
+test("shape handoff validation: wrong artifacts, a missing notes output, and two failed repair passes", withFixture((fx) => {
   newIdea(fx);
   ok(cp(fx, ["gate", ID, "baseline"]));
   ok(cp(fx, ["start", ID, "shape"]));
@@ -139,8 +139,9 @@ test("shape handoff validation: wrong artifacts, a missing notes output, needs-i
 
   skillShape(fx, { outputs: ["discovery/questions.json"] });
   const second = cp(fx, ["gate", ID, "shape"]);
-  assert.equal(second.code, 12, "the second invalid handoff blocks");
+  assert.equal(second.code, 11, "the first failed repair opens the second pass");
   assert.match(second.out.reasons.join(), /must list discovery\/shape-notes\.md/);
+  assert.equal(cp(fx, ["gate", ID, "shape"]).code, 12, "the second failed repair blocks");
   assert.equal(run(fx).blocker.code, "handoff-invalid");
 }));
 
@@ -152,7 +153,8 @@ test("needs-input from cp-shape must list an open blocking question; ADR drafts 
   assert.match(cp(fx, ["gate", ID, "shape"]).out.reasons.join(), /needs-input/, "the schema-level rule already needs a question or a proposal");
   writeLedger(fx, [{ id: "Q-1", blocking: false }]);
   skillShape(fx, { status: "needs-input", questions: ["Q-1"], notes: null });
-  assert.equal(cp(fx, ["gate", ID, "shape"]).code, 12, "a non-blocking question is no reason to wait; the second invalid handoff blocks");
+  assert.equal(cp(fx, ["gate", ID, "shape"]).code, 11, "a non-blocking question is no reason to wait");
+  assert.equal(cp(fx, ["gate", ID, "shape"]).code, 12, "the second failed repair blocks");
   assert.equal(run(fx).blocker.code, "handoff-invalid");
   ok(cp(fx, ["resume", ID, "--clear"]));
 
@@ -228,8 +230,10 @@ test("requirements → shaping is reachable: a gap cp-ticket cannot close goes t
   assert.match(noQ.out.reasons.join(), /record the gap/);
   assert.equal(run(fx).stage, "requirements", "an invalid gap handoff moves nothing");
 
+  ok(cp(fx, ["resume", ID, "--abandon"]));
+  ok(cp(fx, ["start", ID, "ticket"]));
   writeLedger(fx, [{ id: "Q-1", text: "Can paid orders be cancelled?" }]);
-  handoff(fx, { step: "ticket", skill: "cp-ticket", status: "blocked", blockers: [{ code: "product-gap", detail: "the source never says whether paid orders can be cancelled" }], questions: ["Q-1"] });
+  handoff(fx, { step: "ticket", attempt: 2, skill: "cp-ticket", status: "blocked", blockers: [{ code: "product-gap", detail: "the source never says whether paid orders can be cancelled" }], questions: ["Q-1"] });
   const g = cp(fx, ["gate", ID, "ticket"]);
   assert.equal(g.code, 11);
   assert.equal(g.out.code, "product-gap");
@@ -244,7 +248,7 @@ test("requirements → shaping is reachable: a gap cp-ticket cannot close goes t
   ok(cp(fx, ["gate", ID, "shape"]));
   assert.equal(run(fx).stage, "requirements");
   ok(cp(fx, ["start", ID, "ticket"]));
-  skillTicket(fx, { attempt: 2 });
+  skillTicket(fx, { attempt: 3 });
   ok(cp(fx, ["gate", ID, "ticket"]));
   assert.equal(run(fx).stage, "requirements-approval");
 }));

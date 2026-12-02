@@ -469,7 +469,7 @@ function check() {
 // ---------------------------------------------------------------- inspect
 
 function inspect() {
-  const base = { changeId: id, run: { stage: run.stage, status: run.status, blocker: run.blocker } };
+  const base = { changeId: id, run: { stage: run.stage, status: run.status, blocker: run.blocker }, lightRoute: run.lightRoute?.status === "full" ? null : run.lightRoute ?? null };
   if (disabled) stop("disabled", "the kill switch is on", "a human runs cp enable", base);
   if (run.stage !== "planning") stop("wrong-stage", `cp-plan runs in stage planning; the run is in ${run.stage}`, `run the runner's next action (cp status ${id})`, base);
   if (!planAttempt) {
@@ -478,7 +478,7 @@ function inspect() {
   }
   if (existsSync(abs(handoffFile))) {
     const errFile = handoffFile.replace(/\.json$/, ".errors.json");
-    if (existsSync(abs(errFile)) && planAttempt.handoffRepairs === 1) {
+    if (existsSync(abs(errFile)) && planAttempt.handoffRepairs > 0) {
       return out({ ...base, case: "handoff-repair", action: "repair-handoff", attempt: attemptInfo(), errors: JSON.parse(readFileSync(abs(errFile), "utf8")).errors, detail: `fix only ${handoffFile} with: cp-plan.mjs handoff … --repair` });
     }
     stop("handoff-written", `${handoffFile} already exists for this attempt`, `cp gate ${id} plan`, base);
@@ -566,10 +566,10 @@ function handoff() {
   if (proposal !== null && proposal !== "research") usage("--proposal research is the only proposal");
   if (proposal && status !== "needs-input") usage("--proposal research goes with --status needs-input");
   const repair = args.repair === true;
-  if (existsSync(abs(handoffFile)) && !(repair && planAttempt.handoffRepairs === 1)) {
+  if (existsSync(abs(handoffFile)) && !(repair && planAttempt.handoffRepairs > 0)) {
     stop("handoff-written", `${handoffFile} already exists; one handoff per attempt`, `cp gate ${id} plan`);
   }
-  if (repair && planAttempt.handoffRepairs !== 1) stop("no-repair-pending", "the runner has not opened a handoff repair pass", `cp gate ${id} plan`);
+  if (repair && planAttempt.handoffRepairs <= 0) stop("no-repair-pending", "the runner has not opened a handoff repair pass", `cp gate ${id} plan`);
 
   const blockers = (args.blocker || []).map((b) => {
     const [code, ...rest] = String(b).split("=");

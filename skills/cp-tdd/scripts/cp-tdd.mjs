@@ -94,7 +94,7 @@ const G = await lib("git.mjs");
 const common = await lib("commands/common.mjs");
 let tddMod = null;
 try { tddMod = await lib("commands/tdd.mjs"); } catch { /* an older vendored runner */ }
-if (!tddMod || !(tddMod.TDD_GATE_REV >= 9.1)) stop("runner-too-old", "the vendored runner does not have the red and green gate that re-runs the tests", `node "<harness source>/install.mjs" ${root} --force`);
+if (!tddMod || !(tddMod.TDD_GATE_REV >= 9.2)) stop("runner-too-old", "the vendored runner does not have the red and green replay gate", `node "<harness source>/install.mjs" ${root} --force`);
 
 if (!util.KEBAB.test(id)) stop("bad-id", `change ID "${id}" is not kebab-case`, "use the change ID from cp-new");
 const ctx = new state.RunCtx(root, id);
@@ -241,26 +241,26 @@ function priorAttempts() {
 function evidence() {
   if (!evidenceRel || !existsSync(abs(evidenceRel))) {
     const ev = { schemaVersion: 1, changeId: id, step, attempt: tddAttempt?.number ?? null, mode: tddAttempt?.mode ?? null, parentSha: tddAttempt?.details?.parent ?? null, rounds: [], planHash: run.pins.plan, tdd: { runs: [] } };
-    // A resumed attempt keeps the red run of an earlier attempt of this step (the implementation exists by now, so it cannot be re-proved).
-    // The run is copied with its original log path; the runner re-hashes that log.
-    const carried = carriedReds();
+    // Keep prior reds and possible pre-cleanup greens on resume. The final green must still be recorded in this attempt.
+    const carried = carriedRuns();
     if (carried) carried.runs.forEach((r, i) => ev.tdd.runs.push({ ...r, run: i + 1, carriedFrom: carried.from }));
     return ev;
   }
   return JSON.parse(read(evidenceRel));
 }
 
-/** The valid red runs of the latest earlier attempt of this step under the same plan pin (a replan starts over), if their logs are intact. */
-function carriedReds() {
+/** Successful evidence from the latest earlier attempt under the same plan and parent, with intact logs. */
+function carriedRuns() {
   if (!step || !tddAttempt) return null;
   for (let n = tddAttempt.number - 1; n >= 1; n--) {
     const rel = `evidence/targeted/${step}-a${n}.json`;
     if (!existsSync(abs(rel))) continue;
     let ev;
     try { ev = JSON.parse(read(rel)); } catch { continue; }
-    if (ev.planHash !== run.pins.plan) return null;
-    const reds = (ev.tdd?.runs || []).filter((r) => r.kind === "red" && r.valid && r.redTree && r.log && existsSync(abs(r.log)) && util.fileHash(abs(r.log)) === r.outputHash);
-    if (reds.length) return { runs: reds, from: `a${n}` };
+    if (ev.planHash !== run.pins.plan || ev.parentSha !== tddAttempt.details.parent) return null;
+    const runs = (ev.tdd?.runs || []).filter((r) => r.valid && (r.kind === "red" ? r.redTree : r.kind === "green" && r.worktreeTree)
+      && r.log && existsSync(abs(r.log)) && util.fileHash(abs(r.log)) === r.outputHash);
+    if (runs.some((r) => r.kind === "red")) return { runs, from: `a${n}` };
   }
   return null;
 }
@@ -293,7 +293,7 @@ function attemptGuard({ allowHandoffWritten = false } = {}) {
   if (attempt.kind === "skill" && attempt.skill === "cp-implement") stop("wrong-skill", `the open attempt ${attempt.id} is for cp-implement (the plan declares Skill: implement for ${attempt.step}, or it is a repair step)`, "run cp-implement for this step");
   if (tddAttempt && !isPlanStep) stop("wrong-skill", `${tddAttempt.step} is not a plan step; cp-tdd runs plan steps P<N> only (repairs run through cp-implement)`, "run cp-implement for a repair step");
   if (!tddAttempt) stop("no-attempt", `the open attempt ${attempt.id} is not a cp-tdd attempt`, `cp gate ${id} … or cp resume ${id}`);
-  if (!allowHandoffWritten && existsSync(abs(handoffFile)) && tddAttempt.handoffRepairs !== 1) {
+  if (!allowHandoffWritten && existsSync(abs(handoffFile)) && tddAttempt.handoffRepairs <= 0) {
     stop("handoff-written", `${handoffFile} already exists; one handoff per attempt`, `node .cp/harness/bin/cp.mjs gate ${id} tdd`);
   }
   if (!wt || !existsSync(wt)) stop("worktree-missing", `the run worktree ${wt || "(none)"} is missing`, "the operator recreates it or closes the run");
@@ -306,7 +306,7 @@ function attemptGuard({ allowHandoffWritten = false } = {}) {
 const isTestPath = (prof, path) => tddMod.isTestPath(prof.profile, path);
 
 const validReds = (ev) => (ev.tdd?.runs || []).filter((r) => r.kind === "red" && r.valid);
-const greens = (ev) => (ev.tdd?.runs || []).filter((r) => r.kind === "green");
+const greens = (ev) => (ev.tdd?.runs || []).filter((r) => r.kind === "green" && !r.carriedFrom);
 
 function tddFacts(prof, ev) {
   const diff = tddAttempt && worktreeFacts().headIsParent ? actualDiff(tddAttempt.details.parent) : [];
@@ -427,7 +427,7 @@ function inspect() {
   if (attempt.kind === "checkpoint") stop("checkpoint-open", `the runner's checkpoint for ${attempt.step} is unfinished`, `node .cp/harness/bin/cp.mjs resume ${id}`);
   attemptGuard({ allowHandoffWritten: true });
 
-  if (tddAttempt.handoffRepairs === 1) {
+  if (tddAttempt.handoffRepairs > 0) {
     out({ case: "handoff-repair", action: "repair-handoff", handoffFile, errorsFile: handoffFile.replace(/\.json$/, ".errors.json"), errors: existsSync(abs(handoffFile.replace(/\.json$/, ".errors.json"))) ? JSON.parse(read(handoffFile.replace(/\.json$/, ".errors.json"))).errors : [] });
   }
   if (existsSync(abs(handoffFile))) stop("handoff-written", `${handoffFile} already exists; one handoff per attempt`, `node .cp/harness/bin/cp.mjs gate ${id} tdd`);
@@ -633,7 +633,7 @@ function tddBlock(ev) {
 function handoff() {
   const repair = args.repair === true;
   attemptGuard({ allowHandoffWritten: repair });
-  if (repair && tddAttempt.handoffRepairs !== 1) stop("no-repair-pending", "the runner has not opened a handoff repair pass", `cp gate ${id} tdd`);
+  if (repair && tddAttempt.handoffRepairs <= 0) stop("no-repair-pending", "the runner has not opened a handoff repair pass", `cp gate ${id} tdd`);
   const status = args.status;
   if (!["completed", "blocked"].includes(status)) usage("--status completed|blocked (the runner blocks a needs-input implementation handoff anyway; use blocked with question-open)");
   const summary = typeof args.summary === "string" ? args.summary.trim() : "";

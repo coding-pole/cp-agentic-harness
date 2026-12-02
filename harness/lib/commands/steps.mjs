@@ -1,17 +1,18 @@
 // cp start / cp gate <skill> / cp checkpoint / cp approve.
-import { existsSync, readdirSync, renameSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, renameSync } from "node:fs";
 import { join } from "node:path";
-import { CpError, reject, readText, readJson, fileHash, atomicWrite, nowIso, crashPoint, revisionHash } from "../util.mjs";
-import { assertEnabled } from "../state.mjs";
+import { CpError, reject, readText, readJson, fileHash, atomicWrite, nowIso, crashPoint, revisionHash, listFiles, sha256Hex } from "../util.mjs";
+import { assertEnabled, newRepairBudgets } from "../state.mjs";
 import { validateHandoff, validatePlan, validateLedger, validatePrdText } from "../validators.mjs";
 import { parseReview, parsePlanPhases, appendProgressSha, planRevisionHash, parseTicket } from "../markdown.mjs";
 import * as G from "../git.mjs";
 import {
   result, loadProfile, revisionOf, planText, currentPlanHash, worktreePath, codeTree, mirror,
-  classifyScope, planSteps, nextPlanStep, routeRepair, uiQaAcs, onlyContextSince,
+  classifyScope, planSteps, nextPlanStep, routeRepair, uiQaAcs, onlyContextSince, PROFILE_PATH,
 } from "./common.mjs";
 import { gateBaseline, frozenPrdChange, pairRevision, unfrozenApproval, prdChangeInPair, prdApprovalState, routeTicket, routeShape, routePrd, handoffGateAndFreeze, discoveryHandoffErrors, shapingStep, prdApproved, prdStartMode, prdSnapshot, prdChangePending, notesEditedSinceD2, recordGapQuestion, reconcileFreeze, needsRetire, roadmapForTicket, PRD_PATH, ROADMAP_PATH } from "./discovery.mjs";
 import { routeImplReview, routeQa } from "./pr.mjs";
+import { onLightRoute, fallBackToFull, lightPlanFallback, lightApprovalFacts, freezeLightApproval } from "./light.mjs";
 import { tddGate, tddRecord } from "./tdd.mjs";
 import { routeRoadmap, roadmapStartDetails, roadmapEditedSinceApproval, roadmapDrift, frozenHandoff } from "./sequencing.mjs";
 import { latestSelection } from "./discovery.mjs";
@@ -114,6 +115,7 @@ export function cmdStart(ctx, step, stepArg) {
   let stepKey = step, mode = null, intent = def.skill;
   // cp-research runs in stage research (after an approved proposal), or directly from planning by the operator.
   const researchDirect = step === "research" && r.stage === "planning";
+  if (onLightRoute(ctx) && step === "research") throw reject("out-of-order", "research is part of the full route; have cp-plan report the need for research first");
   if (step === "research" && !researchDirect && researchRoute(ctx) === "approved") {
     const extra = researchOutOfScope(ctx);
     if (extra.length) throw reject("research-scope-changed", `${extra.join(", ")} ${extra.length > 1 ? "are" : "is"} open for cp-research but the research approval does not cover ${extra.length > 1 ? "them" : "it"}`, { next: `cp approve ${ctx.id} research --reject --approver "<name>" (then a direct cp start ${ctx.id} research, or cp-plan proposes again and a human approves the new set)` });
@@ -126,6 +128,7 @@ export function cmdStart(ctx, step, stepArg) {
     const stale = researchStale(ctx);
     if (stale) throw reject("stale-research", `${stale}; the plan must cite the research hash the gate pinned`, { next: `cp start ${ctx.id} research` });
   }
+  if (step === "plan" && onLightRoute(ctx) && ticketEditedSinceApproval(ctx)) return fallBackToFull(ctx, "the requirements changed after the light-route snapshot was prepared");
   if (step === "plan" && ticketEditedSinceApproval(ctx)) {
     throw reject("stale-requirements", "requirements/ticket.md changed after approval; approve the new revision first (AS-06)", { next: `cp approve ${ctx.id} requirements` });
   }
@@ -204,7 +207,7 @@ export function nextHint(ctx) {
     sequencing: `cp start ${ctx.id} roadmap`,
     baseline: lastShape(ctx) ? `cp start ${ctx.id} shape` : lastSkill(ctx, "cp-prd") ? `cp start ${ctx.id} prd` : `cp gate ${ctx.id} baseline`, shaping: `cp start ${ctx.id} ${shapingStep(ctx)}`, requirements: prdChangePending(ctx) ? `cp start ${ctx.id} prd` : `cp start ${ctx.id} ticket`,
     "requirements-approval": `cp approve ${ctx.id} requirements`, entry: `cp gate ${ctx.id} entry`, planning: `cp start ${ctx.id} plan`, research: `cp start ${ctx.id} research`,
-    "plan-review": `cp start ${ctx.id} plan-review`, "plan-approval": `cp approve ${ctx.id} plan`, implementing: `cp start ${ctx.id} implement`,
+    "plan-review": `cp start ${ctx.id} plan-review`, "plan-approval": `cp approve ${ctx.id} ${onLightRoute(ctx) ? "light-plan" : "plan"}`, implementing: `cp start ${ctx.id} implement`,
     verifying: `cp verify ${ctx.id}`, publishing: `cp publish ${ctx.id}`, "pr-checks": `cp ci / cp start impl-review / cp ready ${ctx.id}`,
     "ready-for-human-approval": "a human reviews and merges the PR, then cp close", closed: "—",
   };
@@ -241,17 +244,24 @@ function pinnedMap(ctx) {
   return m;
 }
 
-/** Snapshot of everything a handoff repair pass must not touch (Shared Contracts §4, skill handoff). */
-function repairBaseline(ctx, h, wt) {
-  const outputs = {};
-  for (const o of h?.outputs || []) outputs[o.path] = revisionOf(ctx, o.path);
+const MAX_HANDOFF_REPAIRS = 2;
+
+/** Snapshot repair inputs and outputs independently of the invalid handoff's claims. */
+function repairBaseline(ctx, file, errorsFile, wt) {
+  const excluded = new Set([file, errorsFile, "run.json", "events.jsonl", "change.md"]);
+  // A validated implementation handoff can be gated again after a scope approval.
+  const paths = [...listFiles(ctx.dir).filter((p) => !excluded.has(p) && !p.startsWith("approvals/") && !p.startsWith("evidence/checkpoints/")), PRD_PATH, ROADMAP_PATH, PROFILE_PATH];
+  const artifacts = Object.fromEntries(paths.map((p) => {
+    const abs = ctx.abs(p);
+    return [p, existsSync(abs) ? sha256Hex(readFileSync(abs)) : null];
+  }));
   let tree = null;
   if (wt) {
     G.git(wt, ["add", "-A"]);
     tree = G.git(wt, ["write-tree"]);
     G.unstageAll(wt);
   }
-  return { outputs, tree };
+  return { artifacts, tree };
 }
 
 export function cmdGateSkill(ctx, step) {
@@ -265,6 +275,7 @@ export function cmdGateSkill(ctx, step) {
   if (a.kind === "checkpoint" && (step === "implement" || step === "tdd")) throw reject("attempt-open", `checkpoint for ${a.step} is unfinished; run cp resume ${ctx.id}`);
   if (a.kind !== "skill" || a.skill !== def.skill) throw reject("wrong-attempt", `the open attempt is ${a.id}, not ${def.skill}`);
   const file = `handoffs/${a.step}-a${a.number}.json`;
+  const errorsFile = file.replace(/\.json$/, ".errors.json");
   if (!existsSync(join(ctx.dir, file))) throw reject("no-handoff", `${file} not written yet; the skill writes it when it stops`);
   let h;
   try {
@@ -292,25 +303,26 @@ export function cmdGateSkill(ctx, step) {
   if (h && !errors.length && step === "bootstrapper") errors.push(...bootstrapperHandoffErrors(ctx, h));
   if (h && !errors.length && (step === "ticket" || step === "shape" || step === "prd" || step === "roadmap")) errors.push(...discoveryHandoffErrors(ctx, step, h));
 
-  if (a.handoffRepairs === 1 && a.repairBaseline) {
+  if (a.repairBaseline) {
     // The repair pass may modify only the handoff file.
-    const now = repairBaseline(ctx, h, wt);
-    const touched = Object.entries(a.repairBaseline.outputs).filter(([p, s]) => now.outputs[p] !== undefined && now.outputs[p] !== s).map(([p]) => p);
+    const now = repairBaseline(ctx, file, errorsFile, wt);
+    const paths = new Set([...Object.keys(a.repairBaseline.artifacts), ...Object.keys(now.artifacts)]);
+    const touched = [...paths].filter((p) => now.artifacts[p] !== a.repairBaseline.artifacts[p]);
     if (a.repairBaseline.tree && now.tree !== a.repairBaseline.tree) touched.push("(worktree)");
     if (touched.length) errors.push(`the repair pass changed files other than the handoff: ${touched.join(", ")}`);
   }
 
   if (errors.length) {
     ctx.event("HANDOFF_INVALID", { attempt: a.id, file, errors, repairPass: a.handoffRepairs });
-    atomicWrite(join(ctx.dir, file.replace(/\.json$/, ".errors.json")), JSON.stringify({ file, errors, at: nowIso() }, null, 2) + "\n");
-    if (a.handoffRepairs === 0) {
-      a.handoffRepairs = 1;
-      a.repairBaseline = repairBaseline(ctx, h, wt);
+    atomicWrite(join(ctx.dir, errorsFile), JSON.stringify({ file, errors, at: nowIso() }, null, 2) + "\n");
+    if (a.handoffRepairs < MAX_HANDOFF_REPAIRS) {
+      a.repairBaseline ??= repairBaseline(ctx, file, errorsFile, wt);
+      a.handoffRepairs += 1;
       ctx.save();
-      return result("handoff", "return", { code: "handoff-invalid", reasons: errors, next: `one repair pass: fix only ${file} (errors in ${file.replace(/\.json$/, ".errors.json")}), then cp gate ${ctx.id} ${step}` });
+      return result("handoff", "return", { code: "handoff-invalid", reasons: errors, next: `repair pass ${a.handoffRepairs}/${MAX_HANDOFF_REPAIRS}: fix only ${file} (errors in ${errorsFile}), then cp gate ${ctx.id} ${step}` });
     }
     ctx.finishAttempt("handoff-invalid");
-    ctx.block("handoff-invalid", `second invalid handoff for ${a.id}`, `inspect ${file}; restart with cp resume ${ctx.id} --clear and a new attempt`, errors.map((e) => ({ error: e })));
+    ctx.block("handoff-invalid", `handoff for ${a.id} is invalid after ${MAX_HANDOFF_REPAIRS} repair passes`, `inspect ${errorsFile}; restart with cp resume ${ctx.id} --clear and a new attempt`, errors.map((e) => ({ error: e })));
     return result("handoff", "block", { code: "handoff-invalid", reasons: errors });
   }
   ctx.event("HANDOFF_VALIDATED", { attempt: a.id, file, sha256: fileHash(join(ctx.dir, file)), status: h.status });
@@ -338,6 +350,11 @@ export function cmdGateSkill(ctx, step) {
 // ---------------------------------------------------------------- plan (I2)
 
 function routePlan(ctx, h) {
+  const light = onLightRoute(ctx);
+  if (light && (h.status !== "completed" || ctx.ledger().questions.some((q) => q.blocking && q.status === "open"))) {
+    ctx.finishAttempt(h.status);
+    return fallBackToFull(ctx, h.blockers[0]?.detail || "planning identified unresolved work that requires the full route");
+  }
   if (h.status === "needs-input" && h.proposal === "research") {
     ctx.finishAttempt("research-proposed");
     ctx.wait("research-proposed", `cp-plan proposes research for ${h.questions.join(", ") || "recorded questions"}`, `cp approve ${ctx.id} research --approver "<name>" (or --reject to decline)`, "approver");
@@ -353,6 +370,10 @@ function routePlan(ctx, h) {
     }
     ctx.block(b.code, b.detail);
     return result("I2", "block", { code: b.code, reasons: [b.detail] });
+  }
+  if (light && ticketEditedSinceApproval(ctx)) {
+    ctx.finishAttempt("stale-requirements");
+    return fallBackToFull(ctx, "the requirements changed after the light-route snapshot was prepared");
   }
   if (ticketEditedSinceApproval(ctx)) {
     throw reject("stale-requirements", "requirements/ticket.md changed after approval; the plan gate refuses the stale requirements hash until a new approval exists (AS-06)", { next: `cp approve ${ctx.id} requirements` });
@@ -387,14 +408,25 @@ function routePlan(ctx, h) {
     ctx.event("GUARD_RESULT", { gate: "I2", result: "return", reasons: v.errors, qaStates: v.qaStates });
     return result("I2", "return", { code: "plan-invalid", reasons: v.errors, qaStates: v.qaStates, next: `cp start ${ctx.id} plan` });
   }
+  if (light) {
+    const fallback = lightPlanFallback(v);
+    if (fallback) return fallBackToFull(ctx, fallback);
+  }
   ctx.run.pins.plan = v.hash;
   ctx.run.pins.planReview = null;
   ctx.event("GUARD_RESULT", { gate: "I2", result: "pass", plan: v.hash, qaStates: v.qaStates });
+  if (light) {
+    ctx.event("LIGHT_ROUTE", { status: "plan-proposed", plan: v.hash });
+    ctx.setState({ stage: "plan-approval" }, "light-route plan passes I2");
+    ctx.wait("approval-pending", "the light route, requirements, scope and verification await one human decision", `cp approve ${ctx.id} light-plan --approver "<name>" or add --reject for the full route`, "approver");
+    return result("I2", "pass", { evidence: [{ path: "plan.md", sha256: v.hash }], qaStates: v.qaStates, next: ctx.run.blocker.clearedBy });
+  }
   ctx.setState({ stage: "plan-review", status: "active" }, "plan passes I2");
   return result("I2", "pass", { evidence: [{ path: "plan.md", sha256: v.hash }], qaStates: v.qaStates, next: `cp start ${ctx.id} plan-review   (fresh session)` });
 }
 
 export function returnToDiscovery(ctx, stage, why) {
+  if (onLightRoute(ctx)) return fallBackToFull(ctx, why);
   // An invalid ledger cannot take the gap. Block with ledger-invalid before anything is invalidated or moved.
   if (stage === "shaping" || stage === "sequencing") {
     let lerr;
@@ -462,7 +494,7 @@ export function checkpoint(ctx, h, href) {
     if (b.code === "needs-replan") {
       ctx.run.pins.plan = null;
       ctx.run.pins.planReview = null;
-      // The repair that asked for a replan is over (its budget stays spent, §6.1); the new plan's steps run next.
+      // The repair ends here. Its budget stays spent until approval of a revised plan (§6.1).
       const repair = ctx.run.repair;
       ctx.run.repair = null;
       ctx.event("INVALIDATED", { what: ["plan-approval", "reviews", "qa", "ci"], why: b.detail, ...(repair ? { repairClosed: repair.step } : {}) });
@@ -491,6 +523,7 @@ export function checkpoint(ctx, h, href) {
   ctx.event("GUARD_RESULT", { gate: "scope", result: scope.result, classified: scope.classified });
   // A prohibited path blocks first; the red and green gate answers before a scope wait.
   let runnerGreen = null;
+  let tddReplay;
   if (a.skill === "cp-tdd" && /^P\d+$/.test(step) && scope.result !== "block") {
     let tg;
     try { tg = tddGate(ctx, h, { profile, planText: text, changes, tree: G.git(wt, ["write-tree"]), wt, parent }); } catch (e) { tg = { errors: [`the red and green evidence could not be checked: ${e.message}`] }; }
@@ -501,6 +534,7 @@ export function checkpoint(ctx, h, href) {
       return result("I5", "return", { code: "tdd-evidence-invalid", reasons: tg.errors, next: `cp start ${ctx.id} tdd ${step}  (resume mode; the evidence is recorded by cp-tdd's red and green commands)` });
     }
     runnerGreen = tg.runnerGreen;
+    tddReplay = tg.replay;
   }
   if (scope.result !== "pass") {
     G.unstageAll(wt);
@@ -526,7 +560,7 @@ export function checkpoint(ctx, h, href) {
   // Commit: intent first (§8.1), then mirror and commit with the CP-Step trailer.
   const skillAttempt = { ...a, repairBaseline: null };
   ctx.finishAttempt("handoff-valid");
-  ctx.beginAttempt({ id: `checkpoint-${step}-${a.number}`, kind: "checkpoint", intent: `checkpoint commit ${step}`, step, details: { parent, handoff: href, changedFiles: changes.map((c) => c.path), scope: scope.classified, skillAttempt, ...(a.skill === "cp-tdd" ? { tdd: tddRecord(ctx, h), runnerGreen } : {}) } }, "COMMIT_INTENDED");
+  ctx.beginAttempt({ id: `checkpoint-${step}-${a.number}`, kind: "checkpoint", intent: `checkpoint commit ${step}`, step, details: { parent, handoff: href, changedFiles: changes.map((c) => c.path), scope: scope.classified, skillAttempt, ...(a.skill === "cp-tdd" ? { tdd: { ...tddRecord(ctx, h), ...(tddReplay ? { replay: tddReplay } : {}) }, runnerGreen } : {}) } }, "COMMIT_INTENDED");
   mirror(ctx, profile);
   G.git(wt, ["add", "-A"]);
   const phaseName = isPlanStep ? (parsePlanPhases(text).find((p) => p.id === step)?.name || step) : `${ctx.run.repair?.mode || "repair"}`;
@@ -587,18 +621,32 @@ export function requirementsRefs(ctx) {
   return refs;
 }
 
+/** Refresh repair allowances when the human accepts a different plan revision (§6.1). */
+export function acceptPlanBudgets(ctx, approval) {
+  const r = ctx.run;
+  if (r.lastApprovedPlan && r.lastApprovedPlan !== r.pins.plan) {
+    const previous = r.budgets;
+    r.budgets = newRepairBudgets();
+    ctx.event("BUDGET_RESET", { approval, previous, budgets: r.budgets });
+  }
+  r.lastApprovedPlan = r.pins.plan;
+}
+
 /**
  * Record a human decision (§4 approval record). Any human, or the agent relaying a human's reply in the conversation
  * (cp decide passes opts._relay; the record then carries source "cp decide" and the relay), D-2.
  */
 export function cmdApprove(ctx, subject, opts) {
-  const SUBJECTS = ["requirements", "prd", "plan", "research", "budget-override", "scope-extension"];
+  const SUBJECTS = ["requirements", "prd", "plan", "light-plan", "research", "budget-override", "scope-extension"];
   if (!SUBJECTS.includes(subject)) throw new CpError("usage", "usage", `cp approve <change-id> <${SUBJECTS.join("|")}> --approver "<name>" [--reject] [--note …]`);
   if (!opts.approver || opts.approver === true) throw new CpError("usage", "usage", "--approver <name> is required (free text, D-2)");
   const openA = ctx.openAttempt();
   if (openA && !(subject === "scope-extension" && openA.kind === "skill")) throw reject("attempt-open", `attempt ${ctx.run.attempt.id} is unfinished`);
   const decision = opts.reject ? "rejected" : "approved";
   const r = ctx.run;
+  if (onLightRoute(ctx) && ["requirements", "plan"].includes(subject)) {
+    throw reject("out-of-order", "the light route uses one combined light-plan approval after planning");
+  }
   const refs = [];
   const extra = {};
   const ref = (rel, sha) => refs.push({ path: rel, sha256: sha ?? revisionOf(ctx, rel) });
@@ -649,6 +697,11 @@ export function cmdApprove(ctx, subject, opts) {
       for (const x of refsO) if (!blocking.includes(x)) throw reject("not-a-roadmap-dependency", `${x} is not a blocking dependency of the slice in the pinned roadmap; only those are overridden this way`);
       extra.overrides = refsO.map((x) => ({ ref: x, note: String(opts.note) }));
     }
+  } else if (subject === "light-plan") {
+    if (!onLightRoute(ctx) || r.stage !== "plan-approval") throw reject("out-of-order", "the light route is only approved after its plan passes");
+    const facts = lightApprovalFacts(ctx);
+    if (decision === "approved" && facts.stale) return returnStaleLightPlan(ctx, facts.stale);
+    refs.push(...facts.refs.filter((r) => r.sha256));
   } else if (subject === "plan") {
     if (r.stage !== "plan-approval") throw reject("out-of-order", `plan approval is not accepted in stage ${r.stage} (AS-05)`);
     const cur = currentPlanHash(ctx);
@@ -686,7 +739,7 @@ export function cmdApprove(ctx, subject, opts) {
   } else if (subject === "budget-override") {
     if (r.blocker?.code !== "budget-exhausted") throw reject("out-of-order", "no budget is exhausted");
     const counter = opts.counter, inc = Number(opts.increment);
-    if (!["checkRepairs", "reviewRepairs"].includes(counter) || !(inc >= 1)) throw new CpError("usage", "usage", "--counter checkRepairs|reviewRepairs --increment <n> (D-3)");
+    if (!Object.hasOwn(r.budgets, counter) || !Number.isSafeInteger(inc) || inc < 1 || !Number.isSafeInteger(r.budgets[counter].max + inc)) throw new CpError("usage", "usage", "--counter checkRepairs|reviewRepairs|qaRepairs --increment <positive integer> (D-3)");
     if (r.blocker.facts?.[0]?.counter !== counter) throw reject("wrong-counter", `the exhausted counter is ${r.blocker.facts?.[0]?.counter}`);
     Object.assign(extra, { counter, increment: inc });
   } else if (subject === "scope-extension") {
@@ -702,6 +755,10 @@ export function cmdApprove(ctx, subject, opts) {
   if (pending) {
     ctx.event("RECONCILED", { what: "approval", adopted: pending.file });
     return handoffGateAndFreeze(ctx, pending, pending.file);
+  }
+  if (subject === "light-plan") {
+    const reconciled = reconcileLightApproval(ctx);
+    if (reconciled) return reconciled;
   }
   const seq = ctx.approvals().length + 1;
   const file = `approvals/${String(seq).padStart(3, "0")}-${subject}.json`;
@@ -745,6 +802,11 @@ export function cmdApprove(ctx, subject, opts) {
     }
     return handoffGateAndFreeze(ctx, rec, file);
   }
+  if (subject === "light-plan") {
+    crashPoint("light-after-approval-record");
+    if (decision === "rejected") return fallBackToFull(ctx, "the operator declined the light route");
+    return acceptLightPlan(ctx, file, refs);
+  }
   if (subject === "plan") {
     if (decision === "rejected") {
       r.pins.plan = null;
@@ -752,6 +814,7 @@ export function cmdApprove(ctx, subject, opts) {
       ctx.setState({ stage: "planning", status: "active" }, "plan changes required");
       return result("I4", "return", { code: "changes-required", next: `cp start ${ctx.id} plan` });
     }
+    acceptPlanBudgets(ctx, file);
     const first = nextPlanStep(ctx);
     ctx.setState({ stage: "implementing", status: "active", currentStep: first.id }, "plan approved, no blocking finding");
     return result("I4", "pass", { evidence: refs, next: `cp start ${ctx.id} ${parsePlanPhases(planText(ctx)).find((p) => p.id === first.id)?.skill || "implement"} ${first.id}` });
@@ -783,6 +846,39 @@ export function cmdApprove(ctx, subject, opts) {
     ctx.setState({ status: "active" }, "scope extension approved");
     return result("scope", "pass", { next: `cp checkpoint ${ctx.id}` });
   }
+}
+
+export function returnStaleLightPlan(ctx, reason) {
+  if (reason !== "the plan changed after planning") return fallBackToFull(ctx, reason);
+  ctx.run.pins.plan = null;
+  ctx.event("INVALIDATED", { what: ["plan"], why: reason });
+  ctx.setState({ stage: "planning", status: "active", currentStep: null }, reason);
+  return result("I4", "return", { code: "stale-light-plan", reasons: [reason], next: `cp start ${ctx.id} plan` });
+}
+
+export function reconcileLightApproval(ctx) {
+  if (!onLightRoute(ctx) || ctx.run.stage !== "plan-approval") return null;
+  const events = ctx.events();
+  const proposal = events.findLastIndex((e) => e.type === "LIGHT_ROUTE" && e.status === "plan-proposed");
+  const recorded = events.slice(proposal + 1).find((e) => e.type === "APPROVAL_RECORDED" && e.subject === "light-plan");
+  if (!recorded) return null;
+  const path = join(ctx.dir, recorded.file);
+  if (!existsSync(path) || fileHash(path) !== recorded.sha256) throw reject("approval-tampered", `${recorded.file} does not match the recorded light-plan approval`);
+  if (recorded.decision === "rejected") return fallBackToFull(ctx, "the operator declined the light route");
+  const facts = lightApprovalFacts(ctx);
+  if (facts.stale || JSON.stringify(facts.refs) !== JSON.stringify(recorded.refs)) {
+    return fallBackToFull(ctx, facts.stale || "the recorded light-plan approval no longer matches the proposal");
+  }
+  ctx.event("RECONCILED", { what: "light-plan approval", adopted: recorded.file });
+  return acceptLightPlan(ctx, recorded.file, facts.refs);
+}
+
+function acceptLightPlan(ctx, file, refs) {
+  freezeLightApproval(ctx, file);
+  acceptPlanBudgets(ctx, file);
+  const first = nextPlanStep(ctx);
+  ctx.setState({ stage: "implementing", status: "active", currentStep: first.id }, "operator approved the light route, requirements and plan");
+  return result("I4", "pass", { evidence: refs, next: `cp start ${ctx.id} ${parsePlanPhases(planText(ctx)).find((p) => p.id === first.id)?.skill || "implement"} ${first.id}` });
 }
 
 export function latestPlanReview(ctx) {

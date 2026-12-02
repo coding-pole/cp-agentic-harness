@@ -279,7 +279,7 @@ test("failure: a PRD revision mismatch blocks — the skill writes a blocked han
   assert.equal(runJson(fx).pins.prd, pinned, "the pin is unchanged");
 });
 
-test("handoff repair pass: an invalid handoff gets one repair that may touch only the handoff", (t) => {
+test("handoff repair pass: inspect and --repair work on the second repair pass", (t) => {
   const fx = fixture();
   t.after(fx.cleanup);
   toShaping(fx);
@@ -292,7 +292,8 @@ test("handoff repair pass: an invalid handoff gets one repair that may touch onl
   const h = JSON.parse(readFileSync(hp, "utf8"));
   h.outputs[0].sha256 = "sha256:" + "0".repeat(64);
   writeFileSync(hp, JSON.stringify(h));
-  assert.equal(cp(fx, "gate", ID, "ticket").code, 11, "return for one repair pass");
+  assert.equal(cp(fx, "gate", ID, "ticket").code, 11, "return for the first repair pass");
+  assert.equal(cp(fx, "gate", ID, "ticket").code, 11, "return for the second repair pass");
   const rep = tool(fx, "inspect", "--id", ID);
   assert.equal(rep.out.case, "handoff-repair");
   assert.ok(rep.out.errors.some((e) => /does not match the file on disk/.test(e)));

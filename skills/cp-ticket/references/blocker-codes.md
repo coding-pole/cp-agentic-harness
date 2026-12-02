@@ -29,7 +29,7 @@ A blocker is how a run says why it is not moving. There are two kinds. A **hando
 | `approval-pending` | `waiting` | approver | The ticket passed D4 | `cp approve <id> requirements` |
 | `dependency-unmet` | `waiting` | operator | An approved ticket has an unmet `blocks` dependency | Record evidence in the ticket and approve the new revision |
 | `ledger-invalid` | `blocked` | operator | `questions.json` fails validation at a gate | Repair the file by hand, then `cp resume <id> --clear` |
-| `handoff-invalid` | `blocked` | operator | A second invalid handoff in one attempt | Inspect the handoff, then `cp resume <id> --clear` and a new attempt |
+| `handoff-invalid` | `blocked` | operator | Both handoff repair passes fail | Inspect the handoff, then `cp resume <id> --clear` and a new attempt |
 | `retire-required` | `blocked` / rejected | operator | A return to discovery came after a checkpoint or a publication and the next freeze (or the entry gate) finds the old worktree | `cp retire <id>` |
 | `reconcile-ambiguous` | `blocked` | operator | The entry gate finds a worktree or branch it did not create | Inspect and remove the worktree, then delete the branch, each followed by `cp resume <id> --clear` |
 

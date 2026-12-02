@@ -274,7 +274,7 @@ function inspect() {
   }
   if (existsSync(abs(handoffFile))) {
     const errFile = handoffFile.replace(/\.json$/, ".errors.json");
-    if (existsSync(abs(errFile)) && rmAttempt.handoffRepairs === 1) {
+    if (existsSync(abs(errFile)) && rmAttempt.handoffRepairs > 0) {
       return out({ ...base, case: "handoff-repair", action: "repair-handoff", attempt: attemptInfo(), errors: JSON.parse(readFileSync(abs(errFile), "utf8")).errors, detail: `fix only ${handoffFile} with: cp-roadmap.mjs handoff … --repair` });
     }
     stop("handoff-written", `${handoffFile} already exists for this attempt`, `cp gate ${id} roadmap`, base);
@@ -370,8 +370,8 @@ function handoff() {
   const summary = typeof args.summary === "string" ? args.summary.trim() : "";
   if (!summary) usage("--summary is required");
   const repair = args.repair === true;
-  if (existsSync(abs(handoffFile)) && !(repair && rmAttempt.handoffRepairs === 1)) stop("handoff-written", `${handoffFile} already exists; one handoff per attempt`, `cp gate ${id} roadmap`);
-  if (repair && rmAttempt.handoffRepairs !== 1) stop("no-repair-pending", "the runner has not opened a handoff repair pass", `cp gate ${id} roadmap`);
+  if (existsSync(abs(handoffFile)) && !(repair && rmAttempt.handoffRepairs > 0)) stop("handoff-written", `${handoffFile} already exists; one handoff per attempt`, `cp gate ${id} roadmap`);
+  if (repair && rmAttempt.handoffRepairs <= 0) stop("no-repair-pending", "the runner has not opened a handoff repair pass", `cp gate ${id} roadmap`);
 
   const blockers = (args.blocker || []).map((b) => {
     const [code, ...rest] = String(b).split("=");

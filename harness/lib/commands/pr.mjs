@@ -438,7 +438,7 @@ export async function routeQa(ctx, h) {
   ctx.event("QA_RECORDED", { report: out.path, sha256: fileHash(join(ctx.dir, out.path)), headSha: report.headSha, result: report.result, tree, plan: ctx.run.pins.plan });
   if (report.result === "fail") {
     const failed = report.criteria.filter((c) => c.result === "fail").map((c) => c.ac);
-    return routeRepair(ctx, "review", `QA failed for ${failed.join(", ")}`, [out.path]);
+    return routeRepair(ctx, "qa", `QA failed for ${failed.join(", ")}`, [out.path]);
   }
   if (report.result === "incomplete") {
     const missing = report.criteria.filter((c) => c.result !== "pass").map((c) => c.ac);
@@ -605,7 +605,7 @@ export function cmdQaManual(ctx, opts) {
   rec.entries.push({ ac, result: res, by: String(by), note: opts.note ? String(opts.note) : null, at: nowIso(), ...(relay ? { relay } : {}) });
   ctx.writeJson(rel, rec, "evidence-qa-manual");
   ctx.event("QA_RECORDED", { manual: true, ac, result: res, by: String(by), tree, plan: ctx.run.pins.plan, ...(relay ? { relay } : {}) });
-  if (res === "fail") return routeRepair(ctx, "review", `manual QA failed for ${ac}`, [rel]);
+  if (res === "fail") return routeRepair(ctx, "qa", `manual QA failed for ${ac}`, [rel]);
   return result("I8", "pass", { evidence: [{ path: rel }], next: `cp ready ${ctx.id}` });
 }
 

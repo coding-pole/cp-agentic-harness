@@ -34,7 +34,10 @@
       ]
     },
     "prd_revision": {
-      "$ref": "#/definitions/sha256"
+      "anyOf": [
+        { "$ref": "#/definitions/sha256" },
+        { "type": "null" }
+      ]
     },
     "roadmap_revision": {
       "anyOf": [

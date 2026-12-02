@@ -280,7 +280,7 @@ export function validateTicket(text, ctx) {
     errors.push(...validate("ticket-frontmatter", t.frontmatter).map((e) => `frontmatter ${e}`));
     const f = t.frontmatter;
     if (f.change_id && f.change_id !== ctx.changeId) errors.push(`frontmatter change_id "${f.change_id}" does not match the run`);
-    if (f.prd_revision && f.prd_revision !== ctx.prdHash) errors.push("frontmatter prd_revision does not match the pinned PRD revision");
+    if (ctx.light ? f.prd_revision !== null : !f.prd_revision || f.prd_revision !== ctx.prdHash) errors.push("frontmatter prd_revision does not match the pinned PRD revision");
     if (f.roadmap_revision && f.roadmap_revision !== ctx.roadmapHash) errors.push("frontmatter roadmap_revision does not resolve to the current roadmap.md");
     if (f.roadmap_revision && (!f.milestone || !f.slice)) errors.push("a roadmap-linked ticket needs milestone and slice");
     errors.push(...roadmapTicketErrors(f, ctx));

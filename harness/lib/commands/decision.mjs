@@ -17,12 +17,14 @@ import { assertEnabled } from "../state.mjs";
 import { parseReview } from "../markdown.mjs";
 import { result, revisionOf, currentPlanHash, codeTree, acceptanceRows } from "./common.mjs";
 import { cmdAnswer, openBlockingQuestions, needsRetire, PRD_PATH } from "./discovery.mjs";
-import { cmdApprove, nextHint, latestPlanReview, requirementsRefs, ticketEditedSinceApproval, prdEditedSinceApproval } from "./steps.mjs";
+import { cmdApprove, nextHint, latestPlanReview, returnStaleLightPlan, requirementsRefs, ticketEditedSinceApproval, prdEditedSinceApproval } from "./steps.mjs";
 import { cmdQaManual, acceptedQaEvents } from "./pr.mjs";
 import { researchQuestions, researchStale } from "./research.mjs";
 
+import { onLightRoute, lightApprovalFacts } from "./light.mjs";
+
 const RECORDING_EVENTS = new Set(["APPROVAL_RECORDED", "ANSWER_RECORDED", "QA_RECORDED"]);
-const APPROVAL_KINDS = ["prd", "requirements", "plan", "research", "scope-extension", "budget-override"];
+const APPROVAL_KINDS = ["prd", "requirements", "plan", "light-plan", "research", "scope-extension", "budget-override"];
 
 /** Decisions recorded so far. Part of every key, so a decision that recurs with identical bytes (a plan rejected,
  *  then rewritten to the same text and reviewed again) gets a new key, while an unrecorded one keeps its key. */
@@ -66,6 +68,17 @@ export function pendingDecision(ctx) {
 }
 
 function derive(ctx, r, b, a) {
+  if (!a && onLightRoute(ctx) && r.stage === "plan-approval") {
+    const { refs, stale } = lightApprovalFacts(ctx);
+    const reason = r.lightRoute.reason;
+    return {
+      kind: "approval", subject: "light-plan", refs, show: refs.map((r) => r.path),
+      ...(stale ? { stale } : {}),
+      prompt: stale ? `The light plan cannot be approved: ${stale}.` :
+        `Suggested light route: ${reason} Approve the requirements, planned scope, and verification together, or decline and use the full route?`,
+      responses: stale ? ["reject"] : ["approve", "reject"],
+    };
+  }
   // A blocking question is answered first, also while the skill that asked it is still open (cp answer allows it),
   // except during research: the ledger may only grow then.
   if (!(a && a.skill === "cp-research")) {
@@ -107,7 +120,7 @@ function derive(ctx, r, b, a) {
       responses: ["approve", "reject"],
     };
   }
-  const reapproval = ["entry", "planning", "plan-review", "plan-approval"].includes(r.stage) && r.status !== "blocked" && (ticketEditedSinceApproval(ctx) || prdEditedSinceApproval(ctx));
+  const reapproval = !onLightRoute(ctx) && ["entry", "planning", "plan-review", "plan-approval"].includes(r.stage) && r.status !== "blocked" && (ticketEditedSinceApproval(ctx) || prdEditedSinceApproval(ctx));
   const firstApproval = r.stage === "requirements-approval" && (r.status === "active" || ["approval-pending", "handoff-invalid"].includes(b?.code));
   if ((firstApproval || reapproval) && existsSync(join(ctx.dir, "requirements", "ticket.md"))) {
     if (firstApproval && needsRetire(ctx)) return null; // an operator action (cp retire) comes first
@@ -193,6 +206,7 @@ export async function cmdDecide(ctx, opts) {
     // The question or the revisions behind it changed while it was open: show the current decision and ask again.
     let routed = null;
     if (d?.stale && d.subject === "plan") routed = cmdApprove(ctx, "plan", { approver: String(by), reject: true }); // returns the run to planning (AS-07)
+    if (d?.stale && d.subject === "light-plan") routed = returnStaleLightPlan(ctx, d.stale);
     const cur = routed ? pendingDecision(ctx) : d;
     return {
       gate: "decide", result: "reject", code: "decision-stale", evidence: [],

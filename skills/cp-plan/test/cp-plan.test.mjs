@@ -632,7 +632,7 @@ test("stop and blocked cases: wrong stage, kill switch, tampered snapshot, ticke
   writeFileSync(req, orig);
   assert.equal(tool(fx, "inspect", "--id", ID).out.case, "ready");
 
-  // Handoff repair: an invalid handoff gets one pass that may touch only the handoff.
+  // Handoff repair: an invalid submission opens a pass that may touch only the handoff.
   tool(fx, "ask", "--id", ID, "--text", "Keep the legacy endpoint?", "--recommended", "Yes");
   write(join(fx.dir, "handoffs/plan-a1.json"), JSON.stringify({ schemaVersion: 1, changeId: ID, step: "plan", attempt: 1, skill: "cp-plan", skillHash: SKILL_HASH, inputs: [], outputs: [], status: "needs-input", summary: "x", blockers: [], questions: [], untrustedInstructions: [] }));
   assert.equal(cp(fx, "gate", ID, "plan").code, 11);

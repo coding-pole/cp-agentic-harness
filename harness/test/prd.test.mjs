@@ -269,7 +269,8 @@ test("cp-prd handoff rules: only cp-prd artifacts as outputs, only its blocker c
   assert.equal(r.code, 11);
   assert.match(r.out.reasons.join(), /not a cp-prd artifact/);
   skillPrd(fx, { prd: prdText(), blockers: [], status: "blocked" }); // blocked needs a blocker
-  assert.equal(cp(fx, ["gate", ID, "prd"]).code, 12, "the second invalid handoff of the attempt blocks the run");
+  assert.equal(cp(fx, ["gate", ID, "prd"]).code, 11, "the first failed repair opens another pass");
+  assert.equal(cp(fx, ["gate", ID, "prd"]).code, 12, "the second failed repair blocks the run");
   ok(cp(fx, ["resume", ID, "--clear"]));
   ok(cp(fx, ["start", ID, "prd"]));
   skillPrd(fx, { status: "blocked", blockers: [{ code: "made-up", detail: "x" }] });

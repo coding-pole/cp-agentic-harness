@@ -68,7 +68,7 @@ Keep `head` (SHA, code tree), `base`, `pr`, `review.report`, `review.nextNewId`,
 
 Read fully, yourself, before delegating anything:
 
-1. The frozen snapshot in `snapshot.dir`: `requirements.md` (Outcome, Scope, Exclusions, every `AC-n` and its `(UI)` mark) and `prd.md` for constraints and non-goals. It is the authority on *what* to build. Never read `requirements/ticket.md` instead.
+1. The frozen snapshot in `snapshot.dir`: `requirements.md` (Outcome, Scope, Exclusions, every `AC-n` and its `(UI)` mark) and, when present, `prd.md` for constraints and non-goals. It is the authority on *what* to build. Never read `requirements/ticket.md` instead.
 2. `plan.md`: each phase's Changes Required, "What We're NOT Doing", `## Scope`, and `## Acceptance Mapping`. It is the approved *how*.
 3. The repository instruction files in `worktree.instructions` (read in the worktree), `context/foundation/lessons.md` if `lessons` is set (every lesson is a hard rule), and `contractSurfaces` if set.
 4. The diff summary: `diff.files` and `diff.commits` (`git -C <worktree> diff --stat <base>..<head> -- . ':!context/changes/<id>'`). Read the step handoffs in `handoffs/P*-a*.json` and `handoffs/R*-a*.json` for their summaries, especially `ADAPT:` lines and `requires_approval` notes. They explain deliberate deviations; they don't excuse wrong ones.

@@ -7,7 +7,7 @@ When the table and the runner's `next` disagree, follow the runner's `next`. It 
 | Stage | Status / blocker | Action | Continue on your own? |
 | --- | --- | --- | --- |
 | `new` | — | `cp gate <id> baseline` | yes |
-| `baseline` | active | `cp gate <id> baseline` | yes |
+| `baseline` | active | Screen a ticket or spec for a light candidate (SKILL.md §4). When eligible, run `cp light <id>` with the kind and reason. Otherwise run `cp gate <id> baseline`. | yes |
 | `baseline` | waiting `prd-missing` | idea source: `cp start <id> shape` → `cp-shape`, then `cp start <id> prd` → `cp-prd`; ticket or spec source: `cp start <id> prd` → `cp-prd` (brownfield). Gate each. | yes: writing the PRD draft serves the request, and its approval is a decision |
 | `baseline` | waiting `prd-not-approved` | decision: approve the PRD | ask |
 | `shaping` | active | `next` names `cp start <id> shape` or `cp start <id> ticket` → that skill → gate | yes |
@@ -26,7 +26,7 @@ When the table and the runner's `next` disagree, follow the runner's `next`. It 
 | `planning` | waiting `question-open` | decision: answer | ask |
 | `research` | active | `cp start <id> research` → `cp-research` → gate | yes |
 | `plan-review` | active | `cp start <id> plan-review` → `cp-plan-review` **in a fresh context** → gate | yes |
-| `plan-approval` | — | decision: approve the reviewed plan | ask |
+| `plan-approval` | — | decision: approve the reviewed plan, or confirm the light route, requirements, scope and verification together | ask |
 | `implementing` | active | `next`: `cp start <id> implement P<N>` or `cp start <id> tdd P<N>` (repairs: `cp start <id> implement` for `R<n>`) → `cp-implement` / `cp-tdd` → `cp gate <id> implement|tdd`; repeat for each step | yes |
 | `implementing` | waiting `scope-extension-required` | decision: extend the scope; after an approval, `cp checkpoint <id>` | ask |
 | `implementing` | waiting `question-open` | decision: answer; then `cp resume <id> --clear` and the same step again (resume mode) | ask |

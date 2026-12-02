@@ -290,7 +290,7 @@ test("needs-input: a blocking question waits in stage research; cp answer clears
 
 // ---------------------------------------------------------------- read-only, blocked, abandon
 
-test("read-only: research that edits the plan, the ticket or the run worktree is refused at the handoff; a second invalid handoff blocks", withFixture((fx) => {
+test("read-only: research that edits the plan, the ticket or the run worktree is refused at the handoff; two failed repairs block", withFixture((fx) => {
   toPlanning(fx);
   ok(cp(fx, ["start", ID, "plan"]));
   skillPlan(fx, {});
@@ -308,9 +308,10 @@ test("read-only: research that edits the plan, the ticket or the run worktree is
   const plan0 = readFileSync(join(fx.dir, "plan.md"), "utf8");
   writeFileSync(join(fx.dir, "plan.md"), plan0 + "\nedited by research\n");
   const g2 = cp(fx, ["gate", ID, "research"]);
-  assert.equal(g2.code, 12, "the second invalid handoff blocks");
-  assert.equal(run(fx).blocker.code, "handoff-invalid");
+  assert.equal(g2.code, 11, "the first failed repair opens another pass");
   assert.match(g2.out.reasons.join("\n"), /plan\.md changed during the research attempt/);
+  assert.equal(cp(fx, ["gate", ID, "research"]).code, 12, "the second failed repair blocks");
+  assert.equal(run(fx).blocker.code, "handoff-invalid");
 }));
 
 test("blocked: no-research-question blocks in stage research; the operator abandons with --reject and planning resumes; a resume --clear allows a new attempt", withFixture((fx) => {

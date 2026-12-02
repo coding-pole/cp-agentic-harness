@@ -16,5 +16,5 @@ A handoff blocker is a code a skill writes in `handoffs/tech-stack-selector-a<n>
 | `reject not-greenfield` (at `cp start`) | The repository already has code: use cp-onboard |
 | `reject out-of-order` | The greenfield route runs tech-stack, then bootstrap, then onboard |
 | `reject prd-changed` (at `cp start`) | The PRD on disk is not the revision the requirements pinned: restore it or `cp approve` again (a PRD edited after the start is the `prd-missing` blocked handoff) |
-| `handoff-invalid` | The handoff failed validation (the PRD pin, the frontmatter, the `Why` section, a changed file): one repair pass that may change only the handoff |
+| `handoff-invalid` | The handoff failed validation (the PRD pin, the frontmatter, the `Why` section, a changed file): up to two repair passes that may change only the handoff |
 | `pass` | `TECH_STACK_WRITTEN` recorded; next `cp start <id> bootstrap` |

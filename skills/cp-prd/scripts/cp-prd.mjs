@@ -440,7 +440,7 @@ function inspect() {
   }
   if (existsSync(abs(handoffFile))) {
     const errFile = handoffFile.replace(/\.json$/, ".errors.json");
-    if (existsSync(abs(errFile)) && prdAttempt.handoffRepairs === 1) {
+    if (existsSync(abs(errFile)) && prdAttempt.handoffRepairs > 0) {
       return out({ ...base, case: "handoff-repair", action: "repair-handoff", attempt: attemptInfo(), errors: JSON.parse(readFileSync(abs(errFile), "utf8")).errors, detail: `fix only ${handoffFile} with: cp-prd.mjs handoff … --repair` });
     }
     stop("handoff-written", `${handoffFile} already exists for this attempt`, `cp gate ${id} prd`, base);
@@ -572,8 +572,8 @@ function handoff() {
   const summary = typeof args.summary === "string" ? args.summary.trim() : "";
   if (!summary) usage("--summary is required");
   const repair = args.repair === true;
-  if (existsSync(abs(handoffFile)) && !(repair && prdAttempt.handoffRepairs === 1)) stop("handoff-written", `${handoffFile} already exists; one handoff per attempt`, `cp gate ${id} prd`);
-  if (repair && prdAttempt.handoffRepairs !== 1) stop("no-repair-pending", "the runner has not opened a handoff repair pass", `cp gate ${id} prd`);
+  if (existsSync(abs(handoffFile)) && !(repair && prdAttempt.handoffRepairs > 0)) stop("handoff-written", `${handoffFile} already exists; one handoff per attempt`, `cp gate ${id} prd`);
+  if (repair && prdAttempt.handoffRepairs <= 0) stop("no-repair-pending", "the runner has not opened a handoff repair pass", `cp gate ${id} prd`);
 
   const blockers = (args.blocker || []).map((b) => {
     const [code, ...rest] = String(b).split("=");

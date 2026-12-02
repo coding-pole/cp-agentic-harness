@@ -326,7 +326,7 @@ function check() {
 
   // The PRD pin still describes the file on disk.
   const prdNow = hashOf(PRD);
-  if (prdNow !== run.pins.prd) errors.push(`${PRD} changed since the baseline gate pinned it (pinned ${short(run.pins.prd)}, now ${short(prdNow)})`);
+  if (!runnerTicketCtx().light && prdNow !== run.pins.prd) errors.push(`${PRD} changed since the baseline gate pinned it (pinned ${short(run.pins.prd)}, now ${short(prdNow)})`);
 
   return { ok: errors.length === 0, errors, warnings, acs: v.acs, withdrawn, unmetDependencies: unmet, ticketSha256: util.fileHash(abs(TICKET)), splits: splitFiles() };
 }
@@ -345,7 +345,7 @@ function inspect() {
   }
   if (existsSync(abs(handoffFile))) {
     const errFile = handoffFile.replace(/\.json$/, ".errors.json");
-    if (existsSync(abs(errFile)) && ticketAttempt.handoffRepairs === 1) {
+    if (existsSync(abs(errFile)) && ticketAttempt.handoffRepairs > 0) {
       return out({ ...base, case: "handoff-repair", action: "repair-handoff", attempt: attemptInfo(), errors: JSON.parse(readFileSync(abs(errFile), "utf8")).errors, detail: `fix only ${handoffFile} with: cp-ticket.mjs handoff … --repair` });
     }
     stop("handoff-written", `${handoffFile} already exists for this attempt`, `cp gate ${id} ticket`, base);
@@ -364,6 +364,7 @@ function inspect() {
     ...base,
     attempt: attemptInfo(),
     prd,
+    lightRoute: runnerTicketCtx().light ? run.lightRoute : null,
     roadmap: roadmapFacts(),
     ledger: {
       valid: lerr.length === 0, errors: lerr,
@@ -380,9 +381,9 @@ function inspect() {
     priorHandoffs: priorHandoffs(),
   };
   // Stop cases that still close the attempt with a blocked handoff.
-  if (prdPinned === null) return out({ ...facts, case: "no-baseline", action: "blocked-handoff", blocker: { code: "no-baseline", detail: "run.json has no pinned PRD revision" } }, 3);
-  if (prdNow === null) return out({ ...facts, case: "prd-missing", action: "blocked-handoff", blocker: { code: "prd-missing", detail: `${PRD} no longer exists; the run pinned ${short(prdPinned)}` } }, 3);
-  if (!prd.matches) return out({ ...facts, case: "prd-revision-mismatch", action: "blocked-handoff", blocker: { code: "prd-revision-mismatch", detail: `${PRD} changed after the baseline gate (pinned ${short(prdPinned)}, now ${short(prdNow)}); restore the pinned revision, or revise the PRD through cp-prd and restart the change` } }, 3);
+  if (!facts.lightRoute && prdPinned === null) return out({ ...facts, case: "no-baseline", action: "blocked-handoff", blocker: { code: "no-baseline", detail: "run.json has no pinned PRD revision" } }, 3);
+  if (!facts.lightRoute && prdNow === null) return out({ ...facts, case: "prd-missing", action: "blocked-handoff", blocker: { code: "prd-missing", detail: `${PRD} no longer exists; the run pinned ${short(prdPinned)}` } }, 3);
+  if (!facts.lightRoute && !prd.matches) return out({ ...facts, case: "prd-revision-mismatch", action: "blocked-handoff", blocker: { code: "prd-revision-mismatch", detail: `${PRD} changed after the baseline gate (pinned ${short(prdPinned)}, now ${short(prdNow)}); restore the pinned revision, or revise the PRD through cp-prd and restart the change` } }, 3);
   if (!facts.ledger.valid) return out({ ...facts, case: "ledger-invalid", action: "stop", detail: lerr.join("; "), clearedBy: "repair discovery/questions.json by hand, then cp resume --clear" }, 3);
   if (run.source.kind === "spec" && !facts.source.exists) return out({ ...facts, case: "source-missing", action: "blocked-handoff", blocker: { code: "source-missing", detail: `spec ${run.source.ref} is not readable inside the repository` } }, 3);
   if (run.source.kind === "idea" && !facts.source.shapeNotes) return out({ ...facts, case: "shaping-required", action: "blocked-handoff", blocker: { code: "shaping-required", detail: "an idea needs discovery/shape-notes.md from cp-shape before a requirements artifact can be drafted" } }, 3);
@@ -486,10 +487,10 @@ function handoff() {
   const summary = typeof args.summary === "string" ? args.summary.trim() : "";
   if (!summary) usage("--summary is required");
   const repair = args.repair === true;
-  if (existsSync(abs(handoffFile)) && !(repair && ticketAttempt.handoffRepairs === 1)) {
+  if (existsSync(abs(handoffFile)) && !(repair && ticketAttempt.handoffRepairs > 0)) {
     stop("handoff-written", `${handoffFile} already exists; one handoff per attempt`, `cp gate ${id} ticket`);
   }
-  if (repair && ticketAttempt.handoffRepairs !== 1) stop("no-repair-pending", "the runner has not opened a handoff repair pass", `cp gate ${id} ticket`);
+  if (repair && ticketAttempt.handoffRepairs <= 0) stop("no-repair-pending", "the runner has not opened a handoff repair pass", `cp gate ${id} ticket`);
 
   const blockers = (args.blocker || []).map((b) => {
     const [code, ...rest] = String(b).split("=");

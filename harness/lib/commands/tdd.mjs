@@ -7,19 +7,20 @@
 //   - type-checks the evidence (a malformed file is `tdd-evidence-invalid`, never a crash);
 //   - recomputes everything it can from git instead of trusting the agent's flags: the cited red's tree must exist and differ from the step's
 //     parent only in test paths (the test files named by the red among them), so production code cannot precede the red;
-//   - requires every changed test file to be byte-identical to the one in the red tree of the latest red that covers it (a test edited after
-//     its red needs a new red, which must fail: no gutting, no decoys, no red from a syntax error followed by the real test);
+//   - compares changed tests to the reds. Cleanup after a verified green can instead use runner-owned red replay when
+//     the runner can establish assertion identity before and after the edit;
 //   - re-runs the profile's `targeted_test` on the step's test files in the final worktree and requires exit 0 (`runnerGreen`), so a green the
 //     agent claims is also one the runner saw.
-// What it cannot prove: that a red failed for the right reason, or that a hand-forged red (a real tree plus an invented log) is a real run.
+// Outside replay, the red log remains agent-recorded evidence.
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { readJson, fileHash, matchesAny, atomicWrite, nowIso } from "../util.mjs";
 import * as G from "../git.mjs";
 import { classifyScope } from "./common.mjs";
+import { canReplayPath, replayReds, REPLAY_TEMPLATE, runReportedTests, treePaths } from "./tdd-replay.mjs";
 
-export const TDD_GATE_REV = 9.1;
+export const TDD_GATE_REV = 9.2;
 export const SAFE_PATH = /^[A-Za-z0-9_./@+-]+$/;
 
 /** The profile's targeted_test template with every `${target}` replaced by exactly these files. */
@@ -120,6 +121,7 @@ function gate(ctx, h, { profile, planText, changes, tree, wt, parent, rerun }) {
   }
   // The log's own header (command and exit status, written by the script) must agree with the evidence: a swapped log fails here.
   const headerOk = (r) => { const l = readFileSync(join(ctx.dir, r.log), "utf8").split("\n"); return l[0] === `$ ${r.command}` && l[1] === `# exit ${r.exitCode}${r.timedOut ? " (timed out)" : ""}`; };
+  const intactLog = (r) => existsSync(join(ctx.dir, r.log)) && fileHash(join(ctx.dir, r.log)) === r.outputHash && headerOk(r);
   for (const r of runs) if ((r === red || r === green || (r.kind === "red" && redOk(r))) && existsSync(join(ctx.dir, r.log)) && !headerOk(r)) errors.push(`${r.kind} run ${r.run}: the log's command and exit status do not match the evidence`);
   const tpl = profile?.capabilities?.targeted_test?.command_template;
   if (!tpl) errors.push("the repository profile has no capabilities.targeted_test");
@@ -129,6 +131,7 @@ function gate(ctx, h, { profile, planText, changes, tree, wt, parent, rerun }) {
   const reds = runs.filter(redOk).sort((a, b) => a.run - b.run);
   if (!redOk(red)) errors.push(`red run ${red.run} exited ${red.timedOut ? "by timeout" : red.exitCode}: a red run must fail (a non-zero exit that is not a timeout, 126 or 127), or the test proves nothing`);
   if (green.timedOut || green.exitCode !== 0) errors.push(`green run ${green.run} did not pass (exit ${green.timedOut ? "timeout" : green.exitCode})`);
+  if (green.carriedFrom) errors.push("record a new green in this attempt on the final code");
   if (green.run <= red.run) errors.push(`the green run (${green.run}) is not after the red run (${red.run})`);
   if (green.worktreeTree !== tree) errors.push("the worktree changed after the green run: run `green` again on the final code");
   const union = [...new Set(reds.flatMap((r) => r.testFiles))];
@@ -156,7 +159,7 @@ function gate(ctx, h, { profile, planText, changes, tree, wt, parent, rerun }) {
     if (missing.length) errors.push(`red run ${r.run}'s tree does not add or change its test files: ${missing.join(", ")}`);
   }
 
-  // Every changed test file is exactly what its latest red ran (a helper no red names is compared with the latest red tree).
+  // Compare each changed test with the latest red that covers it.
   // A changed file with a test name must itself be named by some red; only helpers, snapshots and fixtures
   // (other files in test directories) fall back to the tree comparison below.
   for (const [p, status] of diffPaths) {
@@ -164,28 +167,74 @@ function gate(ctx, h, { profile, planText, changes, tree, wt, parent, rerun }) {
     if (!union.includes(p)) errors.push(`test file ${p} is changed by this step but no red run names it: a test-first step records a failing run for every test file it adds or changes`);
   }
   const goodReds = reds.filter((r) => gitOr(wt, ["cat-file", "-t", r.redTree]) === "tree");
-  for (const [p, status] of diffPaths) {
-    if (status === "D" || !isTestPath(profile, p)) continue;
-    const cover = goodReds.filter((r) => r.testFiles.includes(p));
-    const ref = cover.length ? cover[cover.length - 1] : goodReds[goodReds.length - 1];
-    const now = gitOr(wt, ["rev-parse", `${tree}:${p}`]);
-    const then = ref ? gitOr(wt, ["rev-parse", `${ref.redTree}:${p}`]) : null;
-    if (!then || then !== now) errors.push(`test file ${p} ${cover.length ? `changed after its red (run ${ref.run})` : then ? "changed after the latest red" : "was never part of a red run"}: a test edited after its red needs a new red, which must fail`);
+  const frozen = [];
+  // A test fixture can change at red and return to the parent's version during cleanup, disappearing from the final diff.
+  const allPaths = [...new Set([...diffPaths.keys(), ...goodReds.flatMap((r) => treePaths(wt, parent, r.redTree))])];
+  const testPaths = allPaths.filter((p) => !p.startsWith(prefix) && isTestPath(profile, p));
+  const redFor = (p) => goodReds.findLast((r) => r.testFiles.includes(p)) || goodReds.at(-1);
+  const testBlob = (tree, path) => gitOr(wt, ["rev-parse", `${tree}:${path}`]);
+  for (const p of testPaths) {
+    const ref = redFor(p);
+    const now = testBlob(tree, p);
+    const then = ref ? testBlob(ref.redTree, p) : null;
+    if (then !== now) frozen.push(`test file ${p} ${ref?.testFiles.includes(p) ? `changed after its red (run ${ref.run})` : then ? "changed after the latest red" : "was never part of a red run"}`);
+  }
+  let replayed;
+  if (!errors.length && frozen.length) {
+    const cleanup = prepareReplay({
+      wt, parent, tree, tpl, prefix, runs, green, expected, testPaths, testBlob, union, redFor, intactLog,
+      latestRed: goodReds.at(-1), isTest: (p) => isTestPath(profile, p),
+    });
+    if (cleanup.error) errors.push(...frozen.map((reason) => `${reason}: ${cleanup.error}`));
+    else if (rerun) {
+      replayed = replayReds(ctx, { h, wt, parent, tree, ...cleanup });
+      if (replayed.error) errors.push(replayed.error);
+    }
   }
   if (errors.length || !rerun) return { errors, runnerGreen: null };
 
   // The runner's own green: the same targeted test on the final worktree.
   const before = tree;
-  const r = spawnSync("sh", ["-c", expected], { cwd: wt, encoding: "utf8", timeout: 900 * 1000, maxBuffer: 64 * 1024 * 1024 });
+  const { result: r, report } = replayed ? runReportedTests(wt, union)
+    : { result: spawnSync("sh", ["-c", expected], { cwd: wt, encoding: "utf8", timeout: 900 * 1000, maxBuffer: 64 * 1024 * 1024 }) };
   const timedOut = r.error?.code === "ETIMEDOUT" || r.signal === "SIGTERM";
   const logRel = `evidence/checkpoints/${h.step}-runner-green.log`;
-  atomicWrite(join(ctx.dir, logRel), `$ ${expected}\n# exit ${r.status}${timedOut ? " (timed out)" : ""}\n--- stdout\n${r.stdout || ""}\n--- stderr\n${r.stderr || ""}\n`);
+  atomicWrite(join(ctx.dir, logRel), `$ ${expected}${replayed ? " (structured assertion reporter)" : ""}\n# exit ${r.status}${timedOut ? " (timed out)" : ""}\n--- stdout\n${r.stdout || ""}\n--- stderr\n${r.stderr || ""}\n`);
   G.git(wt, ["add", "-A"]);
   const after = G.git(wt, ["write-tree"]);
   const runnerGreen = { command: expected, exitCode: r.status, outputHash: fileHash(join(ctx.dir, logRel)), log: logRel, at: nowIso() };
   if (timedOut || r.status !== 0) errors.push(`the runner re-ran the step's targeted test on the final worktree and it failed (exit ${timedOut ? "timeout" : r.status}): ${logRel}`);
-  else if (after !== before) errors.push("the targeted test changed the worktree when the runner re-ran it (generated files?): clean them up or ignore them, then run green again");
-  return { errors, runnerGreen: errors.length ? null : runnerGreen };
+  else if (after !== before || G.headSha(wt) !== parent) errors.push("the targeted test changed the worktree when the runner re-ran it (generated files?): clean them up or ignore them, then run green again");
+  if (replayed) {
+    const passed = new Set(report?.passed.map((test) => JSON.stringify(test)));
+    if (!report || report.otherFailures.length || replayed.needPasses.some((test) => !passed.has(JSON.stringify(test)))) {
+      errors.push(`every test that failed in the edited red replay must run and pass against the fixed code: ${logRel}`);
+    }
+  }
+  return { errors, runnerGreen: errors.length ? null : runnerGreen, replay: replayed?.evidence };
+}
+
+/** Establish the uninterrupted original red and green before running any edited test replay. */
+function prepareReplay({ wt, parent, tree, tpl, prefix, runs, green, expected, testPaths, testBlob, union, redFor, intactLog, latestRed, isTest }) {
+  if (tpl !== REPLAY_TEMPLATE) return { error: "the targeted test command has no supported assertion reporter for replay" };
+  const anchor = [...runs].sort((a, b) => b.run - a.run).find((r) => {
+    if (r.kind !== "green" || r.run <= latestRed.run || r.run >= green.run || r.timedOut || r.exitCode !== 0 || r.command !== expected
+      || gitOr(wt, ["cat-file", "-t", r.worktreeTree]) !== "tree" || !intactLog(r)) return false;
+    const legacyTests = treePaths(wt, parent, r.worktreeTree).filter(isTest);
+    return [...new Set([...testPaths, ...legacyTests])].every((p) => testBlob(redFor(p).redTree, p) === testBlob(r.worktreeTree, p));
+  });
+  if (!anchor) return { error: "record a successful green with the original red tests before making test-only cleanup, then run green again" };
+  const editedPaths = treePaths(wt, anchor.worktreeTree, tree);
+  const canEdit = (from, to, p) => isTest(p) && canReplayPath(wt, from, to, p, union);
+  if (editedPaths.some((p) => !canEdit(anchor.worktreeTree, tree, p))) {
+    return { error: "post-green cleanup can only change ordinary scoped tests and fixtures, with the fixed code and its configuration unchanged" };
+  }
+  const cases = [...new Set(union.map(redFor))].map((red) => ({ red, targets: union.filter((p) => redFor(p) === red) }));
+  if (cases.some(({ red }) => !intactLog(red) || treePaths(wt, parent, red.redTree).some((p) => !p.startsWith(prefix) && !canEdit(parent, red.redTree, p)))) {
+    return { error: "replay requires intact red evidence and test-only differences from the pre-fix step parent" };
+  }
+  const editedTargets = union.filter((p) => editedPaths.includes(p));
+  return { anchor, cases, editedPaths, editedTargets };
 }
 
 /** What the checkpoint record keeps of the red and green runs (command, exit code, output hash). Read from the evidence file the gate just verified. */

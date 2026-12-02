@@ -24,4 +24,4 @@ A **handoff blocker** is a code a skill writes in `handoffs/roadmap-a<n>.json` w
 | Result | Meaning |
 | --- | --- |
 | `return roadmap-invalid` (gate result) | The roadmap on disk or the selection failed the gate: the run stays in `sequencing`, active; `cp start <id> roadmap` again. The reasons are in the gate output and `inspect` shows them as `lastGateErrors` |
-| `handoff-invalid` | The handoff failed validation: one repair pass, which may change only the handoff |
+| `handoff-invalid` | The handoff failed validation: up to two repair passes, which may change only the handoff |

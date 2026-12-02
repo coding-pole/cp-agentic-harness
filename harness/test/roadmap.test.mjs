@@ -557,6 +557,8 @@ test("D3: slice-undefined goes back to shaping (D2); it needs the open blocking 
   const bad = cp(fx, ["gate", ID, "roadmap"]);
   assert.equal(bad.out.code, "handoff-invalid");
   assert.match(bad.out.reasons.join("\n"), /must list the open blocking ledger question/);
+  ok(cp(fx, ["resume", ID, "--abandon"]));
+  ok(cp(fx, ["start", ID, "roadmap"]));
   writeLedger(fx, [{ id: "Q-1", status: "open", text: "[Q] Which deliverable comes first?" }]);
   skillRoadmap(fx, { attempt: cur(fx), status: "blocked", blockers: [{ code: "slice-undefined", detail: "it is unclear what the first deliverable is" }], questions: ["Q-1"] });
   const g = cp(fx, ["gate", ID, "roadmap"]);

@@ -17,5 +17,5 @@ A handoff blocker is a code a skill writes in `handoffs/bootstrapper-a<n>.json` 
 | Result | Meaning |
 | --- | --- |
 | `reject out-of-order` / `not-greenfield` (at `cp start`) | The route is tech-stack, bootstrap, onboard, and only for a repository with no code |
-| `handoff-invalid` | `changedFiles` differ from the working tree, `context/` or `.cp/` changed, a command is red or its log does not hash, junk is not ignored: one repair pass that may change only the handoff |
+| `handoff-invalid` | `changedFiles` differ from the working tree, `context/` or `.cp/` changed, a command is red or its log does not hash, junk is not ignored: up to two repair passes that may change only the handoff |
 | `pass` | The runner commits the scaffold (`CP-Bootstrap` trailer) and names `cp start <id> onboard` |

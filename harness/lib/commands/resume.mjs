@@ -6,7 +6,7 @@ import { assertEnabled, setKillSwitch, killSwitch } from "../state.mjs";
 import { getAdapter } from "../adapter.mjs";
 import * as G from "../git.mjs";
 import { result, loadProfile, worktreePath, codeTree, contextCommit, revisionOf, mirrorDiffers } from "./common.mjs";
-import { cmdGateSkill, finalizeCheckpoint, nextHint, STEPS } from "./steps.mjs";
+import { cmdGateSkill, finalizeCheckpoint, nextHint, reconcileLightApproval, STEPS } from "./steps.mjs";
 import { cmdPublish, cmdReady } from "./pr.mjs";
 import { cmdRetire } from "./retire.mjs";
 import { reconcileFreeze, openBlockingQuestions } from "./discovery.mjs";
@@ -49,7 +49,7 @@ export function cmdResume(ctx, opts = {}) {
       return result("resume", "pass", { reasons: [`cleared ${b.code}`], next: nextHint(ctx) });
     }
     // §8 rule 2: A requirements approval that was recorded but never frozen is completed against its recorded hashes.
-    const frozen = reconcileFreeze(ctx);
+    const frozen = reconcileLightApproval(ctx) || reconcileFreeze(ctx);
     if (frozen) return frozen;
     return result("resume", "pass", { reasons: ["no unfinished attempt; state is consistent"], next: nextHint(ctx) });
   }

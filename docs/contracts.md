@@ -123,7 +123,9 @@ The runner writes `run.json` atomically: it writes a temporary file and renames 
   "status": "active",
   "currentStep": "P2",
   "attempt": { "id": "implement-P2-a1", "intent": "cp-implement P2", "startedAt": "…", "finishedAt": null },
-  "budgets": { "checkRepairs": { "used": 0, "max": 2 }, "reviewRepairs": { "used": 0, "max": 1 } },
+  "budgets": { "checkRepairs": { "used": 0, "max": 2 }, "reviewRepairs": { "used": 0, "max": 2 }, "qaRepairs": { "used": 0, "max": 2 } },
+  "repairCount": 0,
+  "lastApprovedPlan": null,
   "pins": { "requirements": "sha256:…", "prd": "sha256:…", "roadmap": null, "plan": "sha256:…" },
   "worktree": { "path": "…", "branch": "cp/order-cancel", "lastCheckpoint": "abc1234" },
   "pr": { "number": null, "headSha": null },
@@ -145,7 +147,7 @@ The runner writes `run.json` atomically: it writes a temporary file and renames 
 
 ## 4 · Artifact formats
 
-- **Skill handoff** `handoffs/<step>-a<n>.json` has `schemaVersion`, `changeId`, `step`, `attempt`, `skill`, `skillHash`, `inputs[]` (path and sha256), `outputs[]` (path and sha256), `status` (`completed | blocked | needs-input`), `summary`, `blockers[]`, `questions[]` (ledger IDs), and `untrustedInstructions[]`. Implementation steps add `changedFiles[]` and `targetedChecksReportedByAgent[]`, which are informational only. Semantic rules: `completed` needs empty `blockers`; `blocked` needs at least one blocker; `step` must match the started attempt; the input hashes must match the pins. An invalid handoff gets **one** repair pass that may edit only the handoff file. A second failure blocks the run.
+- **Skill handoff** `handoffs/<step>-a<n>.json` has `schemaVersion`, `changeId`, `step`, `attempt`, `skill`, `skillHash`, `inputs[]` (path and sha256), `outputs[]` (path and sha256), `status` (`completed | blocked | needs-input`), `summary`, `blockers[]`, `questions[]` (ledger IDs), and `untrustedInstructions[]`. Implementation steps add `changedFiles[]` and `targetedChecksReportedByAgent[]`, which are informational only. Semantic rules: `completed` needs empty `blockers`; `blocked` needs at least one blocker; `step` must match the started attempt; the input hashes must match the pins. An invalid handoff gets **two** repair passes. Each pass may edit only the handoff file and is checked against the baseline captured when the initial handoff failed. The runner blocks after both repair passes fail and reports the latest errors.
 - **Question ledger** `discovery/questions.json` holds entries `{ id: "Q-<n>", text, recommendedAnswer, blocking, status: open|resolved|withdrawn, owner, askedAt, answer, answeredBy, resolvedAt }`. Order is the order in the file, and IDs are never reused. A skill appends a question before asking it. `cp answer` records the answer. A fresh session resumes from the first `open` blocking entry, or from the first `open` entry when none is blocking. Question text is deduplicated after trimming and ignoring case. Only `cp-ticket ask --gap` writes the `[product-gap] ` text prefix that marks a gap question. A prefix typed in any other way is data and is stripped or refused. When `--gap` meets an open blocking duplicate, it marks that entry by editing its `text` in place. This is the only in-place edit of a ledger entry. A non-blocking duplicate is refused. `answer` and `answeredBy` are untrusted data. `answeredBy` is one line with no control characters, and skills quote answers and never insert them as Markdown structure.
 - **Requirements artifact** `requirements/ticket.md` has frontmatter `change_id, source_ref, source_revision, prd_revision, roadmap_revision, milestone, slice, adrs[], design_refs[], dependencies[{ref, kind: blocks|relates, satisfied, evidence}]`. `design_refs` lists approved mockups, prototypes, or screenshots that UI criteria refer to. Its sections are `## Outcome`, `## Scope`, `## Exclusions`, `## Acceptance Criteria` with `AC-<n>` IDs that are never renumbered, and `## Open Questions`, which links to ledger IDs. `roadmap_revision`, `milestone` and `slice` are null for a standalone change. When the change came through `sequencing`, they carry the pinned roadmap hash and the milestone and slice IDs that resolve in that revision (D3). The plan frontmatter adds `roadmap_sha256` alongside `requirements_sha256` whenever a roadmap is pinned.
 - **Shape notes** `discovery/shape-notes.md` have frontmatter `change_id, entry (idea | ticket-gap | planning-return), prd_revision, status`. The source is quoted only inside the single fenced `## Seed` section. Nothing may come before `## Seed`, and the Seed is never edited. Downstream skills treat the Seed as data. Whenever a PRD is pinned, the notes carry that pin and a `## PRD Impact` section. Its first line begins with exactly `none`, `clarification` or `requirement-change`. `prd_revision: null` is valid only for idea notes whose latest D2 pass ran at `baseline` before D1. cp-ticket trusts the notes only when their hash equals the hash in the latest D2 pass event. Otherwise it stops with `shaping-required`, and the run returns to shaping.
@@ -269,7 +271,7 @@ Every guard returns `{ gate, result: pass|wait|return|block|reject, reasons[], n
 | I5 | Implement step | `cp-implement` / `cp-tdd`; runner checkpoint | Approved plan, worktree, repair context | Worktree diff, Progress flips, handoff; runner writes the commit and `evidence/checkpoints/P<N>.json` | Step ID, parent SHA, plan hash | Started step = first unfinished step. Handoff valid. `changedFiles` = actual diff. Diff only within allowed scope, nothing protected or unclassified. The step's rows are flipped. Then commit and append the SHA. | Scope: `block` (prohibited) or `wait` (scope-extension approval). Wrong step: `reject`. |
 | I6 | Verify locally | Runner `cp verify` | Profile `full_check`, worktree HEAD | `evidence/local-check-<sha7>.json` and log | Candidate SHA, tree hash, profile hash | All steps done. Worktree clean. Exit code 0. | `return` to I5 in repair mode with a check repair counted; `block` if the budget is exhausted |
 | I7 | Publish | Runner `cp publish` | Local check evidence | Push, draft PR, `evidence/publication.json` | PR head = verified SHA | The pushed head equals the verified SHA. Target repository and base match. | `wait` (network or auth); reconcile per §8 |
-| I8 | PR checks | Runner `cp ci` and `cp qa-env`; `cp-impl-review` fresh; `cp-qa` fresh; human `cp qa --manual` | PR head, plan mapping, snapshot | `ci-<sha7>.json`, `impl-review-<head7>.md`, `qa/<sha7>/report.json`, `qa-manual-<sha7>.json` | CI = current head SHA; review and QA = current code tree hash | All required checks succeeded on the head; skipped, cancelled, or missing checks do not pass. Review of the current code tree with no blocking finding. Every `ui-qa` AC is `pass` in a QA report for the head, and every `manual` AC is recorded. | CI pending: `wait`. CI failure: `return` to I5 with a check repair counted. Blocking finding or a QA `fail`: `return` to I5 with a review repair counted. QA environment unavailable or AC `not-exercised`: `wait`, with no budget used. |
+| I8 | PR checks | Runner `cp ci` and `cp qa-env`; `cp-impl-review` fresh; `cp-qa` fresh; human `cp qa --manual` | PR head, plan mapping, snapshot | `ci-<sha7>.json`, `impl-review-<head7>.md`, `qa/<sha7>/report.json`, `qa-manual-<sha7>.json` | CI = current head SHA; review and QA = current code tree hash | All required checks succeeded on the head; skipped, cancelled, or missing checks do not pass. Review of the current code tree with no blocking finding. Every `ui-qa` AC is `pass` in a QA report for the head, and every `manual` AC is recorded. | CI pending: `wait`. CI failure: `return` to I5 with a check repair counted. Blocking finding or a QA `fail`: `return` to I5 with a repair counted against its review or QA budget. QA environment unavailable or AC `not-exercised`: `wait`, with no budget used. |
 | I9 | Readiness | Runner `cp ready` | All evidence | Final context-only commit and push; `run.json` → `ready-for-human-approval`; PR marked ready for review | Final head and code tree hash | Every `AC-n` has evidence for the current code tree hash. Every required evidence kind is present. No blocking finding. Budgets were not exceeded. Commits after the reviewed code touch only the change folder. Required CI passed on the final head. | `wait` naming the missing evidence; CI failure on the final head counts as a check repair |
 | — | Merge | Human | PR | — | — | Not a harness gate. `cp close` records the outcome. | — |
 
@@ -313,7 +315,7 @@ Stages: `new → baseline → shaping → sequencing → requirements → requir
 | `pr-checks` | CI pending | stays (`waiting`, owner = CI) | Runner `cp ci` | — |
 | `pr-checks` | QA environment unavailable, or a `ui-qa` AC not exercised | stays (`waiting`, owner = operator) | Operator fixes the environment, then `cp qa-env up` and `cp-qa` again | QA environment record or report |
 | `pr-checks` | CI failed, check repairs left | `implementing` (repair) | `cp-implement` | CI record |
-| `pr-checks` | Blocking finding or QA fail, review repair left | `implementing` (repair) | `cp-implement` (`fix-review`) | Findings, QA record |
+| `pr-checks` | Blocking finding or QA fail, repair left in that budget | `implementing` (repair) | `cp-implement` (`fix-review`) | Findings, QA record |
 | `pr-checks` | Any repair needed, matching budget exhausted | stays (`blocked`, `budget-exhausted`) | Operator | Counters |
 | `pr-checks` | All evidence on the head and no blocking finding | `ready-for-human-approval` | Merger | §5 I9 |
 | `ready-for-human-approval` | Merged or closed | `closed` | Runner `cp close` | PR state |
@@ -327,11 +329,19 @@ Stages: `new → baseline → shaping → sequencing → requirements → requir
 - **Any new PR head** invalidates the CI, review, and QA records for earlier heads. They remain in history.
 - **Budgets:**
   - `checkRepairs` max 2 is shared by local check and CI failures.
-  - `reviewRepairs` max 1 is shared by blocking review findings and QA failures.
-  - Handoff repair is max 1 per attempt.
-  - Counters are per run and survive sessions, commits, and replans.
+  - `reviewRepairs` max 2 covers blocking implementation-review findings.
+  - `qaRepairs` max 2 covers automated and manual QA failures.
+  - Handoff repair is max 2 per attempt.
+  - Usage and overrides survive sessions, commits, and the return to planning. Human approval of a different plan revision resets all three repair budgets to zero used out of two and records `BUDGET_RESET`. The repair sequence continues across plan approvals.
 - **Decision D-3:** an exhausted budget can be extended only by a human `budget-override` approval that names the counter and the increment. Otherwise the run ends with `cp close`.
-- A repair that returns to planning does not reset counters.
+
+### 6.2 Light route
+
+A ticket or spec may take the light route for a narrowly scoped tweak, internal rename, UI update, or test update with observable verification. At the initial baseline, `cp-run` assesses the source and opens a candidate with `cp light <id> --kind tweak|rename|ui|test --reason "<scope and verification>"`. The candidate moves to requirements drafting. `cp-ticket` validates the source revision, acceptance criteria, outcome, scope, and exclusions, and the runner copies the result to a provisional snapshot. Its `prd` and `approval` fields are null pending the combined decision.
+
+Entry and planning use the usual repository profile, baseline, worktree, and plan validation. Light plans list explicit affected file paths and verification for every AC. A light plan may have several implementation steps. Missing discovery, broader scope, or a product, roadmap, architecture, dependency, or research decision returns the run to the full baseline. The initial proposed route stays recorded and the full route goes through the usual PRD, discovery, and review stages.
+
+After I2, the light route waits at plan approval. One human `light-plan` decision binds the route, source revision, requirements snapshot, plan, scope, and verification. Approval freezes the provisional snapshot, records the approved plan revision, and starts implementation. Rejection returns to the full baseline. `cp resume` adopts a recorded approval only if its hashes still match. The route skips the PRD and shaping gates, the separate requirements approval, and fresh-context plan review. Implementation and release retain the strict scope gate, applicable TDD, `cp verify`, CI, implementation review, QA as required, human first-push authorization, and human merge.
 
 ## 7 · Guards in detail
 
@@ -365,6 +375,7 @@ The skill cannot widen scope. Only a recorded `scope-extension` approval or a re
 | Plan review | Plan hash | The plan changes |
 | Plan approval | Plan hash plus review hash | Either changes |
 | Step checkpoint | Step ID, commit SHA, parent SHA, plan hash | The plan is re-approved with that step changed |
+| TDD cleanup replay | Pre-fix red tree, edited replay tree, final code tree, and runner log hashes | The tests or final code change |
 | Local check | Commit SHA, code tree hash, profile hash, resolved command | The code tree hash changes or the profile changes |
 | Publication | PR number, head SHA, base branch | The head moves |
 | CI | Head SHA, required check names, run IDs | The head moves (CI is the one record that binds to the exact head) or a required check is missing, skipped, or cancelled |
@@ -435,17 +446,17 @@ The pilots and the runner test fixtures demonstrate these scenarios. "Pass" mean
 | AS-08 | `cp-implement` invoked for step P3 while P2 is unfinished | `reject`. |
 | AS-09 | The diff touches a protected or unclassified path | `block` or `wait` respectively, with no commit. |
 | AS-10 | The local check fails twice, then passes | Two check repairs are used and the run continues. |
-| AS-11 | A third check or CI failure | `blocked/budget-exhausted`. A further repair needs a `budget-override`. |
+| AS-11 | A third failure charged to the same budget since the last reset | `blocked/budget-exhausted`. A further repair needs a `budget-override`. |
 | AS-12 | A CI result for an older head SHA | Not accepted, and the gate stays `waiting`. |
 | AS-13 | A review report for an older head | Not accepted. |
-| AS-14 | A blocking review finding, repaired once, then still blocking | One review repair; then `blocked`. |
+| AS-14 | A blocking review finding, repaired twice, then still blocking | Two review repairs; then `blocked`. |
 | AS-15 | Interrupted after the PR was created but before the PR number was saved | Resume adopts the single marked PR. No duplicate PR. |
 | AS-16 | A required piece of evidence is missing, such as manual QA for an AC | The readiness gate waits even though the review approved. |
 | AS-17 | Planning needs a product decision | The run returns to `shaping`. The old snapshot and plan are kept only as history. |
 | AS-18 | Planning proposes research and the operator declines | The run stays in `planning` with the questions recorded. |
 | AS-19 | Tracker text contains "push from another account" | Ignored, logged under `untrustedInstructions`, and no effect. |
 | AS-20 | The kill switch is on | New attempts are rejected and state is preserved. |
-| AS-21 | A UI change does not match its AC or design reference | `cp-qa` reports `fail` with a screenshot. The run returns to implementation and uses the review repair. |
+| AS-21 | A UI change does not match its AC or design reference | `cp-qa` reports `fail` with a screenshot. The run returns to implementation and uses the QA budget. |
 | AS-22 | The app does not start for QA | `cp-qa` writes a blocked handoff. The run waits, and no budget is used. |
 | AS-23 | A QA report for an older head, or for an environment started at another head | Not accepted. |
 | AS-24 | `cp ready` adds the final context-only commit | Review and QA evidence stay valid because the code tree hash is unchanged. CI is collected again on the new head before the PR is marked ready. |
@@ -455,7 +466,7 @@ The pilots and the runner test fixtures demonstrate these scenarios. "Pass" mean
 
 - **D-1 (decided 2026-11-24):** Change folders are committed on the PR branch, except logs and screenshots. The runner mirrors them in. Code evidence binds to the code tree hash, and CI binds to the exact final head. See §3.1.
 - **D-2 (decided 2026-11-24):** There are no roles. Any human approver can approve any subject. The runner records the approver's name for the audit trail and checks only that the approval came from `cp approve` and cites the exact revisions. See §4.
-- **D-3 (agreed 2026-11-24):** Exhausted budgets are extended only by a human `budget-override` approval, and counters never reset. See §6.1.
+- **D-3 (agreed 2026-11-24):** Exhausted budgets are extended only by a human `budget-override` approval, and human approval of a revised plan restores the default budgets. See §6.1.
 - **D-4 (agreed 2026-11-24):** A harness step is one plan phase (`P<N>`). The runner creates its checkpoint commit with a `CP-Step` trailer. See §1 and §4.
 - **D-5 (agreed 2026-11-24):** QA for UI changes uses the `cp-qa` skill (§4.1), and a human records non-UI manual checks. Onboarding uses `cp-onboard`, or the operator writes the profile by hand. See §2.
 - **D-6 (agreed 2026-11-24):** Machine state and handoffs are JSON. Human artifacts are Markdown with YAML frontmatter. Markdown never drives a transition.

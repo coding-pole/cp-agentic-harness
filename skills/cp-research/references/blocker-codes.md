@@ -14,5 +14,5 @@ A handoff blocker is a code a skill writes in `handoffs/research-a<n>.json` with
 | Result | Meaning |
 | --- | --- |
 | `return research-invalid` (gate result) | `research.md` failed I2a: the run stays in stage `research`, active; `cp start <id> research` again. `inspect` shows the reasons as `lastGateErrors` |
-| `handoff-invalid` | The handoff failed validation: one repair pass, which may change only the handoff file. This includes a change to the plan, the ticket or the run worktree during the attempt |
+| `handoff-invalid` | The handoff failed validation: up to two repair passes, which may change only the handoff file. This includes a change to the plan, the ticket or the run worktree during the attempt |
 | `pass I2a` | `research.md` is pinned; the run returns to planning (active): `cp start <id> plan` |

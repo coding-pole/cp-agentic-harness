@@ -79,6 +79,35 @@
           "type": "string",
           "minLength": 1
         },
+        "replay": {
+          "type": "object",
+          "required": ["parent", "finalTree", "codeTreeHash", "previousGreen", "previousGreenTree", "editedPaths", "reds"],
+          "additionalProperties": false,
+          "properties": {
+            "parent": { "$ref": "#/definitions/gitSha" },
+            "finalTree": { "$ref": "#/definitions/gitSha" },
+            "codeTreeHash": { "$ref": "#/definitions/sha256" },
+            "previousGreen": { "type": "integer", "minimum": 1 },
+            "previousGreenTree": { "$ref": "#/definitions/gitSha" },
+            "editedPaths": { "type": "array", "minItems": 1, "items": { "type": "string" } },
+            "reds": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "object",
+                "required": ["run", "testFiles", "assertionHash", "original", "edited"],
+                "additionalProperties": false,
+                "properties": {
+                  "run": { "type": "integer", "minimum": 1 },
+                  "testFiles": { "type": "array", "minItems": 1, "items": { "type": "string" } },
+                  "assertionHash": { "$ref": "#/definitions/sha256" },
+                  "original": { "$ref": "#/definitions/runnerRed" },
+                  "edited": { "$ref": "#/definitions/runnerRed" }
+                }
+              }
+            }
+          }
+        },
         "red": {
           "type": "object",
           "required": [
@@ -201,6 +230,18 @@
     }
   },
   "definitions": {
+    "runnerRed": {
+      "type": "object",
+      "required": ["tree", "exitCode", "log", "outputHash", "at"],
+      "additionalProperties": false,
+      "properties": {
+        "tree": { "$ref": "#/definitions/gitSha" },
+        "exitCode": { "const": 1 },
+        "log": { "type": "string", "minLength": 1 },
+        "outputHash": { "$ref": "#/definitions/sha256" },
+        "at": { "$ref": "#/definitions/isoTime" }
+      }
+    },
     "sha256": {
       "type": "string",
       "pattern": "^sha256:[0-9a-f]{64}$"

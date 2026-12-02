@@ -511,7 +511,7 @@ test("success: a matching UI criterion passes with screenshots tied to the PR he
   }
 });
 
-test("mismatch: a UI criterion that fails on screen returns the run to implementation with the review repair (AS-21); a fixed head passes", async () => {
+test("mismatch: a UI criterion that fails on screen returns the run to implementation with a QA repair (AS-21); a fixed head passes", async () => {
   const fx = fixture();
   try {
     await toPrChecks(fx, { page: NARROW_BUG_PAGE });
@@ -533,13 +533,14 @@ test("mismatch: a UI criterion that fails on screen returns the run to implement
     c = tool(fx, "check", "--id", ID);
     assert.equal(c.out.case, "pass", JSON.stringify(c.out));
     const h = tool(fx, "handoff", "--id", ID, "--status", "completed", "--summary", "AC-2 fail: the Cancel order button is hidden at 375 px.");
-    assert.match(h.out.expect, /review repair R1 \(fix-review\)/);
+    assert.match(h.out.expect, /QA repair R1 \(fix-review\)/);
     const g = cp(fx, ["gate", ID, "qa"]);
     assert.equal(g.code, 11, JSON.stringify(g.out));
     const r = runJson(fx);
     assert.equal(r.stage, "implementing");
     assert.equal(r.repair.mode, "fix-review");
-    assert.equal(r.budgets.reviewRepairs.used, 1);
+    assert.equal(r.budgets.qaRepairs.used, 1);
+    assert.equal(r.budgets.reviewRepairs.used, 0);
     assert.equal(r.budgets.checkRepairs.used, 0);
     // The repair fixes the page; the new head gets a new environment and a passing QA report.
     ok(cp(fx, ["start", ID, "implement"]));
@@ -750,7 +751,7 @@ test("stop and resume cases: wrong stage, kill switch, plan edited, no ui-qa, ha
     // Linked worktree is refused.
     const r = spawnSync("node", [SCRIPT, "inspect", "--id", ID], { cwd: fx.wt, encoding: "utf8", env: CHILD_ENV });
     assert.equal(JSON.parse(r.stdout).case, "not-primary");
-    // One handoff repair pass: an invalid handoff (wrong attempt number) is returned once by the gate.
+    // First handoff repair pass: the gate returns an invalid handoff with the wrong attempt number.
     const ins = tool(fx, "inspect", "--id", ID).out;
     await runQa(fx, ins);
     const h = tool(fx, "handoff", "--id", ID, "--status", "completed", "--summary", "AC-2 pass");

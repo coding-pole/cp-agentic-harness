@@ -722,6 +722,78 @@ test("gutting the test after its red, or a syntax-error red followed by the real
   }
 });
 
+const ZERO_TEST = "import { test } from 'node:test';\nimport assert from 'node:assert/strict';\nimport { zero } from '../src/math.js';\ntest('original name', () => assert.equal(zero(5), 5));\n";
+
+async function submitCleanup(fx, original, edit, extra = {}) {
+  await toImplementing(fx);
+  ok(cp(fx, "start", ID, "tdd", "P1"));
+  const path = join(fx.wt, "tests/sum.test.mjs");
+  write(path, original);
+  assert.equal(tool(fx, "red", "--id", ID, "--test-file", "tests/sum.test.mjs").out.case, "red");
+  write(join(fx.wt, "src/math.js"), SUM_SRC.replace("zero = () => 0", "zero = (value = 0) => value"));
+  assert.equal(tool(fx, "green", "--id", ID).out.case, "green");
+  write(path, edit);
+  for (const [file, contents] of Object.entries(extra)) write(join(fx.wt, file), contents);
+  assert.equal(tool(fx, "green", "--id", ID).out.case, "green");
+  assert.equal(tool(fx, "check", "--id", ID).out.case, "pass");
+  const handoff = tool(fx, "handoff", "--id", ID, "--status", "completed", "--summary", "P1 cleanup.");
+  if (handoff.out.case !== "written") return handoff;
+  return cp(fx, "gate", ID, "tdd");
+}
+
+test("the runner accepts a renamed test and extracted fixture after green when isolated red replay fails on the same assertion", async () => {
+  const fx = fixture();
+  try {
+    const edited = `import { expected } from './fixtures/zero.mjs';\n${ZERO_TEST.replace("original name", "zero can return five").replace("zero(5), 5", "zero(5), expected")}`;
+    const result = await submitCleanup(fx, ZERO_TEST, edited, { "tests/fixtures/zero.mjs": "export const expected = 5;\n" });
+    ok(result);
+    const rec = evidenceOf(fx, "evidence/checkpoints/P1.json");
+    const replay = rec.tdd.replay;
+    assert.deepEqual(replay.editedPaths, ["tests/fixtures/zero.mjs", "tests/sum.test.mjs"]);
+    assert.equal(replay.previousGreen, 2);
+    assert.equal(replay.reds[0].original.tree, rec.tdd.red.redTree);
+    assert.notEqual(replay.reds[0].edited.tree, replay.reds[0].original.tree);
+    assert.equal(replay.reds[0].edited.exitCode, 1);
+    assert.equal(rec.runnerGreen.exitCode, 0);
+    assert.equal(replay.codeTreeHash, rec.codeTreeHash);
+    assert.equal(sh(fx.wt, "git", ["rev-parse", `${replay.finalTree}:tests`]), sh(fx.wt, "git", ["rev-parse", "HEAD:tests"]));
+    assert.doesNotMatch(sh(fx.wt, "git", ["worktree", "list"]), /cp-tdd-replay/);
+  } finally {
+    fx.cleanup();
+  }
+});
+
+for (const [description, original, edit, error] of [
+  ["the cleanup removes the failing assertion", ZERO_TEST, ZERO_TEST.replace("assert.equal(zero(5), 5)", "assert.ok(zero(5) >= 0)"), /replay-red.*passed against the pre-fix code/],
+  ["the cleanup replaces the original failure with a different assertion", ZERO_TEST, ZERO_TEST.replace("assert.equal(zero(5), 5)", "assert.equal(zero(5) + 1, 6)"), /replay-red.*different assertions/],
+  ["the original red was a module setup failure", SUM_TEST, SUM_TEST.replace("'sum'", "'sums its inputs'"), /original-red.*did not fail solely with test assertions/],
+  ["the edited test is skipped on fixed code", ZERO_TEST, ZERO_TEST.replace("'original name', ()", "'original name', { skip: zero(5) === 5 }, ()"), /every test that failed in the edited red replay must run and pass/],
+]) {
+  test(`replay rejects when ${description}`, async () => {
+    const fx = fixture();
+    try {
+      const result = await submitCleanup(fx, original, edit);
+      assert.equal(result.out.code, "tdd-evidence-invalid", JSON.stringify(result.out));
+      assert.match(result.out.reasons.join("\n"), error);
+      assert.equal(sh(fx.wt, "git", ["diff", "--cached", "--name-only"]), "");
+      assert.doesNotMatch(sh(fx.wt, "git", ["worktree", "list"]), /cp-tdd-replay/);
+    } finally {
+      fx.cleanup();
+    }
+  });
+}
+
+test("post-green cleanup rejects package configuration even under an allowed test directory", async () => {
+  const fx = fixture();
+  try {
+    const result = await submitCleanup(fx, ZERO_TEST, ZERO_TEST.replace("original name", "cleaned up"), { "tests/package.json": '{ "type": "module" }\n' });
+    assert.equal(result.out.case, "handoff-invalid");
+    assert.match(result.out.errors.join("\n"), /fixed code and its configuration unchanged/);
+  } finally {
+    fx.cleanup();
+  }
+});
+
 test("without paths.tests, spec/, test/ and *Test.* files are test paths and src/test_* is not", async () => {
   const prof = PROFILE.replace('paths: { source: ["src/**"], tests: ["tests/**"] }', 'paths: { source: ["src/**"] }');
   const fx = fixture({ profile: prof });

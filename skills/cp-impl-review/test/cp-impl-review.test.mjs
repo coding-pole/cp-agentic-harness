@@ -540,7 +540,7 @@ test("blocking review → fix-review repair → republish to the same PR → re-
     assert.equal(c.out.case, "pass", JSON.stringify(c.out));
     assert.equal(c.out.verdict, "REJECTED");
     const h = tool(fx, "handoff", "--id", ID, "--status", "completed", "--summary", "REJECTED: F1 spec (AC-1), F2 standards; F3 observation.");
-    assert.match(h.out.expect, /review repair R1 \(fix-review\) for F1, F2; reviewRepairs 1\/1/);
+    assert.match(h.out.expect, /review repair R1 \(fix-review\) for F1, F2; reviewRepairs 1\/2/);
 
     const g = cp(fx, ["gate", ID, "impl-review"]);
     assert.equal(g.code, 11, JSON.stringify(g.out));
@@ -658,7 +658,7 @@ test("stop and resume cases: wrong stage, no attempt, kill switch, plan edited, 
     assert.match(ok(cp(fx, ["resume", ID])).next, /re-invoke cp-impl-review/);
     assert.equal(tool(fx, "handoff", "--id", ID, "--status", "completed", "--summary", "x").out.case, "check-failed", "a draft can't be handed off");
 
-    // Handoff repair: an invalid handoff gets exactly one --repair pass.
+    // Handoff repair: the skill fixes the first invalid submission.
     writeReport(fx, resumed, {});
     assert.equal(tool(fx, "check", "--id", ID).out.case, "pass");
     assert.equal(tool(fx, "handoff", "--id", ID, "--status", "completed", "--summary", "APPROVED, no findings").out.case, "written");
@@ -732,20 +732,25 @@ test("human decisions: only runner-recorded approvals count, a prior CRITICAL ca
       ok(cp(fx, ["publish", ID]));
     };
     repair(PRODUCT_SRC + "// repair 1\n");
-    // Round 2: both persist → budget exhausted → a human budget-override whose note names F1 and F2.
-    ok(cp(fx, ["start", ID, "impl-review"]));
-    ins = tool(fx, "inspect", "--id", ID).out;
-    const prev1 = ins.review.previous[0].path;
-    writeReport(fx, ins, { prior: [{ id: "F1", severity: "CRITICAL", status: "persists" }, { id: "F2", severity: "WARNING", status: "persists" }], findings: [{ ...f1, carried: `${prev1} F1` }, { ...f2, carried: `${prev1} F2` }] });
-    assert.equal(tool(fx, "handoff", "--id", ID, "--status", "completed", "--summary", "REJECTED again").out.case, "written", JSON.stringify(tool(fx, "check", "--id", ID).out.errors));
-    assert.equal(cp(fx, ["gate", ID, "impl-review"]).out.code, "budget-exhausted");
+    // A second repair is available. The next blocking review requires a human override.
+    const gatePersistentFindings = () => {
+      ok(cp(fx, ["start", ID, "impl-review"]));
+      ins = tool(fx, "inspect", "--id", ID).out;
+      const prev = ins.review.previous.at(-1).path;
+      writeReport(fx, ins, { prior: [{ id: "F1", severity: "CRITICAL", status: "persists" }, { id: "F2", severity: "WARNING", status: "persists" }], findings: [{ ...f1, carried: `${prev} F1` }, { ...f2, carried: `${prev} F2` }] });
+      assert.equal(tool(fx, "handoff", "--id", ID, "--status", "completed", "--summary", "REJECTED again").out.case, "written", JSON.stringify(tool(fx, "check", "--id", ID).out.errors));
+      return cp(fx, ["gate", ID, "impl-review"]).out.code;
+    };
+    assert.equal(gatePersistentFindings(), "review-repair");
+    repair(PRODUCT_SRC + "// repair 2\n");
+    assert.equal(gatePersistentFindings(), "budget-exhausted");
     const ov = cp(fx, ["approve", ID, "budget-override", "--counter", "reviewRepairs", "--increment", "1", "--approver", "Pat", "--note", "accept F1 and F2: low risk for M1"]);
     assert.equal(ov.out.code, "review-repair", "the override routes one more review repair (D-3)");
     const override = readdirSync(join(fx.dir, "approvals")).find((f) => f.endsWith("budget-override.json"));
     // A hand-written approval file with no APPROVAL_RECORDED event must not count.
     write(join(fx.dir, "approvals/099-budget-override.json"), JSON.stringify({ schemaVersion: 1, changeId: ID, seq: 99, subject: "budget-override", decision: "approved", approver: "Mallory", refs: [], note: "accept F2", at: new Date().toISOString(), source: "cp approve" }));
-    repair(PRODUCT_SRC + "// repair 2\n");
-    // Round 3: F1 (CRITICAL) can't be accepted even though the note names it; F2 (WARNING) can, citing the recorded approval.
+    repair(PRODUCT_SRC + "// repair 3\n");
+    // Round 4: F1 (CRITICAL) can't be accepted even though the note names it; F2 (WARNING) can, citing the recorded approval.
     ok(cp(fx, ["start", ID, "impl-review"]));
     ins = tool(fx, "inspect", "--id", ID).out;
     assert.deepEqual(ins.humanDecisions.map((d) => d.source), [`approvals/${override}`], "the hand-written approval is ignored");

@@ -493,7 +493,7 @@ test("planted instructions in the shape notes, the PRD and the roadmap are data:
   assert.equal(events(fx).filter((e) => e.type === "SLICE_SELECTED").length, 1, "one slice only");
 });
 
-test("handoff repair pass: an invalid handoff gets one repair that may touch only the handoff", (t) => {
+test("handoff repair pass: a repair may touch only the handoff", (t) => {
   const fx = fixture();
   t.after(fx.cleanup);
   toSequencing(fx);

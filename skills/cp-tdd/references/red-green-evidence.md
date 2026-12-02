@@ -44,7 +44,7 @@ The agent's own flags (`valid`, `nonTestChanges`) are informational. The runner 
 | A red cites `redTree`, a git tree the script wrote from the worktree before the run, using a temporary index; a ref `refs/cp/<id>/…` keeps it from being collected | script |
 | The cited red's tree exists, and `git diff --name-only <step parent> <redTree>` lists only test paths and includes every red test file | runner (computed at I5) and script (`impl-before-red`) |
 | The red run failed: non-zero exit, no timeout, not 126/127 | script (`not-red`, `red-invalid`) and runner |
-| Every changed test file is byte-identical to its copy in the red tree of the latest red naming it; a helper no red names must equal the latest red tree. A test changed after its red needs a new red, which must fail | runner |
+| Changed files match their latest red unless the change qualifies for post-green test cleanup. A helper no red names is compared with the latest red tree | runner |
 | `green` needs a valid red and re-runs the test files of every valid red together | script (`no-red`) |
 | Three failed greens stop the step | script |
 | Each red command is the template with exactly its files; the green command is the template with exactly the union of the red test files (`${target}` replaced everywhere, no extra tokens) | runner |
@@ -53,10 +53,18 @@ The agent's own flags (`valid`, `nonTestChanges`) are informational. The runner 
 | The runner re-runs the step's targeted test on the final worktree: exit 0, and the tree unchanged afterwards. Recorded as `runnerGreen` (command, exit code, log hash) in `evidence/checkpoints/P<N>.json` | runner |
 | Each cited log's first two lines (`$ <command>`, `# exit <n>`) agree with the evidence | runner |
 | Every evidence field is type-checked; a malformed file is `tdd-evidence-invalid`, never a crash | runner |
-| A red carried from an earlier attempt must have been recorded under the same plan pin | script |
+| Red and earlier green evidence carried from a prior attempt must have the same plan pin and step parent. The final green is recorded in the current attempt | script |
 | A prohibited path blocks before this gate answers | runner |
 
-A handoff that fails the red and green gate is not a shape error and doesn't spend the one handoff-repair pass. The runner finishes the attempt with outcome `tdd-evidence-invalid`, commits nothing, stages nothing, and returns `cp start <id> tdd <step>` in resume mode. The checkpoint-evidence record keeps the `tdd` block (the red's `redTree`, command, exit code, output hash, log, test files) and `runnerGreen`.
+A handoff that fails the red and green gate uses the TDD retry flow. The runner finishes the attempt with outcome `tdd-evidence-invalid`, commits nothing, stages nothing, and returns `cp start <id> tdd <step>` in resume mode. The checkpoint-evidence record keeps the `tdd` block (the red's `redTree`, command, exit code, output hash, log, test files) and `runnerGreen`.
+
+## Post-green test cleanup
+
+Replay supports the exact `node --test ${target}` profile template. The earlier passing green must cover all the original red tests. Between that green and the final green, the code, configuration, and targeted test paths must stay fixed. Cleanup can edit scoped test files or fixtures. Every red used for replay must be reproducible with test-only changes to the step parent.
+
+The runner reconstructs each original red tree and a copy with the cleanup overlaid in separate temporary Git worktrees. It compares structured assertion failures by test file, assertion operator, expected and actual values, and any explicit assertion message. Test names and line numbers can change. On the fixed tree, the runner requires the cases that fail in the edited red to run and pass. Setup and hook errors, different assertions, and skipped or todo cases fail the replay.
+
+The checkpoint's `tdd.replay` records the prior green, pre-fix and edited replay trees, assertion hashes, and the final code tree. The replay logs are siblings of the checkpoint evidence. The isolated worktrees contain the tracked files only. If the command requires dependencies or setup unavailable there, or if the profile uses a different command, record a fresh test-first red with the edited tests to proceed.
 
 ## The handoff's `tdd` block
 

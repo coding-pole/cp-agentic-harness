@@ -294,7 +294,7 @@ function attemptGuard({ allowHandoffWritten = false } = {}) {
   if (!attempt) stop("no-attempt", "no open attempt", `cp start ${id} implement`);
   if (attempt.kind === "skill" && attempt.skill === "cp-tdd") stop("wrong-skill", `the open attempt ${attempt.id} is for cp-tdd (the plan declares Skill: tdd for ${attempt.step})`, "run cp-tdd for this step");
   if (!implAttempt) stop("no-attempt", `the open attempt ${attempt.id} is not a cp-implement attempt`, `cp gate ${id} … or cp resume ${id}`);
-  if (!allowHandoffWritten && existsSync(abs(handoffFile)) && implAttempt.handoffRepairs !== 1) {
+  if (!allowHandoffWritten && existsSync(abs(handoffFile)) && implAttempt.handoffRepairs <= 0) {
     stop("handoff-written", `${handoffFile} already exists; one handoff per attempt`, `node .cp/harness/bin/cp.mjs gate ${id} implement`);
   }
   if (!wt || !existsSync(wt)) stop("worktree-missing", `the run worktree ${wt || "(none)"} is missing`, "the operator recreates it or closes the run");
@@ -315,7 +315,7 @@ function inspect() {
   if (br) restoredBreak = { path: br.path, restored: restoreBreak(br) };
   if (restoredBreak && !restoredBreak.restored) stop("break-restore-failed", `could not restore ${restoredBreak.path} after an interrupted deliberate-break check`, `restore it by hand from ${br.file}`);
 
-  if (implAttempt.handoffRepairs === 1) {
+  if (implAttempt.handoffRepairs > 0) {
     out({ case: "handoff-repair", action: "repair-handoff", handoffFile, errorsFile: handoffFile.replace(/\.json$/, ".errors.json"), errors: existsSync(abs(handoffFile.replace(/\.json$/, ".errors.json"))) ? JSON.parse(read(handoffFile.replace(/\.json$/, ".errors.json"))).errors : [] });
   }
   if (existsSync(abs(handoffFile))) stop("handoff-written", `${handoffFile} already exists; one handoff per attempt`, `node .cp/harness/bin/cp.mjs gate ${id} implement`);
@@ -554,7 +554,7 @@ function skillHash() {
 function handoff() {
   const repair = args.repair === true;
   attemptGuard({ allowHandoffWritten: repair });
-  if (repair && implAttempt.handoffRepairs !== 1) stop("no-repair-pending", "the runner has not opened a handoff repair pass", `cp gate ${id} implement`);
+  if (repair && implAttempt.handoffRepairs <= 0) stop("no-repair-pending", "the runner has not opened a handoff repair pass", `cp gate ${id} implement`);
   const status = args.status;
   if (!["completed", "blocked"].includes(status)) usage("--status completed|blocked (the runner blocks a needs-input implementation handoff anyway; use blocked with question-open)");
   const summary = typeof args.summary === "string" ? args.summary.trim() : "";

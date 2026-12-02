@@ -735,7 +735,7 @@ test("boundaries: no attempt, wrong stage, kill switch and a bad id stop with th
   assert.equal(tool(fx, "inspect", "--id", ID).out.case, "disabled");
 });
 
-test("handoff repair pass: an invalid handoff gets one repair that may touch only the handoff", (t) => {
+test("handoff repair pass: a repair may touch only the handoff", (t) => {
   const fx = fixture();
   t.after(fx.cleanup);
   ok(cp(fx, "new", ID, "--source", "ticket:LIN-123"));

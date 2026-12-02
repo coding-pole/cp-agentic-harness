@@ -31,6 +31,7 @@
         "requirements",
         "prd",
         "plan",
+        "light-plan",
         "research",
         "budget-override",
         "scope-extension"
@@ -74,7 +75,8 @@
     "counter": {
       "enum": [
         "checkRepairs",
-        "reviewRepairs"
+        "reviewRepairs",
+        "qaRepairs"
       ]
     },
     "increment": {

@@ -178,10 +178,10 @@ export function acceptanceRows(ctx) {
 
 /**
  * Route a failure to a repair, consuming the matching budget, or block on exhaustion.
- * kind: "check" (local check, CI) or "review" (blocking finding, QA fail).
+ * kind: "check" (local check or CI), "review" (blocking finding), or "qa" (automated or manual QA failure).
  */
 export function routeRepair(ctx, kind, reason, evidence = []) {
-  const counter = kind === "check" ? "checkRepairs" : "reviewRepairs";
+  const counter = `${kind}Repairs`;
   const b = ctx.run.budgets[counter];
   if (b.used >= b.max) {
     ctx.block("budget-exhausted", `${counter} exhausted (${b.used}/${b.max}): ${reason}`,
@@ -190,8 +190,8 @@ export function routeRepair(ctx, kind, reason, evidence = []) {
     return result("repair", "block", { code: "budget-exhausted", reasons: [reason], next: ctx.run.blocker.clearedBy, evidence });
   }
   b.used += 1;
-  ctx.event("BUDGET_CONSUMED", { counter, used: b.used, max: b.max, reason });
-  const n = ctx.run.budgets.checkRepairs.used + ctx.run.budgets.reviewRepairs.used;
+  const n = ++ctx.run.repairCount;
+  ctx.event("BUDGET_CONSUMED", { counter, used: b.used, max: b.max, reason, step: `R${n}` });
   ctx.run.repair = { kind, n, step: `R${n}`, mode: kind === "check" ? "fix-check" : "fix-review", reason, evidence };
   ctx.setState({ stage: "implementing", status: "active", currentStep: `R${n}` }, `${kind} repair ${n}`);
   return result("repair", "return", {
