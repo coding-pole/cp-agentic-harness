@@ -2,7 +2,7 @@
 
 `cp` takes one change from an idea, a ticket or a spec to a pull request that is ready for a human to approve. By default one conversation runs the change: the `cp-run` skill leads it stage by stage and asks the user whenever a decision is theirs. Underneath, one agent skill runs at a time. Each skill reads its inputs from disk, writes its outputs and a handoff, then stops. A small deterministic gate runner checks the handoff and moves the run forward. The runner validates the step and decides what is allowed next. It never judges quality and never merges.
 
-- **Skills do the judgment work.** There are 16 `cp-*` skills (`SKILL.md` plus scripts): `cp-run` leads a change through the conversation, and the others do shaping, PRDs, roadmaps, tickets, planning, plan review, implementation, TDD, research, PR review, UI QA, onboarding and greenfield setup.
+- **Skills do the judgment work.** The `cp-*` skills pair instructions in `SKILL.md` with scripts where needed. `cp-run` leads a single change, `cp-queue` leads a queue, and stage skills do shaping, PRDs, roadmaps, tickets, planning, plan review, implementation, TDD, research, PR review, UI QA, onboarding and greenfield setup.
 - **The runner owns state.** `cp` is plain Node ESM (Node ≥ 20) with no dependencies. It owns run state, attempt and repair budgets, revision pins, approvals, scope checks, checkpoint commits, the local full check, draft PR publication and CI collection.
 - **Humans own the decisions.** People approve the requirements and PRD revisions and the reviewed plan, answer blocking questions, record manual QA, and merge the PR. They decide in the conversation: the agent shows the pending decision (`cp decision`) and records the reply with `cp decide`. The runner refuses a reply to a stale revision and never records the same decision twice.
 
@@ -110,6 +110,12 @@ Start a change in your agent and answer its questions:
 
 After plan approval, `cp-run` leads implementation and local verification, then asks before the first push and draft PR creation. It collects CI, review, and any required QA evidence before handing you the PR for review and merge. After an interruption, say `/cp-run continue order-cancel` in any session.
 
+### Run a queue of tickets
+
+Use `cp-queue` in an agent with subagent delegation to work through roadmap slices or an ordered list of tickets and specs. The orchestrator proposes one eligible ticket and waits for your selection. During planning, it asks about unresolved decisions and requests explicit authorization for the first push. Subagents then implement and review the change, and the orchestrator runs the existing checks. When the PR is ready for human approval, the orchestrator shares it and proposes the next eligible ticket. If execution needs your input, it reports the blocker and keeps the run available to resume. You approve and merge PRs.
+
+See the [queue skill](skills/cp-queue/SKILL.md) for invocation and recovery.
+
 ## One run, start to finish (runner commands)
 
 The operator runs every command. Skills run in agent sessions between `cpr start` and `cpr gate`.
@@ -174,7 +180,8 @@ Each run lives in `context/changes/<change-id>/` in the target repository (`run.
 
 | Phase | Skill | Output |
 | --- | --- | --- |
-| Lead | `cp-run` | Leads one change through the conversation: runner calls, stage skills, relayed decisions |
+| Lead | `cp-run` | Leads one change through the conversation with runner calls, stage skills, and relayed decisions |
+| Queue | `cp-queue` | Proposes eligible tickets and delegates each selected change through PR readiness |
 | Start | `cp-new` | Change record and the `cp new` command |
 | Discovery | `cp-shape` | Shape notes, question ledger, ADR drafts |
 | | `cp-prd` | Versioned `prd.md` (greenfield or brownfield) and PRD deltas |

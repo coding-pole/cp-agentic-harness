@@ -479,6 +479,19 @@ const inspectOk = (fx) => {
   return r.out;
 };
 
+test("queue review is explicitly opt-in and binds fresh synthesis to complete lens receipts", () => {
+  const skill = readFileSync(join(HERE, "..", "SKILL.md"), "utf8");
+  assert.match(skill, /explicitly selects `cp-queue` review mode/);
+  assert.match(skill, /not the default for `cp-run`/);
+  assert.match(skill, /cp-queue-review-receipt\/v1/);
+  for (const binding of ["attemptId", "planSha256", "snapshotSha256", "reviewInputs", "worktree", "baseSha", "headSha", "coverage", "findings"]) {
+    assert.ok(skill.includes(`"${binding}"`), `queue receipt must bind ${binding}`);
+  }
+  assert.match(skill, /expected lens-name list/);
+  assert.match(skill, /fails closed/);
+  assert.match(skill, /receipts are leads, not findings to copy/);
+});
+
 // A plan whose (UI) criterion AC-2 is mapped to manual: it passes I2, but cp-qa would never run for it.
 const UI_AS_MANUAL = {
   mapAc2: "| AC-2 | P2 | manual | operator records cp qa --manual |",

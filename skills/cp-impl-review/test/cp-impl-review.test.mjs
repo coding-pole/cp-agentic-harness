@@ -705,6 +705,19 @@ test("blocked handoff: a worktree that is dirty or off the PR head blocks the ru
   }
 });
 
+test("queue review is explicitly opt-in and binds fresh synthesis to complete lens receipts", () => {
+  const skill = readFileSync(join(HERE, "..", "SKILL.md"), "utf8");
+  assert.match(skill, /explicitly selects `cp-queue` review mode/);
+  assert.match(skill, /not the default for `cp-run`/);
+  assert.match(skill, /cp-queue-review-receipt\/v1/);
+  for (const binding of ["attemptId", "planSha256", "snapshotSha256", "reviewInputs", "worktree", "baseSha", "headSha", "coverage", "findings"]) {
+    assert.ok(skill.includes(`"${binding}"`), `queue receipt must bind ${binding}`);
+  }
+  assert.match(skill, /expected lens-name list/);
+  assert.match(skill, /fails closed/);
+  assert.match(skill, /receipts are leads, not findings to copy/);
+});
+
 test("human decisions: only runner-recorded approvals count, a prior CRITICAL can't be accepted, finding headings need a title", async () => {
   const fx = fixture();
   try {
