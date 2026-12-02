@@ -94,9 +94,13 @@ Pass several agents comma-separated, or `--agent all`. Without `--agent`, the sc
 
 Human decisions are made in the conversation: the agent reads the pending decision with `cp decision <id>`, asks you, and records your reply with `cp decide`. You can still run `cp approve`, `cp answer` and `cp qa --manual` yourself. The skills were written for Claude Code. Their `allowed-tools` frontmatter and the AskUserQuestion step are Claude Code names, and other agents map them to their own tools.
 
-The template profile isn't accepted as a profile: run `cp-onboard` to inspect the repository and fill in the real one (base branch, check commands, paths, CI). Each run records the runner's content hash. To upgrade, pull the clone and run `setup.mjs <repo> --force`. Skills refuse with `runner-too-old` when the vendored runner is behind them.
+The template profile isn't accepted as a profile: run `cp-onboard` to inspect the repository and fill in the real one (base branch, check commands, paths, CI). For an existing installation, see [Install or upgrade to a specific version](docs/versioning.md#install-or-upgrade-to-a-specific-version).
 
 To install by hand instead: `node cp-harness/harness/install.mjs <repo>` vendors the runner, then copy `cp-harness/skills/cp-*` into your agent's skills directory.
+
+## Versioning
+
+The runner and skills ship together from a single Git tag. The version on `main` can be ahead of the latest release. See the [versioning policy](docs/versioning.md) for version bumps, release steps, and pinned installs.
 
 ## In a conversation
 
