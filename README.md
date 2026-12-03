@@ -10,6 +10,37 @@
 
 **Quick start:** `node setup.mjs /path/to/your-repo --agent claude,codex` sets up the harness in a repository for Claude Code, Codex, Cursor, Gemini CLI, OpenCode or GitHub Copilot. See [Setup](#setup).
 
+## Local workspace
+
+From the harness checkout, run:
+
+```sh
+npm run workspace -- --root /path/to/primary-checkout
+```
+
+Open the loopback URL printed in your terminal. The workspace reads the selected project's changes, roadmap, documentation, and registered Git worktrees. It shows recorded decisions and evidence without advancing runs or changing files. Stop the server with Ctrl+C.
+
+Run `npm run test:workspace` for the workspace checks. To include the Chromium walkthrough, set `WORKSPACE_PLAYWRIGHT_MODULE` to an installed Playwright module and optionally set `WORKSPACE_CHROME` to a Chrome executable.
+
+### Workspace demo
+
+The screenshots use the temporary Order Desk test fixture. To reproduce the demo from the harness checkout:
+
+```sh
+demo_root=$(mktemp -d)
+node --input-type=module -e 'import { createFixture } from "./workspace/test/fixture.mjs"; await createFixture(process.argv[1])' "$demo_root"
+npm run workspace -- --root "$demo_root/project"
+```
+
+Open the printed URL. In **Changes**, find the receipt-format decision under **Needs attention** and open the `delivery` change. The change shows who owns the decision, what clears it, and which work depends on it.
+
+![Changes view showing the operator decision and a separate CI wait](docs/workspace-screenshots/changes.png)
+
+1. Open the **delivery** change to inspect its blocker and dependencies. Under **Acceptance**, follow the approved requirements, plan, and evidence links. Expand the failed attempt and retry under **Run history**. [Change detail](docs/workspace-screenshots/change-detail.png) · [Acceptance evidence](docs/workspace-screenshots/acceptance.png) · [Run history](docs/workspace-screenshots/run-history.png)
+2. Go to **Roadmap → Ready to start**. The eligible **Cancelled orders list** slice has no ticket, and overall progress still shows one of four slices complete. [Filtered roadmap](docs/workspace-screenshots/roadmap.png)
+3. From **delivery**, open the approved PRD and choose **Compare with counterpart** to see how the shared requirements changed. [PRD comparison](docs/workspace-screenshots/requirements-comparison.png)
+4. Follow **View file changes** from **delivery** to its linked worktree. Check **File status**, **Staged diff**, and **Unstaged diff**. Switch to the primary checkout to see how its state differs. [Worktree status](docs/workspace-screenshots/git-status.png) · [Staged diff](docs/workspace-screenshots/staged-diff.png)
+
 ## Why
 
 Agent workflows tend to fail in a few recurring ways. Agents skip steps. Evidence goes stale when the code changes after a check. A plan is approved and then edited. A crashed session loses its place, and a rerun opens a second PR. `cp` addresses each of these:

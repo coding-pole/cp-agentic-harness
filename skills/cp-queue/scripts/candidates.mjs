@@ -4,7 +4,8 @@
 import { existsSync, readFileSync, readdirSync, realpathSync, statSync } from "node:fs";
 import { join, resolve, dirname, relative, sep } from "node:path";
 import { execFileSync } from "node:child_process";
-import { pathToFileURL, fileURLToPath } from "node:url";
+import { pathToFileURL } from "node:url";
+import { chooseRun, evaluateRoadmapCandidates, isActive, isArchived, isParked } from "./roadmap-candidates.mjs";
 
 function args(argv) {
   const out = {};
@@ -21,9 +22,6 @@ const text = (p) => readFileSync(p, "utf8");
 const json = (p) => JSON.parse(text(p));
 const safeReadJson = (p) => { try { return json(p); } catch { return null; } };
 const identity = (kind, ref) => `${kind}:${ref}`;
-const isActive = (run) => run?.status === "active" || run?.stage === "ready-for-human-approval";
-const isParked = (run) => ["waiting", "blocked"].includes(run?.status);
-const isArchived = (run) => run?.archived || run?.stage === "closed";
 const commonGitDir = (root) => {
   try { return execFileSync("git", ["rev-parse", "--path-format=absolute", "--git-common-dir"], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim(); }
   catch { return join(root, ".git"); }
@@ -39,19 +37,6 @@ const mergedEvidence = (dir) => {
   }
   return null;
 };
-
-function runPriority(run) {
-  if (isActive(run)) return 0;
-  if (isParked(run)) return 1;
-  if (!isArchived(run)) return 2;
-  return 3;
-}
-function chooseRun(matches, preferMerged = false) {
-  return [...matches].sort((a, b) => {
-    if (preferMerged && Boolean(a.merged) !== Boolean(b.merged)) return a.merged ? -1 : 1;
-    return runPriority(a) - runPriority(b);
-  })[0] ?? null;
-}
 
 function collectRuns(root) {
   const dirs = [];
@@ -133,43 +118,23 @@ function explicitList(root, file, runs) {
 function roadmapCandidates(root, roadmapLib, runs) {
   const p = join(root, "context/foundation/roadmap.md");
   if (!existsSync(p)) return { roadmap: { path: "context/foundation/roadmap.md", exists: false, errors: ["roadmap missing"] }, candidates: [] };
-  const source = text(p);
-  const before = roadmapLib.roadmapSnapshot(source);
-  const { parsed, errors, frontmatter } = roadmapLib.validateRoadmapText(source, {
-    before,
-    currentSha: before.sha256,
-  });
-  const fm = frontmatter ?? {};
-  const candidates = [];
-  let order = 0;
-  for (const milestone of parsed.milestones) for (const slice of milestone.slices) {
-    if (slice.status !== "planned") continue;
-    order++;
-    const blockers = errors.length ? [`roadmap status is not authoritative: ${errors[0]}`] : [];
-    const dependencies = [];
-    for (const dep of slice.dependencies ?? []) {
-      if (dep.kind !== "blocks") continue;
-      const target = parsed.slices.get(dep.ref);
-      if (target?.status === "done") dependencies.push({ ref: dep.ref, status: "satisfied", source: "roadmap", roadmapStatus: "done" });
-      else blockers.push(`blocking roadmap dependency ${dep.ref} is ${target?.status ?? "unknown"}`);
+  const eventsByRun = new Map();
+  const claimsSlice = (run, slice) => {
+    if (!eventsByRun.has(run.path)) {
+      const file = join(dirname(run.path), "events.jsonl");
+      const claims = new Set();
+      if (existsSync(file)) for (const line of text(file).split(/\r?\n/)) {
+        try {
+          const event = JSON.parse(line);
+          if (event.type === "SLICE_SELECTED") claims.add(event.slice);
+        } catch { /* a partial event does not remove earlier selections */ }
+      }
+      eventsByRun.set(run.path, claims);
     }
-    const claims = runs.filter((r) => {
-      if (r.kind === "idea" && r.ref === `roadmap slice ${slice.id}`) return true;
-      // Selection events carry the claimed slice. This avoids inferring identity from title or source text.
-      const ev = join(dirname(r.path), "events.jsonl");
-      if (!existsSync(ev)) return false;
-      return text(ev).split(/\r?\n/).some((line) => { try { const e = JSON.parse(line); return e.type === "SLICE_SELECTED" && e.slice === slice.id; } catch { return false; } });
-    });
-    const duplicate = chooseRun(claims);
-    candidates.push({
-      order, kind: "roadmap-slice", ref: slice.id, title: slice.title, outcome: slice.outcome,
-      state: duplicate ? (duplicate.merged || isArchived(duplicate) ? "archived" : isActive(duplicate) ? "deduplicated" : "parked") : blockers.length ? "parked" : "ready",
-      duplicateRun: duplicate ? { id: duplicate.id, status: duplicate.status, stage: duplicate.stage } : null,
-      dependencies, blockers,
-      source: { type: "roadmap", path: "context/foundation/roadmap.md", version: Number.isInteger(fm.version) ? fm.version : null, status: fm.status ?? null, sliceStatus: slice.status },
-    });
-  }
-  return { roadmap: { path: "context/foundation/roadmap.md", exists: true, version: Number.isInteger(fm.version) ? fm.version : null, status: fm.status ?? null, errors }, candidates };
+    return eventsByRun.get(run.path).has(slice);
+  };
+  const { candidates, errors, frontmatter } = evaluateRoadmapCandidates(text(p), roadmapLib, runs, claimsSlice);
+  return { roadmap: { path: "context/foundation/roadmap.md", exists: true, version: Number.isInteger(frontmatter.version) ? frontmatter.version : null, status: frontmatter.status ?? null, errors }, candidates };
 }
 
 try {
