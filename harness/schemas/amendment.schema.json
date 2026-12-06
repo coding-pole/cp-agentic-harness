@@ -1,0 +1,152 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "amendments/A<n>.json: the declaration of one plan amendment (Shared Contracts §4, §5 I2, D-10)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "changeId",
+    "amendment",
+    "items",
+    "basePlan",
+    "baseRequirements",
+    "summary",
+    "rules",
+    "acs",
+    "affectedPhases",
+    "newPhases",
+    "scope",
+    "requirements"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": 1
+    },
+    "changeId": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$"
+    },
+    "amendment": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "items": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "string",
+        "pattern": "^FB[1-9][0-9]*\\.[1-9][0-9]*$"
+      }
+    },
+    "basePlan": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "baseRequirements": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "summary": {
+      "type": "string",
+      "minLength": 1
+    },
+    "rules": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "location",
+          "old",
+          "new"
+        ],
+        "properties": {
+          "item": {
+            "type": "string",
+            "pattern": "^FB[1-9][0-9]*\\.[1-9][0-9]*$"
+          },
+          "location": {
+            "type": "string",
+            "minLength": 1
+          },
+          "old": {
+            "type": "string",
+            "minLength": 1
+          },
+          "new": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    },
+    "acs": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "ac",
+          "before",
+          "after"
+        ],
+        "properties": {
+          "ac": {
+            "type": "string",
+            "pattern": "^AC-[0-9]+$"
+          },
+          "before": {
+            "type": "string",
+            "minLength": 1
+          },
+          "after": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    },
+    "affectedPhases": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^P[1-9][0-9]*$"
+      }
+    },
+    "newPhases": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^P[1-9][0-9]*$"
+      }
+    },
+    "scope": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "added"
+      ],
+      "properties": {
+        "added": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    },
+    "requirements": {
+      "anyOf": [
+        {
+          "type": "string",
+          "pattern": "^amendments/A[1-9][0-9]*\\.requirements\\.md$"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  }
+}

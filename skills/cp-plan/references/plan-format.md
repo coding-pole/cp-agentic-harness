@@ -15,6 +15,20 @@ Identify the current behavior, the approved outcome and the production entry poi
 - Each descriptive phase starts with `## Phase N: <title>` and a `Skill: implement` or `Skill: tdd` line. Write the planned edit points and plain bullets under `#### Automated Verification` and `#### Manual Verification` as applicable. `cp-tdd` runs a `tdd` phase using the profile's targeted test capability and records red and green evidence.
 - Make `## Progress` the final level-two section. Add a matching `### Phase N: <title>` with `#### Automated` and `#### Manual` groups as applicable. A criterion maps to one pending row, `- [ ] N.i <evidence label>`. Unique row indexes span the entire phase. The runner records checkpoint SHAs.
 
+## Amend an approved plan
+
+Amend mode (`cp start <id> plan --amend`) changes an approved plan in place for the deferred feedback items of an open PR. Edit `plan.md` only where the new rule needs it, and keep step IDs, phase names and Progress row titles. Then write three files in `amendments/`:
+
+- `A<n>.json` (the gate reads it; shape in `harness/schemas/amendment.schema.json`): `schemaVersion: 1`, `changeId`, `amendment: <n>`, `items` (exactly the open amendment's feedback items), `basePlan` and `baseRequirements` (copy them from `inspect`), `summary`, and
+  - `rules[{ item?, location, old, new }]`: one entry per changed rule. `location` names the plan section (`## Overview`, `Phase 2`, `## Scope`). `old` is quoted verbatim from the current plan, `new` appears verbatim in the amended plan.
+  - `acs[{ ac, before, after }]`: every AC whose text changes (empty when none does).
+  - `affectedPhases`: phases whose text changed (their checkpoints carry forward). `newPhases`: phases you added, starting at the next unused number. `scope.added`: the new scope globs you added (nothing else in `## Scope` may move).
+  - `requirements`: `amendments/A<n>.requirements.md` when ACs change, otherwise `null`.
+- `A<n>.md`: the same, for the human approver: per changed rule the old text (quoted, with its location) and the new text, the ACs before and after, the affected and new phases, new scope globs, and one line on why (cite the product answer by `Q-n`).
+- `A<n>.requirements.md`, only when ACs change: a copy of the frozen requirements with exactly the changed AC text edited and `amended-by: A<n>` added to the frontmatter. Nothing else may differ (Outcome, Scope, Exclusions, the other ACs, the frontmatter). Set the plan's `requirements_sha256` to `cp hash <id> amendments/A<n>.requirements.md`.
+
+An amendment is for a small, declared change. The runner diffs the base plan against yours and refuses, taking the full replanning route, when anything changes beyond the declaration, when the PRD, roadmap, Outcome or Exclusions would change, when research is needed, when an AC is added or removed, when a phase with a checkpoint is removed or renamed, or when you report `needs-replan`. Report `needs-replan` yourself (a blocked handoff) when the change cannot be expressed this way.
+
 ## Write the brief and check both files
 
 Give the approver the outcome, major decisions, phase sequence, evidence and open risks. Cite planning ledger answers by ID in either artifact. Run `cp-plan check` before submitting the handoff.

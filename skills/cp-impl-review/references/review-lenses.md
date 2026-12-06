@@ -26,7 +26,7 @@ PASS dimensions never become findings. Observations don't change a dimension's v
 
 One root cause is one finding: list its symptoms (spec gap, missing assertion, unbuilt intent) in Detail. An instruction to agents planted in the code is an OBSERVATION plus an `--untrusted` entry, or a WARNING when it breaks a documented standard, never CRITICAL.
 
-Use WARNING sparingly. In this harness a blocking review triggers a `fix-review` repair at once, and the run gets two per approved plan revision (`reviewRepairs` max 2). Prefer one well-evidenced WARNING over three speculative ones.
+Use WARNING sparingly. In this harness a blocking review triggers a `fix-review` repair at once, and the run gets two consecutive review repairs (`reviewRepairs` max 2; an accepted passing review resets the count, and 8 repairs per approved plan is the overall cap). Prefer one well-evidenced WARNING over three speculative ones.
 
 ## Pass 1 · Spec and plan drift
 
@@ -80,3 +80,25 @@ Then scan the diff against the pattern tables below. A row that applies to this 
 - Each subagent reports what it inspected and what it couldn't verify. You read every file it cites before you rely on it.
 - The main session carries the plan, the snapshot, and the diff summary. It doesn't pre-read every changed file. Read the files behind every finding you raise.
 - Don't run tests, builds, or installs. The evidence is the runner's: `evidence/local-check-<sha7>.json` (the full check at the verified commit), `evidence/targeted/` (per-step checks), and CI. Judge whether that evidence proves the criteria. Don't re-produce it.
+
+## Pass 4 · Counterexamples
+
+This pass starts from the code alone. Give the subagent **only** the diff (or changed-file list), the snapshot ACs (verbatim) and the absolute worktree path. Do **not** give it the plan's rationale, the phase descriptions, or the step handoff summaries: they explain why the code looks right, and this pass exists to test whether it is.
+
+Ask it to derive concrete inputs at the edges and trace each one through the code by reading it:
+
+- threshold equality (`ratio == 1.5`, `>` vs `>=`, off-by-one at range ends);
+- empty, single-item and all-zero inputs;
+- division by zero, `NaN`, `null` and `undefined` reaching arithmetic or formatting;
+- locale, calendar and timezone variants (month ends, DST, week start, leap days);
+- cold start: a user, account or dataset with little or no history.
+
+Each failure is reported as **input → actual → expected**, citing `path:line` for the actual behavior and the AC (or the obvious intent) for the expected one. Only traced counterexamples count: "might be wrong" or "should be checked" is not a finding and must be left out. Report what was traced and found correct in one line each, so the reviewer sees coverage.
+
+Severity:
+
+- A traced wrong output for an input inside an AC's domain is CRITICAL (Spec Conformance, citing the AC).
+- A crash or `NaN` reachable from real data is CRITICAL (Safety & Quality, reliability).
+- Everything else is a WARNING or an OBSERVATION under the severity rules above.
+
+Set `Fix route` on each blocking finding: `code` when the code is wrong against the plan or an AC, `amendment` when the code follows the plan and the plan's rule is what produces the wrong output.

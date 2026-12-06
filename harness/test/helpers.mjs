@@ -16,7 +16,7 @@ export const ID = "order-cancel";
 const sh = (cwd, cmd, args) => execFileSync(cmd, args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
 const write = (p, s) => { mkdirSync(dirname(p), { recursive: true }); writeFileSync(p, s); };
 
-export function profileYaml({ requiredChecks = ["check"], qaPort = 0, qaCommand, qaStatic = false, qaDaemon = false, protectedPaths, targetedTest = false } = {}) {
+export function profileYaml({ requiredChecks = ["check"], qaPort = 0, qaCommand, qaStatic = false, qaDaemon = false, protectedPaths, targetedTest = false, amendmentsReview } = {}) {
   if (qaStatic) qaCommand = `node scripts/qa-static.mjs ${qaPort}`;
   if (qaDaemon) qaCommand = `node scripts/qa-daemon.mjs ${qaPort}`;
   return `schema_version: 1
@@ -33,7 +33,7 @@ qa:
   start: { command: "${qaCommand || `node scripts/qa-server.mjs ${qaPort}`}", ready_url: "http://127.0.0.1:${qaPort}/health", timeout_seconds: 5 }
   base_url: "http://127.0.0.1:${qaPort}"
   browser: { tool: playwright-mcp }
-tracker: { kind: none, read_only: true }
+tracker: { kind: none, read_only: true }${amendmentsReview ? `\namendments: { review: ${amendmentsReview} }` : ""}
 `;
 }
 
@@ -246,7 +246,7 @@ export function skillPlanReview(fx, { blocking = false, k = 1, attempt = 1, plan
 }
 
 /** cp-implement: edit the worktree, flip the step's automated rows, write the handoff. */
-export function skillImplement(fx, step, { files = { [`src/orders/${step}.js`]: `// ${step}\n` }, attempt = 1, flip = true, changedFiles } = {}) {
+export function skillImplement(fx, step, { files = { [`src/orders/${step}.js`]: `// ${step}\n` }, attempt = 1, flip = true, changedFiles, extra = {} } = {}) {
   const w = wt(fx);
   for (const [p, s] of Object.entries(files)) write(join(w, p), s);
   if (flip && /^P\d+$/.test(step)) {
@@ -254,7 +254,7 @@ export function skillImplement(fx, step, { files = { [`src/orders/${step}.js`]: 
     const plan = readFileSync(join(fx.dir, "plan.md"), "utf8").replace(new RegExp(`^- \\[ \\] (${n}\\.1 .*)$`, "m"), "- [x] $1");
     writeFileSync(join(fx.dir, "plan.md"), plan);
   }
-  handoff(fx, { step, attempt, skill: "cp-implement", inputs: ["plan.md"], outputs: ["plan.md"], extra: { changedFiles: changedFiles || Object.keys(files) } });
+  handoff(fx, { step, attempt, skill: "cp-implement", inputs: ["plan.md"], outputs: ["plan.md"], extra: { changedFiles: changedFiles || Object.keys(files), ...extra } });
 }
 
 /** The worktree fingerprint cp-tdd's script records (git add -A; write-tree; unstage). */
@@ -305,7 +305,9 @@ export function skillTdd(fx, step, { attempt = 1, red = true, redExit = 1, testF
   handoff(fx, { step, attempt, skill: "cp-tdd", inputs: ["plan.md"], outputs: ["plan.md", evRel], extra: { changedFiles: changed, tdd } });
 }
 
-export function skillImplReview(fx, { blocking = false, headSha, attempt = 1 } = {}) {
+/** `feedback`: rows for the `## Feedback Items` section, [{ id, status, evidence }]. */
+// `routes`: one CRITICAL finding per entry ("code" | "amendment" | null to omit the Fix route line); implies a REJECTED report.
+export function skillImplReview(fx, { blocking = false, headSha, attempt = 1, feedback = null, routes = null } = {}) {
   const r = run(fx);
   const h = headSha || r.pr.headSha;
   const rel = `reviews/impl-review-${h.slice(0, 7)}.md`;
@@ -316,15 +318,16 @@ export function skillImplReview(fx, { blocking = false, headSha, attempt = 1 } =
 - **Base**: ${r.repository.baseSha}
 - **Code tree**: ${treeOf(fx, h)}
 - **Snapshot**: ${r.pins.requirements}
-- **Verdict**: ${blocking ? "REJECTED" : "APPROVED"}
+- **Verdict**: ${blocking || routes ? "REJECTED" : "APPROVED"}
 
 ## Findings
 
-### F1 — Finding
+${(routes || [blocking ? "code" : "none"]).map((rt, i) => `### F${i + 1} — Finding ${i + 1}
 
-- **Severity**: ${blocking ? "❌ CRITICAL" : "OBSERVATION"}
-- **Decision**: PENDING
-`);
+- **Severity**: ${blocking || routes ? "❌ CRITICAL" : "OBSERVATION"}
+${rt && rt !== "none" ? `- **Fix route**: ${rt}\n` : ""}- **Decision**: PENDING
+`).join("\n")}
+${feedback ? `\n## Feedback Items\n\n| ID | Status | Evidence |\n| --- | --- | --- |\n${feedback.map((f) => `| ${f.id} | ${f.status} | ${f.evidence ?? "src/orders/R1.js:1"} |`).join("\n")}\n` : ""}`);
   const hd = r.handoffRevision > 1 ? `handoff-r${r.handoffRevision}` : "handoff";
   handoff(fx, { step: "impl-review", attempt, skill: "cp-impl-review", inputs: ["plan.md", `${hd}/requirements.md`], outputs: [rel] });
 }

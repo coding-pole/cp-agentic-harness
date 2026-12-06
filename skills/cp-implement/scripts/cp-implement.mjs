@@ -16,7 +16,7 @@
 //   ask      --id <id> --text … --recommended …
 //                                            Append one blocking question to discovery/questions.json.
 //   handoff  --id <id> --status completed|blocked --summary … [--blocker code=detail]…
-//            [--untrusted "source=>text"]… [--repair]
+//            [--untrusted "source=>text"]… [--feedback "FB1.1=fixed|deferred|out-of-scope=detail[=cites]"]… [--repair]
 //                                            Write handoffs/<step>-a<n>.json with computed hashes and the
 //                                            actual diff, pre-validated with the runner's own validator.
 //
@@ -36,7 +36,7 @@ const LESSONS = "context/foundation/lessons.md";
 const PROFILE = ".cp/repository-profile.yaml";
 const INSTRUCTION_FILES = ["CLAUDE.md", "AGENTS.md", ".claude/CLAUDE.md", ".github/copilot-instructions.md", "CONTRIBUTING.md"];
 const MAX_FAILED_ROUNDS = 3; // upstream: fix a failing gate at most twice; the third failure stops
-const REPEATABLE = new Set(["row", "command", "blocker", "untrusted"]);
+const REPEATABLE = new Set(["row", "command", "blocker", "untrusted", "feedback"]);
 
 // ---------------------------------------------------------------- args and output
 
@@ -95,6 +95,7 @@ const validators = await lib("validators.mjs");
 const markdown = await lib("markdown.mjs");
 const G = await lib("git.mjs");
 const common = await lib("commands/common.mjs");
+const feedbackLib = existsSync(join(root, ".cp/harness/lib/feedback.mjs")) ? await lib("feedback.mjs") : null;
 
 if (!util.KEBAB.test(id)) stop("bad-id", `change ID "${id}" is not kebab-case`, "use the change ID from cp-new");
 const ctx = new state.RunCtx(root, id);
@@ -105,6 +106,9 @@ try {
   stop("run-unreadable", e.message, "inspect run.json; only the runner writes it");
 }
 const run = ctx.run;
+if (!feedbackLib && (run.repair?.kind === "feedback" || (args.feedback || []).length)) {
+  stop("runner-too-old", "this run has a feedback repair but the vendored runner has no lib/feedback.mjs", `node "<harness source>/install.mjs" ${root} --force`);
+}
 const ks = state.killSwitch(root);
 const disabled = Boolean(ks && (ks.global || (ks.changes && ks.changes[id])));
 
@@ -233,12 +237,20 @@ function repairFacts() {
       e.blockingFindings = rep.blocking.map((f) => ({ id: f.id, title: f.title, severity: f.severity, decision: f.decision }));
     } else if (/qa\/[0-9a-f]{7}\/report\.json$/.test(rel)) {
       try { e.failedCriteria = JSON.parse(read(rel)).criteria.filter((c) => c.result !== "pass").map((c) => ({ ac: c.ac, result: c.result, reason: c.reason })); } catch { /* unreadable */ }
+    } else if (/^feedback\/rev-\d+\.json$/.test(rel)) {
+      try {
+        const rec = JSON.parse(read(rel));
+        e.revision = rec.revision;
+        e.by = rec.by;
+        e.items = rec.items.map(({ id: iid, title, detail, location, status }) => ({ id: iid, title, detail, location: location ?? null, status }));
+      } catch { /* unreadable */ }
     } else if (/\.json$/.test(rel)) {
       try { const j = JSON.parse(read(rel)); e.summary = { result: j.result ?? null, exitCode: j.exitCode ?? null, command: j.resolvedCommand ?? null, failed: j.failed ?? j.checks?.filter?.((c) => c.conclusion && c.conclusion !== "success").map((c) => c.name) ?? null }; } catch { /* unreadable */ }
     }
     return e;
   });
-  return { kind: r.kind, mode: r.mode, n: r.n, reason: r.reason, evidence };
+  const items = r.kind === "feedback" ? (evidence.find((e) => e.items)?.items || []).filter((it) => it.status === "open") : undefined;
+  return { kind: r.kind, mode: r.mode, n: r.n, reason: r.reason, evidence, ...(items ? { revision: r.revision, items } : {}) };
 }
 
 function priorAttempts() {
@@ -570,6 +582,12 @@ function handoff() {
     return { source: source.trim(), text: rest.join("=>").trim() };
   });
   if (untrusted.some((u) => !u.source || !u.text)) usage('--untrusted "source=>text"');
+  const feedback = (args.feedback || []).map((f) => {
+    const [item, outcome, detail, ...rest] = String(f).split("=");
+    return { item: (item || "").trim(), outcome: (outcome || "").trim(), detail: (detail || "").trim(), cites: rest.join("=").trim() };
+  });
+  if (feedback.some((f) => !/^FB\d+\.\d+$/.test(f.item) || !["fixed", "deferred", "out-of-scope"].includes(f.outcome) || !f.detail)) usage('--feedback "FB1.1=fixed|deferred|out-of-scope=<detail>[=<cites>]"');
+  const feedbackRepair = run.repair && run.repair.step === step && run.repair.kind === "feedback" ? run.repair : null;
   if (status === "completed" && blockers.length) usage("completed takes no --blocker");
   if (status === "blocked" && !blockers.length) usage("blocked needs at least one --blocker code=detail");
   if (breakRecord()) stop("break-pending", "a deliberate-break check is open; finish it with break end first", "break end");
@@ -585,15 +603,25 @@ function handoff() {
   const ev = evidence();
   const last = ev.rounds[ev.rounds.length - 1] || null;
 
+  // A fix-feedback attempt whose items are all deferred or out-of-scope changes nothing: no check round, no diff.
+  const noFix = Boolean(feedbackRepair) && feedback.length > 0 && !feedback.some((f) => f.outcome === "fixed");
   if (status === "completed") {
     const problems = [];
     if (!plan.matchesPin) problems.push("plan.md is not the approved revision");
     if (!w.headIsParent) problems.push(`worktree HEAD moved from the attempt's parent ${String(parent).slice(0, 7)}; skills never commit`);
     if (openBlocking.length) problems.push(`blocking question(s) ${openBlocking.join(", ")} are open`);
-    if (!last) problems.push("no check round recorded in this attempt; run check");
+    if (noFix) { if (diff.length) problems.push("every item is deferred or out-of-scope, so the diff must be empty; revert your changes"); }
+    else if (!last) problems.push("no check round recorded in this attempt; run check");
     else {
       if (last.results.some((r) => r.result !== "passed")) problems.push(`the last check round (r${last.round}) has failures`);
       if (treeFingerprint() !== last.worktreeTree) problems.push(`the worktree changed after check round r${last.round}; run check again so the evidence matches the code`);
+    }
+    if (feedbackRepair) {
+      const open = (feedbackLib ? feedbackLib.allItems(ctx) : []).filter((it) => it.revision === feedbackRepair.revision && it.status === "open").map((it) => it.id);
+      const missing = open.filter((x) => !feedback.some((f) => f.item === x));
+      if (missing.length) problems.push(`--feedback must report ${missing.join(", ")} (fixed, deferred or out-of-scope)`);
+      for (const f of feedback) if (f.outcome === "deferred" && !f.cites) problems.push(`${f.item}: deferred needs the quoted plan line or AC it contradicts (--feedback "${f.item}=deferred=<detail>=<cites>")`);
+      if (!noFix && !diff.length) problems.push("an item is reported fixed but the worktree has no change");
     }
     if (isPlanStep) {
       const sf = stepFacts(read(PLAN));
@@ -630,7 +658,8 @@ function handoff() {
     questions: status === "blocked" && blockers[0].code === "question-open" ? openBlocking : [],
     untrustedInstructions: untrusted,
     changedFiles: diff.map((c) => c.path),
-    targetedChecksReportedByAgent: (last?.results || []).map((r) => ({
+    ...(feedback.length ? { feedbackOutcomes: feedback.map((f) => ({ item: f.item, outcome: f.outcome, ...(f.cites ? { cites: f.cites } : {}), detail: f.detail })) } : {}),
+    targetedChecksReportedByAgent: noFix ? [] : (last?.results || []).map((r) => ({
       capability: "repository.run_targeted_test", row: r.row, target: r.command, source: r.source,
       exitCode: r.exitCode, reportedOutcome: r.result, round: last.round, log: last.log,
     })),

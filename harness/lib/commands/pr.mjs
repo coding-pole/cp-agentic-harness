@@ -10,9 +10,11 @@ import { getAdapter } from "../adapter.mjs";
 import * as G from "../git.mjs";
 import { syncRoadmapDone } from "./sequencing.mjs";
 import { retiredHeads } from "./retire.mjs";
+import { startAmendment, askQuestions } from "./amend.mjs";
+import { feedbackRecords, feedbackGaps, accountReport, updateItems, allItems, recordAmendmentFindings } from "../feedback.mjs";
 import {
-  result, loadProfile, worktreePath, codeTree, contextCommit, onlyContextSince, planSteps, routeRepair,
-  uiQaAcs, acceptanceRows, implReviews, resolveWorktreeRoot, committedFiles,
+  result, loadProfile, worktreePath, codeTree, contextCommit, onlyContextSince, planSteps, routeRepair, resetStreak,
+  uiQaAcs, acceptanceRows, implReviews, resolveWorktreeRoot, committedFiles, currentPlanHash,
 } from "./common.mjs";
 
 // ---------------------------------------------------------------- I6 verify
@@ -55,6 +57,7 @@ export function cmdVerify(ctx) {
   if (!passed) return routeRepair(ctx, "check", `full_check failed at ${sha7(head)} (exit ${res.status}${timedOut ? ", timeout" : ""})`, [evRel, logRel]);
   r.worktree.verifiedSha = head;
   r.worktree.verifiedTree = tree;
+  resetStreak(ctx, "checkRepairs", "verify");
   ctx.save();
   ctx.beginAttempt({ id: `context-verify-${sha7(head)}`, kind: "context-commit", intent: "context-only commit with the local check record", details: { parent: head, tree, reason: "local check record" } });
   const cc = contextCommit(ctx, profile, "local check record");
@@ -103,6 +106,16 @@ export function prBody(ctx, profile) {
     lines.push(`- QA ${e.report}: ${q.result} (${(q.criteria || []).map((c) => `${c.ac} ${c.result}`).join(", ")})`);
     for (const o of q.observations || []) lines.push(`  - observation ${o.id} on ${o.screen}: ${o.note}`);
     for (const sc of q.uncoveredScreens || []) lines.push(`  - touched screen with no criterion: ${sc}`);
+  }
+  const revs = feedbackRecords(ctx);
+  if (revs.length) {
+    lines.push("", "### Revisions", "");
+    for (const { file, rec } of revs) {
+      lines.push(`- Revision ${rec.revision} (${rec.initiatedBy === "agent" ? "agent" : rec.by}, ${rec.source}): ${rec.reason} — \`${file}\``);
+      for (const it of rec.items) lines.push(`  - ${it.id} ${it.title}: ${it.status}${it.status === "dropped" && it.droppedBy ? ` by ${it.droppedBy} (${it.droppedReason})` : ""}`);
+    }
+    const open = allItems(ctx).filter((it) => ["open", "fixed", "persists"].includes(it.status));
+    if (open.length) lines.push("", `> Revision ${revs[revs.length - 1].rec.revision} in progress: ${open.length} item(s) not yet verified; this PR stays a draft until they are.`);
   }
   lines.push("", "_Published by the cp gate runner. The harness never merges; a human approves and merges._");
   return lines.join("\n");
@@ -304,6 +317,7 @@ export function collectCi(ctx, profile, ad, head) {
 
 function routeCi(ctx, state, rel, head, gate, waitCode) {
   if (state === "passed") {
+    resetStreak(ctx, "checkRepairs", "ci");
     if (ctx.run.status === "waiting" && ["ci-pending", "ci-not-passing"].includes(ctx.run.blocker?.code)) ctx.setState({ status: "active" }, "CI passed");
     return result(gate, "pass", { evidence: [{ path: rel }], next: `cp ready ${ctx.id} once review and QA are recorded` });
   }
@@ -355,9 +369,46 @@ export function routeImplReview(ctx, h) {
   if (rep.header["snapshot"] !== ctx.run.pins.requirements) reasons.push("report snapshot hash does not match the frozen requirements");
   if (rep.header["base"] !== ctx.run.repository.baseSha) reasons.push("report base SHA does not match the run base");
   if (reasons.length) throw reject("stale-review", `review not accepted (AS-13): ${reasons.join("; ")}`, { next: redo });
+  // §6.1 feedback items: the report accounts for every item that needs it at this code tree (I8).
+  const fb = accountReport(ctx, readText(join(ctx.dir, out.path)), tree);
+  if (fb.errors.length) throw reject("report-invalid", `review report does not account for the feedback items: ${fb.errors.join("; ")}`, { next: redo });
   ctx.finishAttempt("completed");
-  ctx.event("GUARD_RESULT", { gate: "I8-review", result: rep.blocking.length ? "return" : "pass", report: out.path, sha256: fileHash(join(ctx.dir, out.path)), tree, plan: ctx.run.pins.plan, blocking: rep.blocking.map((f) => f.id) });
-  if (rep.blocking.length) return routeRepair(ctx, "review", `blocking review findings ${rep.blocking.map((f) => f.id).join(", ")}`, [out.path]);
+  const persists = fb.rows.filter((x) => x.status === "persists").map((x) => x.id);
+  const blocks = rep.blocking.length > 0 || persists.length > 0;
+  ctx.event("GUARD_RESULT", { gate: "I8-review", result: blocks ? "return" : "pass", report: out.path, sha256: fileHash(join(ctx.dir, out.path)), tree, plan: ctx.run.pins.plan, blocking: rep.blocking.map((f) => f.id) });
+  const accounted = fb.rows.filter((x) => x.status === "verified" || x.status === "persists");
+  if (accounted.length) {
+    const applied = updateItems(ctx, accounted.map((x) => ({ id: x.id, patch: x.status === "verified" ? { status: "verified", verifiedTree: tree, report: out.path } : { status: "persists", report: out.path } })));
+    ctx.event("FEEDBACK_ITEMS_UPDATED", { items: applied, report: out.path, tree });
+  }
+  // Fix route (D-10 phase 5): a blocking finding without one is `code` (reports from older skills). `amendment` means the plan is
+  // wrong, so a code repair cannot clear it; it consumes no review budget and becomes a deferred feedback item.
+  const amend = rep.blocking.filter((f) => f.fixRoute === "amendment");
+  const codeBlocking = rep.blocking.filter((f) => f.fixRoute !== "amendment");
+  if (amend.length) {
+    const { file, rec } = recordAmendmentFindings(ctx, amend, out.path, tree);
+    const ids = rec.items.map((x) => x.id).join(",");
+    const names = amend.map((f, i) => `${f.id} (${rec.items[i].id})`).join(", ");
+    if (!codeBlocking.length && !persists.length) {
+      // D-10 phase 2: the amendment findings open a plan amendment (cp start <id> plan --amend). Nothing is invalidated: the approved
+      // plan, its checkpoints and approvals stay until the amendment is approved.
+      const am = startAmendment(ctx, { returnTo: "pr-checks", gate: "I8", why: `review findings ${names} need a plan amendment`, evidence: [{ path: out.path }, { path: file }] });
+      if (am) return am;
+      ctx.run.pins.plan = null;
+      ctx.run.pins.planReview = null;
+      ctx.run.repair = null;
+      ctx.event("INVALIDATED", { what: ["plan-approval", "reviews", "qa", "ci"], why: `review findings ${names} need a plan amendment` });
+      ctx.setState({ stage: "planning", status: "active" }, "review findings need a different plan");
+      return result("I8", "return", { code: "needs-replan", reasons: [`blocking findings need a plan amendment: ${names}`], evidence: [{ path: out.path }, { path: file }], next: `cp start ${ctx.id} plan   (or cp revise ${ctx.id} --drop ${ids} --by "<name>" --reason "…" to decline them)` });
+    }
+  }
+  if (blocks) {
+    const why = [codeBlocking.length ? `blocking review findings ${codeBlocking.map((f) => f.id).join(", ")}` : null, amend.length ? `amendment findings ${amend.map((f) => f.id).join(", ")} recorded as deferred feedback items (they stay readiness gaps: cp revise --drop, or amend the plan)` : null, persists.length ? `feedback items still present: ${persists.join(", ")}` : null].filter(Boolean).join("; ");
+    // The product question is asked right away, while the code findings are repaired (2b); the amendment opens after that repair.
+    if (amend.length) askQuestions(ctx, feedbackRecords(ctx).flatMap(({ rec }) => rec.items).filter((it) => it.status === "deferred"));
+    return routeRepair(ctx, "review", why, [out.path, ...(persists.length ? [...new Set(feedbackRecords(ctx).filter(({ rec }) => rec.items.some((it) => persists.includes(it.id))).map((x) => x.file))] : [])]);
+  }
+  resetStreak(ctx, "reviewRepairs", "impl-review");
   return result("I8", "pass", { evidence: [{ path: out.path, sha256: fileHash(join(ctx.dir, out.path)) }], next: `cp ready ${ctx.id}` });
 }
 
@@ -447,6 +498,7 @@ export async function routeQa(ctx, h) {
     return result("I8", "wait", { code: "qa-incomplete", reasons: ["no budget used"] });
   }
   if (ctx.run.status === "waiting" && QA_WAIT_CODES.includes(ctx.run.blocker?.code)) ctx.setState({ status: "active" }, "QA passed");
+  resetStreak(ctx, "qaRepairs", "qa");
   return result("I8", "pass", { evidence: [{ path: out.path }], next: `cp ready ${ctx.id}` });
 }
 
@@ -606,6 +658,7 @@ export function cmdQaManual(ctx, opts) {
   ctx.writeJson(rel, rec, "evidence-qa-manual");
   ctx.event("QA_RECORDED", { manual: true, ac, result: res, by: String(by), tree, plan: ctx.run.pins.plan, ...(relay ? { relay } : {}) });
   if (res === "fail") return routeRepair(ctx, "qa", `manual QA failed for ${ac}`, [rel]);
+  resetStreak(ctx, "qaRepairs", "qa-manual");
   return result("I8", "pass", { evidence: [{ path: rel }], next: `cp ready ${ctx.id}` });
 }
 
@@ -648,6 +701,10 @@ export function readinessGaps(ctx, profile, head, tree) {
   if (!latest) gaps.push("an implementation review of the current code tree accepted at I8 (cp gate impl-review)");
   else if (!existsSync(join(ctx.dir, latest.report)) || (latest.sha256 && fileHash(join(ctx.dir, latest.report)) !== latest.sha256)) gaps.push(`${latest.report} changed or is missing since cp gate accepted it`);
   else if (latest.result !== "pass") gaps.push("the latest accepted review of the current code tree has blocking findings");
+  // An unapproved plan.md (a cancelled or interrupted amendment draft, a hand edit) never ships: the approved pin must match the file.
+  let planNow = null;
+  try { planNow = currentPlanHash(ctx); } catch { /* reported below */ }
+  if (!r.pins.plan || planNow !== r.pins.plan) gaps.push("plan.md equals the approved plan revision (an unapproved edit or an open amendment draft is in plan.md)");
   const rows = acceptanceRows(ctx);
   const acs = parseTicket(readText(join(ctx.dir, ctx.handoffDirName(), "requirements.md"))).acs;
   // QA evidence counts only as the runner recorded it: the latest cp-qa report
@@ -690,6 +747,7 @@ export function readinessGaps(ctx, profile, head, tree) {
     }
   }
   for (const [k, b] of Object.entries(r.budgets)) if (b.used > b.max) gaps.push(`${k} exceeded`);
+  gaps.push(...feedbackGaps(ctx, tree));
   return gaps;
 }
 

@@ -114,9 +114,24 @@ export function onlyContextSince(ctx, base, head) {
 
 // ---------------------------------------------------------------- scope gate (§7.2)
 
+/** The plan hash and every plan it amended (approved amendments cite the old and the new plan hash), newest first. */
+function planLineage(ctx, planHash) {
+  const chain = [planHash];
+  const amendments = ctx.approvals().filter((a) => a.subject === "amendment" && a.decision === "approved");
+  for (let i = 0; i < chain.length && chain.length < 50; i++) {
+    for (const a of amendments) {
+      if (!a.refs.some((r) => r.path === "plan.md" && r.sha256 === chain[i])) continue;
+      const base = a.refs.find((r) => /^amendments\/A\d+\.base-plan\.md$/.test(r.path))?.sha256;
+      if (base && !chain.includes(base)) chain.push(base);
+    }
+  }
+  return chain;
+}
+
 export function approvedScopeExtensions(ctx, planHash) {
+  const plans = planLineage(ctx, planHash); // a scope extension survives a plan amendment that kept the run going
   return ctx.approvals()
-    .filter((a) => a.subject === "scope-extension" && a.decision === "approved" && a.refs.some((r) => r.path === "plan.md" && r.sha256 === planHash))
+    .filter((a) => a.subject === "scope-extension" && a.decision === "approved" && a.refs.some((r) => r.path === "plan.md" && plans.includes(r.sha256)))
     .flatMap((a) => a.scope || []);
 }
 
@@ -158,7 +173,8 @@ export function planSteps(ctx) {
   const planHash = planRevisionHash(text);
   return prog.phases.map((p) => {
     const cp = checkpointRecord(ctx, p.id);
-    return { ...p, checkpoint: cp && cp.planHash === planHash ? cp : null };
+    // §6.1: a checkpoint also counts when a later plan approval carried it forward (CHECKPOINT_CARRIED).
+    return { ...p, checkpoint: cp && (cp.planHash === planHash || (cp.carried || []).some((c) => c.planHash === planHash)) ? cp : null };
   });
 }
 
@@ -182,22 +198,37 @@ export function acceptanceRows(ctx) {
  */
 export function routeRepair(ctx, kind, reason, evidence = []) {
   const counter = `${kind}Repairs`;
-  const b = ctx.run.budgets[counter];
-  if (b.used >= b.max) {
-    ctx.block("budget-exhausted", `${counter} exhausted (${b.used}/${b.max}): ${reason}`,
-      `cp approve ${ctx.id} budget-override --counter ${counter} --increment 1, or cp close ${ctx.id} --abandon`,
-      [{ repairKind: kind, counter, reason, evidence }]);
+  const budgets = ctx.run.budgets;
+  budgets.repairTotal ||= { used: 0, max: 8 }; // run.json files from before streak budgets: treat as fresh
+  const b = budgets[counter];
+  const exhausted = b.used >= b.max ? counter : budgets.repairTotal.used >= budgets.repairTotal.max ? "repairTotal" : null;
+  if (exhausted) {
+    const x = budgets[exhausted];
+    ctx.block("budget-exhausted", `${exhausted} exhausted (${x.used}/${x.max}): ${reason}`,
+      `cp approve ${ctx.id} budget-override --counter ${exhausted} --increment 1, or cp close ${ctx.id} --abandon`,
+      [{ repairKind: kind, counter: exhausted, reason, evidence }]);
     return result("repair", "block", { code: "budget-exhausted", reasons: [reason], next: ctx.run.blocker.clearedBy, evidence });
   }
   b.used += 1;
+  budgets.repairTotal.used += 1;
   const n = ++ctx.run.repairCount;
-  ctx.event("BUDGET_CONSUMED", { counter, used: b.used, max: b.max, reason, step: `R${n}` });
+  ctx.event("BUDGET_CONSUMED", { counter, used: b.used, max: b.max, total: budgets.repairTotal.used, reason, step: `R${n}` });
   ctx.run.repair = { kind, n, step: `R${n}`, mode: kind === "check" ? "fix-check" : "fix-review", reason, evidence };
   ctx.setState({ stage: "implementing", status: "active", currentStep: `R${n}` }, `${kind} repair ${n}`);
   return result("repair", "return", {
     code: `${kind}-repair`, reasons: [reason], evidence,
     next: `cp start ${ctx.id} implement   (repair step R${n}, mode ${ctx.run.repair.mode})`,
   });
+}
+
+/** A passing gate ends the streak it charges (§6.1): reset `counter` to 0 and record it when it was above 0. */
+export function resetStreak(ctx, counter, gate) {
+  const b = ctx.run.budgets?.[counter];
+  if (!b || b.used <= 0) return;
+  const was = b.used;
+  b.used = 0;
+  ctx.event("BUDGET_STREAK_RESET", { counter, gate, was });
+  ctx.save();
 }
 
 // ---------------------------------------------------------------- reviews on disk

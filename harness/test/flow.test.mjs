@@ -322,7 +322,9 @@ test("AS-10: local check fails twice then passes — two check repairs used, run
     assert.equal(run(fx).stage, "verifying");
   }
   ok(cp(fx, ["verify", ID]));
-  assert.equal(run(fx).budgets.checkRepairs.used, 2);
+  assert.equal(run(fx).budgets.checkRepairs.used, 0, "the passing verify ends the streak (Phase 4)");
+  assert.equal(run(fx).budgets.repairTotal.used, 2);
+  assert.ok(events(fx).some((e) => e.type === "BUDGET_STREAK_RESET" && e.counter === "checkRepairs" && e.was === 2));
   assert.equal(run(fx).stage, "publishing");
 }));
 
@@ -542,6 +544,7 @@ test("AS-21: automated and manual QA share a repair budget separate from review"
     checkRepairs: { used: 0, max: 2 },
     reviewRepairs: { used: 0, max: 2 },
     qaRepairs: { used: 1, max: 2 },
+    repairTotal: { used: 1, max: 8 },
   });
   assert.equal(run(fx).stage, "implementing");
   for (const n of [1, 2]) {
@@ -560,6 +563,7 @@ test("AS-21: automated and manual QA share a repair budget separate from review"
     checkRepairs: { used: 0, max: 2 },
     reviewRepairs: { used: 0, max: 2 },
     qaRepairs: { used: 3, max: 3 },
+    repairTotal: { used: 3, max: 8 },
   });
 
   ok(cp(fx, ["start", ID, "implement"]));
@@ -574,11 +578,7 @@ test("AS-21: automated and manual QA share a repair budget separate from review"
   assert.deepEqual(run(fx).budgets.qaRepairs, { used: 3, max: 3 }, "reviewing the plan preserves the budget and override");
   ok(cp(fx, ["approve", ID, "plan", "--approver", "Pat"]));
   assert.deepEqual(run(fx).budgets.qaRepairs, { used: 0, max: 2 }, "approving the revised plan clears usage and the override");
-  for (const n of [1, 2]) {
-    ok(cp(fx, ["start", ID, "implement", `P${n}`]));
-    skillImplement(fx, `P${n}`, { attempt: 2, changedFiles: [], files: {} });
-    ok(cp(fx, ["gate", ID, "implement"]));
-  }
+  assert.equal(run(fx).stage, "verifying", "the accepted P1 and P2 checkpoints carry over to the revised plan");
   ok(cp(fx, ["verify", ID]));
   ok(cp(fx, ["publish", ID]));
   assert.equal(cp(fx, ["qa", ID, "--manual", "--ac", "AC-2", "--result", "fail", "--by", "Pat"]).out.code, "qa-repair");
@@ -815,13 +815,12 @@ test("after needs-replan, QA and reviews accepted before the invalidation no lon
     checkRepairs: { used: 0, max: 2 },
     reviewRepairs: { used: 0, max: 2 },
     qaRepairs: { used: 0, max: 2 },
+    repairTotal: { used: 0, max: 8 },
   });
   assert.equal(run(fx).repairCount, 1, "approval preserves the repair ID sequence");
-  for (const n of [1, 2]) {
-    ok(cp(fx, ["start", ID, "implement", `P${n}`]));
-    skillImplement(fx, `P${n}`, { attempt: 2, changedFiles: [] });
-    ok(cp(fx, ["gate", ID, "implement"]));
-  }
+  // §6.1: P1 and P2 keep their IDs, so their checkpoints carry forward with the approval; nothing is re-implemented.
+  assert.equal(run(fx).stage, "verifying");
+  assert.deepEqual(events(fx).filter((e) => e.type === "CHECKPOINT_CARRIED").map((e) => e.step), ["P1", "P2"]);
   ok(cp(fx, ["verify", ID]));
   ok(cp(fx, ["publish", ID]));
   const head = run(fx).pr.headSha;

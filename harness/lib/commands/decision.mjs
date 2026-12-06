@@ -22,9 +22,10 @@ import { cmdQaManual, acceptedQaEvents } from "./pr.mjs";
 import { researchQuestions, researchStale } from "./research.mjs";
 
 import { onLightRoute, lightApprovalFacts } from "./light.mjs";
+import { amendmentFacts, amendmentPrompt } from "./amend.mjs";
 
 const RECORDING_EVENTS = new Set(["APPROVAL_RECORDED", "ANSWER_RECORDED", "QA_RECORDED"]);
-const APPROVAL_KINDS = ["prd", "requirements", "plan", "light-plan", "research", "scope-extension", "budget-override"];
+const APPROVAL_KINDS = ["prd", "requirements", "plan", "light-plan", "research", "scope-extension", "budget-override", "amendment"];
 
 /** Decisions recorded so far. Part of every key, so a decision that recurs with identical bytes (a plan rejected,
  *  then rewritten to the same text and reviewed again) gets a new key, while an unrecorded one keeps its key. */
@@ -68,6 +69,17 @@ export function pendingDecision(ctx) {
 }
 
 function derive(ctx, r, b, a) {
+  if (!a && r.stage === "plan-approval" && r.amendment?.status === "proposed") {
+    const f = amendmentFacts(ctx);
+    if (f) {
+      return {
+        kind: "approval", subject: "amendment", refs: f.refs, show: f.show, amendment: { n: f.n, items: f.items, summary: f.summary ?? null, rules: f.rules, acs: f.acs, affectedPhases: f.affectedPhases || [], newPhases: f.newPhases || [], scopeAdded: f.scopeAdded || [], changedSections: f.changedSections, diff: f.diff, review: f.review },
+        ...(f.stale ? { stale: f.stale } : {}),
+        prompt: f.stale ? `The amendment cannot be approved: ${f.stale}. It goes back to drafting.` : amendmentPrompt(f) + (f.review?.blocking.length ? `\nBlocking findings remain, so only a rejection with what to change is possible.` : ""),
+        responses: f.stale ? [] : f.review?.blocking.length ? ["reject"] : ["approve", "reject"],
+      };
+    }
+  }
   if (!a && onLightRoute(ctx) && r.stage === "plan-approval") {
     const { refs, stale } = lightApprovalFacts(ctx);
     const reason = r.lightRoute.reason;
@@ -207,6 +219,7 @@ export async function cmdDecide(ctx, opts) {
     let routed = null;
     if (d?.stale && d.subject === "plan") routed = cmdApprove(ctx, "plan", { approver: String(by), reject: true }); // returns the run to planning (AS-07)
     if (d?.stale && d.subject === "light-plan") routed = returnStaleLightPlan(ctx, d.stale);
+    if (d?.stale && d.subject === "amendment") routed = cmdApprove(ctx, "amendment", { approver: String(by), reject: true }); // back to drafting
     const cur = routed ? pendingDecision(ctx) : d;
     return {
       gate: "decide", result: "reject", code: "decision-stale", evidence: [],

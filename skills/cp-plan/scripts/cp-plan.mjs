@@ -8,6 +8,9 @@
 //   ask      --id <id> --text … --recommended … [--blocking true|false] [--owner …]
 //                                            Append one question to discovery/questions.json (save before asking).
 //   check    --id <id>                       READ-ONLY. The runner's I2 plan validation plus the skill's self-check.
+//            In amend mode (cp start <id> plan --amend) inspect adds `amendment` (the deferred items and the answers to their
+//            questions) and action `amend`; check adds the runner's amendment eligibility checks; handoff also lists
+//            amendments/A<n>.json, .md and .requirements.md.
 //   handoff  --id <id> --status completed|needs-input|blocked --summary …
 //            [--proposal research] [--blocker code=detail]… [--untrusted "source=>text"]… [--repair]
 //                                            Write handoffs/plan-a<n>.json with computed hashes, pre-validated
@@ -111,6 +114,10 @@ const attempt = ctx.openAttempt();
 const planAttempt = attempt && attempt.kind === "skill" && attempt.skill === "cp-plan" ? attempt : null;
 const handoffFile = planAttempt ? `handoffs/${planAttempt.step}-a${planAttempt.number}.json` : null;
 const hd = ctx.handoffDirName();
+// Amend mode (D-10 phase 2): the runner started this attempt with cp start <id> plan --amend.
+const amendMode = Boolean(planAttempt?.details?.amend && run.amendment);
+const amend = amendMode ? await lib("commands/amend.mjs") : null;
+const feedbackLib = amendMode ? await lib("feedback.mjs") : null;
 
 // ---------------------------------------------------------------- shared facts
 
@@ -213,6 +220,27 @@ function historyFiles() {
       const rel = `${HISTORY}/${f}`;
       return { path: rel, revision: Number(f.match(/\d+/)[0]), planHash: markdown.planRevisionHash(read(rel)) };
     });
+}
+
+/** What cp-plan needs in amend mode: the deferred items with the human's answers, the files to write, and the last rejection. */
+function amendFacts() {
+  const A = run.amendment;
+  const ledger = ctx.ledger();
+  const items = feedbackLib.allItems(ctx).filter((i) => A.items.includes(i.id)).map((i) => {
+    const q = i.questionId ? ledger.questions.find((x) => x.id === i.questionId) : null;
+    return { id: i.id, title: i.title, detail: i.detail, location: i.location ?? null, cites: i.cites ?? null, status: i.status, question: q ? { id: q.id, status: q.status, answer: q.answer, answeredBy: q.answeredBy } : null };
+  });
+  const rej = ctx.approvals().filter((a) => a.subject === "amendment" && a.decision === "rejected").pop();
+  const rel = (ext) => amend.amendRel(A.n, ext);
+  const decl = amend.readDeclaration(ctx, A.n);
+  return {
+    n: A.n, status: A.status, items, rejections: A.rejections || 0,
+    basePlan: A.basePlan, baseRequirements: A.baseRequirements,
+    files: { basePlan: rel("base-plan.md"), json: rel("json"), md: rel("md"), requirements: rel("requirements.md") },
+    existing: { json: Boolean(decl.decl), md: existsSync(abs(rel("md"))), requirements: existsSync(abs(rel("requirements.md"))) },
+    lastRejection: rej ? { file: rej.file, approver: rej.approver, note: rej.note, at: rej.at } : null,
+    template: { schemaVersion: 1, changeId: id, amendment: A.n, items: A.items, basePlan: A.basePlan, baseRequirements: A.baseRequirements, summary: "<one line>", rules: [{ item: A.items[0], location: "## Overview", old: "<quoted from the current plan>", new: "<the new rule>" }], acs: [], affectedPhases: [], newPhases: [], scope: { added: [] }, requirements: null },
+  };
 }
 
 function planRevisionOf(text) {
@@ -360,14 +388,24 @@ function check() {
   if (snap.ticketEditedSinceApproval) errors.push("requirements/ticket.md changed after approval; the plan gate refuses it until a new approval (AS-06)");
   if (prof.exists && !prof.matchesPin) errors.push(`${PROFILE} changed since entry (pinned ${short(prof.pinned)}, now ${short(prof.sha256)})`);
 
-  // 1 · The runner's own I2 gate, with the context cp gate <id> plan passes (steps.mjs routePlan).
-  const v = validators.validatePlan(text, {
-    requirementsHash: run.pins.requirements, baseSha: run.repository.baseSha,
-    researchHash: hashOf(RESEARCH), acs: snap.acs.map((a) => a.id), profile: prof.profile,
-    // The runner's I2 gate also checks the roadmap pins (AS-02), with the same context as `cp gate <id> plan`.
-    roadmapHash: run.pins.roadmap || null, milestone: snap.milestone ?? null, slice: snap.slice ?? null,
-  });
-  errors.push(...v.errors.map((e) => `I2: ${e}`));
+  // 1 · The runner's own I2 gate, with the context cp gate <id> plan passes (steps.mjs routePlan; amend.mjs in amend mode).
+  let v;
+  if (amendMode) {
+    // The amendment declaration, eligibility (a refusal means the full replanning route) and the normal plan validation against
+    // the amended requirements. These are the checks `cp gate <id> plan` runs for an amend attempt.
+    const ac = amend.amendmentChecks(ctx);
+    v = { hash: ac.planHash, errors: [] };
+    errors.push(...ac.soft.map((e) => (e.startsWith("I2: ") ? e : `amendment: ${e}`)));
+    errors.push(...ac.hard.map((e) => `refused, the full replanning route applies: ${e}`));
+  } else {
+    v = validators.validatePlan(text, {
+      requirementsHash: run.pins.requirements, baseSha: run.repository.baseSha,
+      researchHash: hashOf(RESEARCH), acs: snap.acs.map((a) => a.id), profile: prof.profile,
+      // The runner's I2 gate also checks the roadmap pins (AS-02), with the same context as `cp gate <id> plan`.
+      roadmapHash: run.pins.roadmap || null, milestone: snap.milestone ?? null, slice: snap.slice ?? null,
+    });
+    errors.push(...v.errors.map((e) => `I2: ${e}`));
+  }
 
   const fm = markdown.parseFrontmatter(text);
   const data = fm.data || {};
@@ -395,7 +433,8 @@ function check() {
 
   // 4 · Steps: checks per phase, pending Progress.
   for (const d of phases) if (d.criteria.automated.length === 0) errors.push(`P${d.n} has no Automated Verification bullet; every step needs a runnable check`);
-  for (const p of progress.phases) for (const r of p.rows) if (r.done || r.sha) errors.push(`Progress row ${r.id} must be pending with no SHA; only implementing skills flip rows and only the runner appends SHAs`);
+  const doneCheckpoints = amendMode ? baselineFacts().checkpoints : [];
+  for (const p of progress.phases) for (const r of p.rows) if ((r.done || r.sha) && !doneCheckpoints.includes(p.id)) errors.push(`Progress row ${r.id} must be pending with no SHA; only implementing skills flip rows and only the runner appends SHAs`);
   for (const d of phases) if (d.skill === "tdd" && !d.criteria.automated.some((c) => /`[^`]+`/.test(c))) warnings.push(`P${d.n} is tdd but no Automated bullet names a command`);
 
   // 5 · Acceptance mapping beyond the I2 shape check.
@@ -512,7 +551,8 @@ function inspect() {
   // Before anything edits a plan that passed I2, keep it so check can hold step IDs stable.
   const kept = keepGatedRevision();
   if (kept) facts.plan = { ...planFacts(), kept };
-  const mode = l.firstOpenBlocking ? "resume-question" : facts.plan.exists || facts.priorHandoffs.length ? "revise" : "draft";
+  const mode = l.firstOpenBlocking ? "resume-question" : amendMode ? "amend" : facts.plan.exists || facts.priorHandoffs.length ? "revise" : "draft";
+  if (amendMode) facts.amendment = amendFacts();
   return out({ ...facts, case: "ready", action: mode });
 }
 
@@ -625,6 +665,7 @@ function handoff() {
   push(inputs, LEDGER);
   const rv = reviewFacts();
   if (rv) push(inputs, rv.path);
+  if (amendMode) push(inputs, amend.amendRel(run.amendment.n, "base-plan.md"));
   for (const h of historyFiles()) push(inputs, h.path);
   push(inputs, LESSONS);
 
@@ -635,6 +676,7 @@ function handoff() {
   }
   for (const h of historyFiles()) push(outputs, h.path);
   push(outputs, LEDGER);
+  if (amendMode && status === "completed") for (const ext of ["json", "md", "requirements.md"]) push(outputs, amend.amendRel(run.amendment.n, ext));
 
   const questions = status === "completed" ? [] : proposal ? researchQs : openBlocking;
   const h = {
@@ -652,7 +694,7 @@ function handoff() {
   if (p.requirements) pinned[`${hd}/requirements.md`] = p.requirements;
   if (p.prd) { pinned[`${hd}/prd.md`] = p.prd; pinned["context/foundation/prd.md"] = p.prd; }
   if (p.roadmap) pinned[`${hd}/roadmap.md`] = p.roadmap;
-  if (p.plan) pinned[PLAN] = p.plan;
+  if (p.plan) pinned[PLAN] = amend ? amend.pendingPlanHash(ctx) : p.plan;
   const errors = validators.validateHandoff(h, {
     run, attempt: planAttempt, expectedSkill: "cp-plan",
     ledgerIds: new Set(l.questions.map((q) => q.id)),
@@ -660,7 +702,7 @@ function handoff() {
   });
   if (errors.length) out({ case: "handoff-invalid", action: "stop", errors, handoff: h }, 4);
   util.atomicWriteJson(abs(handoffFile), h);
-  const expect = status === "completed" ? "I2 pass → plan-review (run cp-plan-review in a fresh session)"
+  const expect = status === "completed" ? (amendMode ? "I2 amend pass → the amendment approval (cp decision), or a fresh plan-review first when the profile sets amendments.review: fresh" : "I2 pass → plan-review (run cp-plan-review in a fresh session)")
     : proposal ? "wait research-proposed (approver decides)"
       : status === "needs-input" ? "wait question-open (answer with cp answer)"
         : routed ? `return to ${ROUTED_BLOCKERS[routed.code]}` : `block ${blockers[0].code}`;

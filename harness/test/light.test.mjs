@@ -116,3 +116,13 @@ test("an edited light plan cannot be approved against stale evidence", withFixtu
   assert.equal(run(fx).stage, "planning");
   assert.equal(events(fx).filter((e) => e.type === "APPROVAL_RECORDED").length, 0);
 }));
+
+test("an open amendment refuses the light-plan approval", withFixture((fx) => {
+  toLightPlanning(fx);
+  plan(fx);
+  const edit = (fn) => { const r = run(fx); fn(r); writeFileSync(join(fx.dir, "run.json"), JSON.stringify(r, null, 2)); };
+  edit((r) => { r.amendment = { n: 1, status: "drafting", items: ["FB1.1"], basePlan: r.pins.plan, baseRequirements: r.pins.requirements, returnTo: "pr-checks" }; });
+  const a = cp(fx, ["approve", ID, "light-plan", "--approver", "Pat"]);
+  assert.equal(a.out.code, "out-of-order", JSON.stringify(a.out));
+  assert.match(JSON.stringify(a.out), /amendment A1 is open/);
+}));

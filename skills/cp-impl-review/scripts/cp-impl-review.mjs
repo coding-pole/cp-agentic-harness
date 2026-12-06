@@ -101,6 +101,7 @@ const markdown = await lib("markdown.mjs");
 const G = await lib("git.mjs");
 const common = await lib("commands/common.mjs");
 const prCmd = await lib("commands/pr.mjs");
+const feedbackLib = existsSync(join(root, ".cp/harness/lib/feedback.mjs")) ? await lib("feedback.mjs") : null;
 
 if (!util.KEBAB.test(id)) stop("bad-id", `change ID "${id}" is not kebab-case`, "use the change ID from cp-new");
 const ctx = new state.RunCtx(root, id);
@@ -111,6 +112,9 @@ try {
   stop("run-unreadable", e.message, "inspect run.json; only the runner writes it");
 }
 const run = ctx.run;
+if (!feedbackLib && existsSync(join(root, "context/changes", id, "feedback"))) {
+  stop("runner-too-old", "this run has feedback items but the vendored runner has no lib/feedback.mjs", `node "<harness source>/install.mjs" ${root} --force`);
+}
 const ks = state.killSwitch(root);
 const disabled = Boolean(ks && (ks.global || (ks.changes && ks.changes[id])));
 
@@ -553,6 +557,12 @@ function check() {
       if (!std) errors.push(`${b.id}: a Standards & Patterns finding cites its source ("- **Standard**: <file> — <rule>" or "- **Standard**: baseline smell — <name>")`);
       else if (/^baseline\b/i.test(std) && b.severity && b.severity !== "OBSERVATION") errors.push(`${b.id}: a baseline smell is a judgement call and is always OBSERVATION; cite a documented repository standard to raise it higher`);
     }
+    {
+      const route = (f["fix route"] || "").trim().replace(/`/g, "").toLowerCase();
+      const blockingNow = b.severity === "CRITICAL" || (b.severity === "WARNING" && b.decision === "PENDING");
+      if (route && !["code", "amendment"].includes(route)) errors.push(`${b.id}: Fix route must be code or amendment, got "${route}"`);
+      else if (!route && blockingNow) errors.push(`${b.id}: a blocking finding needs "- **Fix route**: code | amendment" (amendment only when the code follows the plan and the plan is wrong)`);
+    }
     if (!REVIEWER_DECISIONS.includes(b.decision)) errors.push(`${b.id}: Decision must be PENDING, or ACCEPTED/DISMISSED with a recorded human decision (a reviewer never writes FIXED or SKIPPED)`);
     if (f["carried from"] !== undefined) {
       const cm = f["carried from"].match(/^(\S+)\s+(F\d+)$/);
@@ -602,6 +612,16 @@ function check() {
     for (const pid of pf.mustAccount) if (!seen.has(pid)) errors.push(`## Prior Findings must account for ${pid} from ${pf.lastPath}`);
     for (const b of blocks) if (b.fields["carried from"] !== undefined && !["persists", "accepted", "dismissed"].includes(seen.get(b.id)?.status)) errors.push(`${b.id} is carried; list it in ## Prior Findings as persists, accepted, or dismissed`);
   } else if (priorRows.some((r) => /^F\d+$/.test((r[0] || "").replace(/[*`]/g, "")))) errors.push('## Prior Findings must say "None — first implementation review." when no earlier review was accepted');
+
+  // 5b · Feedback items (§6.1): every item the runner recorded for this PR is verified or persists, exactly once.
+  if (feedbackLib) {
+    const acct = feedbackLib.accountReport(ctx, text, tree);
+    errors.push(...acct.errors);
+    for (const row of acct.rows.filter((x) => x.status === "persists")) {
+      const raised = blocks.some((b) => b.severity && b.severity !== "OBSERVATION" && new RegExp(`\\b${row.id}\\b`).test(sectionOfBlock(body, b.id)));
+      if (!raised) errors.push(`## Feedback Items ${row.id} persists, so a WARNING (or CRITICAL) finding under ## Findings must name ${row.id} in its text`);
+    }
+  }
 
   // 6 · Counts, blocking list, verdicts.
   const n = { CRITICAL: 0, WARNING: 0, OBSERVATION: 0 };
@@ -706,6 +726,9 @@ function inspect() {
       previous: rf.prior.map((r) => ({ path: r.report, result: r.result, blocking: r.blocking, tree: r.tree })),
       priorFindings: pf.list.map(({ id: fid, title, severity, decision, report }) => ({ id: fid, title, severity, decision, report })),
       mustAccountFor: pf.mustAccount, nextNewId: `F${pf.maxId + 1}`,
+      // Feedback items (cp revise) to account for in ## Feedback Items: fixed, persisting, or verified under another tree.
+      feedback: feedbackLib ? feedbackLib.allItems(ctx).filter((it) => feedbackLib.needsAccounting(it, tree)).map(({ id: fid, title, detail, location, status, revision, step, commit }) => ({ id: fid, title, detail, location: location ?? null, status, revision, step: step ?? null, commit: commit ?? null })) : [],
+      droppedFeedback: feedbackLib ? feedbackLib.allItems(ctx).filter((it) => it.status === "dropped").map((it) => it.id) : [],
     },
     humanDecisions: humanDecisions(rf.prior),
     worktree: wf,

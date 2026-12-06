@@ -38,6 +38,7 @@ node .cp/harness/bin/cp.mjs status <change-id>           # optional: alias cpr='
 | `lib/commands/tdd.mjs` | The red and green evidence gate for `cp-tdd` steps (decisions 32–33). |
 | `lib/commands/onboard.mjs` | The onboard, tech-stack and bootstrap steps and the greenfield route (decision 34). |
 | `lib/commands/pr.mjs` | `cp verify` (I6), `cp publish` with PR reconciliation (I7, §8.2), `cp ci`, review and QA routing (I8), `cp qa-env`, `cp qa --manual`, `cp ready` (I9), `cp close`. |
+| `lib/commands/amend.mjs` | Plan amendments (D-10, phase 2): the trigger (`startAmendment`, the blocking ledger question per deferred item), `cp start <id> plan --amend` support, the amendment declaration checks and the I2 amend branch (eligibility diff), the amendment decision and approval, the apply (re-pin, amended requirements snapshot, checkpoint carry-forward, successor feedback revision, the R step), cancel on `--drop`, and `cp resume` reconciliation. |
 | `lib/commands/resume.mjs` | `cp resume` reconciliation per attempt kind (§8.2), `cp status`, `cp block`, `cp hash`, `cp disable` / `cp enable`. |
 | `schemas/*.schema.json` | 17 schemas (`handoff` has the optional roadmap `selection`, `event` the four roadmap events): run, event, handoff, questions, ticket and plan frontmatter, plan scope, approval, the frozen handoff, the six evidence kinds, the QA report, and the repository profile. |
 | `templates/` | `repository-profile.yaml`, `change.md`, `ticket.md`, `plan.md` (with Scope, Acceptance Mapping, `Skill:`, Progress), `questions.json`, a skill `handoff.json`, `plan-review.md` and `impl-review.md` headers, and the `qa-report.json` shape. |
@@ -73,6 +74,17 @@ cp ready order-cancel                    # CI green on the final head → PR mar
 cp close order-cancel                    # after a human merges: verify the merged folder, archive the canonical copy
 ```
 
+Late feedback on the open PR and plan amendments (D-10):
+
+```
+cp revise order-cancel --by "Pat" --reason "late review" --items items.json   # feedback on pr-checks or a ready PR → one fix-feedback R step, no budget
+cp revise order-cancel --drop FB1.2 --by "Pat" --reason "plan stands"         # a human declines an item (also cancels an amendment whose items are all dropped)
+cp revise order-cancel --by "Pat" --reason "late review" --items items.json --dry-run   # what it would record and make stale; writes nothing
+cp start order-cancel plan --amend       # a deferred item (the plan contradicts the fix): cp-plan amend mode → amendments/A1.json, .md, .requirements.md
+cp gate order-cancel plan                # I2 amend mode: normal validation + eligibility (refused → the full replanning route)
+cp approve order-cancel amendment --approver "Pat"   # or cp decide; re-pins the plan, carries checkpoints, opens the R step
+```
+
 Recovery: after any interruption, `cp resume <id>` compares the open attempt with files, Git, and the remote, then adopts, re-runs, or blocks (§8). `cp status <id>` always names the next action.
 
 ## Design choices the contracts left open
@@ -86,7 +98,7 @@ Recovery: after any interruption, `cp resume <id>` compares the open attempt wit
 7. **Paths and hashes in handoffs:** paths are relative to the change folder, except `context/…`, which is relative to the repo root. Hashes are `cp hash` values. Inputs that match a pinned artifact must equal the pin. Outputs must equal the file on disk.
 8. **Handoff repair passes:** the initial invalid handoff records the artifact and implementation worktree baseline. Each repair gate compares against that same baseline. The runner blocks after both repair passes fail and records the latest errors.
 9. **Step completion:** all `#### Automated` rows of the phase must be flipped. `#### Manual` rows stay pending, and their ACs are evidenced by `cp qa --manual` at PR time.
-10. **Repair steps:** `R<n>` (n counts all repairs), run through `cp-implement` in `fix-check` or `fix-review` mode. The commit carries the trailer `CP-Step: <id>/R<n>`. The parent is the current worktree head, meaning the last checkpoint plus context-only commits.
+10. **Repair steps:** `R<n>` (n counts all repairs), run through `cp-implement` in `fix-check`, `fix-review` or `fix-feedback` mode (the last one comes from `cp revise`, uses no budget, and its feedback items live in `feedback/rev-<r>.json`). The commit carries the trailer `CP-Step: <id>/R<n>`. The parent is the current worktree head, meaning the last checkpoint plus context-only commits.
 11. **CI classification:** `failure`, `timed_out`, `action_required`, and `startup_failure` count as a check repair. Missing or in-progress checks wait (owner `ci`). `skipped`, `cancelled`, and `neutral` wait for the operator and use no budget. Check runs for other SHAs are counted and ignored.
 12. **Manual QA `fail`** uses the QA budget, like a `cp-qa` fail. Blocking implementation-review findings have a separate budget. Human approval of a revised plan resets all repair allowances while keeping repair IDs sequential.
 13. **A ticket edited after the freeze:** `cp start plan` and `cp gate plan` reject. `cp approve requirements` re-freezes into `handoff-r<k>/` and invalidates the plan (AS-06). Dependency evidence lives in the ticket, so recording it means approving a new revision.

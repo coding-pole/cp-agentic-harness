@@ -5,6 +5,7 @@ import { CpError, atomicWrite, fileHash, nowIso, readJson, readText, reject } fr
 import { parseTicket } from "../markdown.mjs";
 import { validateLedger } from "../validators.mjs";
 import { currentPlanHash, loadProfile, result } from "./common.mjs";
+import { clearAmendmentFor } from "./amend.mjs";
 
 const TICKET = "requirements/ticket.md";
 const CAPTURE = "discovery/source.md";
@@ -34,6 +35,7 @@ export function fallBackToFull(ctx, reason) {
   const r = ctx.run;
   r.lightRoute.status = "full";
   r.repair = null;
+  clearAmendmentFor(ctx, "AMENDMENT_REFUSED", { why: `full route required: ${reason}` });
   Object.assign(r.pins, { requirements: null, plan: null, planReview: null });
   ctx.event("LIGHT_ROUTE", { status: "full", reason });
   ctx.event("INVALIDATED", { what: ["requirements", "plan", "plan-approval"], why: reason });

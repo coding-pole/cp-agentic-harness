@@ -72,7 +72,7 @@ function tool(fx, ...args) {
 /** The operator's (human) runner commands, each in a fresh process. */
 function cp(fx, ...args) {
   const r = spawnSync("node", [".cp/harness/bin/cp.mjs", ...args, "--json"], {
-    cwd: fx.repo, encoding: "utf8", env: { ...CHILD_ENV, CP_APPROVAL_NONINTERACTIVE: "1", CP_AGENT_SESSION: "", CP_ADAPTER: "fake" },
+    cwd: fx.repo, encoding: "utf8", env: { ...CHILD_ENV, CP_APPROVAL_NONINTERACTIVE: "1", CP_AGENT_SESSION: "", CP_ADAPTER: "fake", CP_FAKE_STATE: join(fx.base, "fake-remote.json") },
   });
   const lines = (r.stdout || "").trim().split("\n").filter(Boolean);
   let out = null;
@@ -618,6 +618,48 @@ test("stop cases: wrong stage, kill switch, plan edited after approval, worktree
     } finally {
       fx2.cleanup();
     }
+  } finally {
+    fx.cleanup();
+  }
+});
+
+test("repair (fix-feedback): inspect prints the feedback items; the handoff reports every open item; all deferred changes nothing and opens a plan amendment", async () => {
+  const fx = fixture();
+  try {
+    await toImplementing(fx);
+    ok(cp(fx, "start", ID, "implement", "P1"));
+    invokeStep(fx, implementP1);
+    ok(cp(fx, "gate", ID, "implement"));
+    ok(cp(fx, "start", ID, "implement", "P2"));
+    invokeStep(fx, implementP2, { rowArgs: ["--row", "2.2=node scripts/lint.mjs"] });
+    ok(cp(fx, "gate", ID, "implement"));
+    ok(cp(fx, "verify", ID));
+    ok(cp(fx, "publish", ID));
+    const items = join(fx.base, "items.json");
+    writeFileSync(items, JSON.stringify([{ title: "product ignores NaN", detail: "product(NaN, 2) returns NaN", location: "src/math.js:3" }, { title: "sum should round", detail: "contradicts AC-1" }]));
+    const rv = cp(fx, "revise", ID, "--by", "Pat", "--reason", "late review", "--items", items);
+    assert.equal(rv.code, 0, JSON.stringify(rv.out));
+    assert.equal(runJson(fx).budgets.checkRepairs.used + runJson(fx).budgets.reviewRepairs.used, 0, "no budget used");
+    ok(cp(fx, "start", ID, "implement"));
+    const ins = tool(fx, "inspect", "--id", ID);
+    assert.equal(ins.out.action, "repair");
+    assert.equal(ins.out.repair.kind, "feedback");
+    assert.equal(ins.out.repair.mode, "fix-feedback");
+    assert.equal(ins.out.repair.revision, 1);
+    assert.deepEqual(ins.out.repair.items.map((i) => [i.id, i.title, i.location, i.status]), [["FB1.1", "product ignores NaN", "src/math.js:3", "open"], ["FB1.2", "sum should round", null, "open"]]);
+    assert.ok(ins.out.repair.evidence.some((e) => e.path === "feedback/rev-1.json" && e.exists));
+    // Everything deferred: no diff, no check round, and a deferred item must cite.
+    const noCite = tool(fx, "handoff", "--id", ID, "--status", "completed", "--summary", "defer", "--feedback", "FB1.1=deferred=needs a product rule", "--feedback", "FB1.2=out-of-scope=needs src/other.js");
+    assert.equal(noCite.out.case, "not-ready", JSON.stringify(noCite.out));
+    assert.ok(noCite.out.problems.some((p) => /FB1\.1: deferred needs the quoted plan line/.test(p)));
+    const h = tool(fx, "handoff", "--id", ID, "--status", "completed", "--summary", "both items need a different plan", "--feedback", 'FB1.1=deferred=needs a product rule=plan.md: "What We\'re NOT Doing"', "--feedback", "FB1.2=out-of-scope=needs src/other.js");
+    assert.equal(h.out.case, "written", JSON.stringify(h.out));
+    assert.deepEqual(h.out.handoff.changedFiles, []);
+    const g = cp(fx, "gate", ID, "implement");
+    assert.equal(g.out.code, "amendment-needed", JSON.stringify(g.out));
+    assert.equal(runJson(fx).stage, "planning");
+    assert.equal(runJson(fx).amendment.status, "drafting");
+    assert.deepEqual(JSON.parse(readFileSync(join(fx.dir, "feedback/rev-1.json"), "utf8")).items.map((i) => i.status), ["deferred", "out-of-scope"]);
   } finally {
     fx.cleanup();
   }

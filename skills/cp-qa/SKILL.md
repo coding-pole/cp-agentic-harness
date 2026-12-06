@@ -109,7 +109,7 @@ node <skill-dir>/scripts/cp-qa.mjs check --id <id>
 
 - Never mark a criterion `pass` without a screenshot of the passing state, and never pass a criterion on reasoning about the code alone.
 - Never fabricate an observation. If you didn't see it, it is `not-exercised`.
-- A `fail` costs the run its single review repair (§6.1). Fail a criterion only when the screen contradicts the AC or a binding design reference, and say exactly how. Everything else the merger should know is an observation.
+- A `fail` costs the run one of its QA repairs (§6.1). Fail a criterion only when the screen contradicts the AC or a binding design reference, and say exactly how. Everything else the merger should know is an observation.
 - An `incomplete` result makes the run wait for the operator with no budget used. Prefer it over a guess. Say in the reason what would make the criterion exercisable; if nothing in a browser can (for example its only design reference is on another host), say so plainly, because then a human has to re-plan it as manual.
 
 ## 7 · Write the handoff

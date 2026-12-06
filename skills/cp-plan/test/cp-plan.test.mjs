@@ -662,6 +662,77 @@ test("stop and blocked cases: wrong stage, kill switch, tampered snapshot, ticke
   assert.equal(tool(fx, "inspect", "--id", ID).out.case, "disabled");
 });
 
+test("amend mode (D-10 phase 2): inspect shows the deferred item and its answer; check applies eligibility; the handoff lists the amendment files; I2 proposes it", async (t) => {
+  const fx = fixture();
+  t.after(fx.cleanup);
+  await toPlanning(fx);
+  ok(cp(fx, "start", ID, "plan"));
+  const ins0 = tool(fx, "inspect", "--id", ID).out;
+  writePlan(fx, ins0);
+  ok(tool(fx, "handoff", "--id", ID, "--status", "completed", "--summary", "r1"));
+  ok(cp(fx, "gate", ID, "plan"));
+  ok(cp(fx, "start", ID, "plan-review"));
+  await planReview(fx, { planHash: runJson(fx).pins.plan, blocking: false });
+  ok(cp(fx, "gate", ID, "plan-review"));
+  ok(cp(fx, "approve", ID, "plan", "--approver", "Pat"));
+  assert.equal(runJson(fx).stage, "implementing");
+  const approved = runJson(fx).pins.plan;
+
+  // Fixture shortcut: a feedback record with one deferred item (the runner's own flow is covered in harness/test/amend.test.mjs).
+  const OLD = "Customers cancel unpaid orders from the order page.";
+  const NEW = "Customers cancel unpaid orders from the order page; a customer with no orders sees a notice (Q-1).";
+  write(join(fx.dir, "feedback/rev-1.json"), JSON.stringify({
+    schemaVersion: 1, changeId: ID, revision: 1, by: "Pat", initiatedBy: "human", source: "code-review", reason: "late review",
+    items: [{ id: "FB1.1", title: "No orders crashes", detail: "a customer with no orders sees an error", status: "deferred", cites: `plan.md ## Overview: ${OLD}` }],
+    prNumber: null, prHead: null, codeTree: null, planHash: approved, withdrewReadiness: false, at: "2026-11-02T00:00:00.000Z",
+  }, null, 2));
+  const amend = await vendored(fx, "commands/amend.mjs");
+  const state = await vendored(fx, "state.mjs");
+  const ctx = new state.RunCtx(fx.repo, ID);
+  ctx.load();
+  const started = amend.startAmendment(ctx, { returnTo: "verifying", gate: "I5", why: "test" });
+  assert.equal(started.code, "amendment-needed");
+  const q = JSON.parse(readFileSync(join(fx.dir, "discovery/questions.json"), "utf8")).questions.find((x) => x.status === "open");
+  ok(cp(fx, "answer", ID, q.id, "--answer", "Show a notice instead of an error.", "--by", "Pat"));
+  ok(cp(fx, "start", ID, "plan", "--amend"));
+
+  const ins = tool(fx, "inspect", "--id", ID);
+  assert.equal(ins.code, 0, JSON.stringify(ins.out));
+  assert.equal(ins.out.action, "amend");
+  assert.equal(ins.out.amendment.n, 1);
+  assert.deepEqual(ins.out.amendment.items.map((i) => i.id), ["FB1.1"]);
+  assert.match(JSON.stringify(ins.out.amendment), /Show a notice instead of an error/);
+
+  const amendedPlan = readFileSync(join(fx.dir, "plan.md"), "utf8").replace(OLD, NEW).replace("plan_revision: 1", "plan_revision: 2");
+  const decl = {
+    schemaVersion: 1, changeId: ID, amendment: 1, items: ["FB1.1"], basePlan: runJson(fx).amendment.basePlan, baseRequirements: runJson(fx).amendment.baseRequirements, summary: "No-orders notice",
+    rules: [{ item: "FB1.1", location: "## Overview", old: OLD, new: NEW }], acs: [], affectedPhases: [], newPhases: [], scope: { added: [] }, requirements: null,
+  };
+  write(join(fx.dir, "amendments/A1.json"), JSON.stringify(decl, null, 2));
+  write(join(fx.dir, "amendments/A1.md"), `# Amendment A1\n\nNo-orders notice.\n\n- old: ${OLD}\n- new: ${NEW}\n`);
+
+  // An edit beyond the declaration is refused (the full replanning route applies).
+  write(join(fx.dir, "plan.md"), amendedPlan.replace("- Refunds for paid orders (PRD non-goal).", "- Refunds for paid orders (PRD non-goal).\n- Guest checkout."));
+  const bad = tool(fx, "check", "--id", ID);
+  assert.notEqual(bad.code, 0, JSON.stringify(bad.out));
+  assert.match(JSON.stringify(bad.out), /refused|Exclusions|What We're NOT Doing/);
+
+  write(join(fx.dir, "plan.md"), amendedPlan);
+  const chk = tool(fx, "check", "--id", ID);
+  assert.equal(chk.code, 0, JSON.stringify(chk.out));
+  const hof = tool(fx, "handoff", "--id", ID, "--status", "completed", "--summary", "Amended the Overview rule; 3/3 ACs mapped.");
+  assert.equal(hof.code, 0, JSON.stringify(hof.out));
+  for (const f of ["amendments/A1.json", "amendments/A1.md"]) assert.ok(hof.out.handoff.outputs.some((o) => o.path === f), f);
+  assert.ok(hof.out.handoff.inputs.some((i) => i.path === "amendments/A1.base-plan.md"));
+
+  const g = cp(fx, "gate", ID, "plan");
+  assert.equal(g.code, 0, JSON.stringify(g.out));
+  const r = runJson(fx);
+  assert.equal(r.amendment.status, "proposed");
+  assert.equal(r.pins.plan, approved, "the approved plan stays pinned until the amendment is approved");
+  assert.equal(r.stage, "plan-approval");
+});
+
 test("cp-tdd exists, so no plan text restricts Skill: tdd; the guidance names cp-tdd and the red and green evidence (found in pilot V01)", () => {
   const skill = readFileSync(join(HERE, "..", "SKILL.md"), "utf8");
   const fmt = readFileSync(join(HERE, "..", "references", "plan-format.md"), "utf8");

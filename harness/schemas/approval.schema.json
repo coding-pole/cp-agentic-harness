@@ -34,7 +34,8 @@
         "light-plan",
         "research",
         "budget-override",
-        "scope-extension"
+        "scope-extension",
+        "amendment"
       ]
     },
     "decision": {
@@ -76,7 +77,8 @@
       "enum": [
         "checkRepairs",
         "reviewRepairs",
-        "qaRepairs"
+        "qaRepairs",
+        "repairTotal"
       ]
     },
     "increment": {
@@ -157,6 +159,17 @@
           "type": "string",
           "minLength": 1
         }
+      }
+    },
+    "amendment": {
+      "type": "string",
+      "pattern": "^A[1-9][0-9]*$"
+    },
+    "items": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^FB[1-9][0-9]*\\.[1-9][0-9]*$"
       }
     }
   },

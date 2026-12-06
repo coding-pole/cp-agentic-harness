@@ -451,7 +451,7 @@ function afterAnswerHint(ctx) {
   if (r.stage === "shaping") return `cp start ${id} ${shapingStep(ctx)}`;
   if (r.stage === "requirements") return prdChangePending(ctx) ? `cp start ${id} prd` : `cp start ${id} ticket`;
   if (r.stage === "sequencing") return `cp start ${id} roadmap`;
-  if (r.stage === "planning") return `cp start ${id} plan`;
+  if (r.stage === "planning") return `cp start ${id} plan${r.amendment ? " --amend" : ""}`;
   if (r.stage === "research") return `cp start ${id} research`;
   return `cp status ${id}`;
 }

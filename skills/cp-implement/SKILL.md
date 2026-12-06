@@ -1,6 +1,6 @@
 ---
 name: cp-implement
-description: Implement exactly one step of an approved Coding Pole plan in the run worktree, or one repair step after a failed check or blocking review. It reads the approved plan.md, the frozen requirements snapshot, and any repair evidence. It edits code only in the run worktree, runs the step's targeted checks through its script (which saves the check evidence and flips the step's Automated Progress rows), and writes one handoff. It never stages, commits, pushes, or advances the run; the runner gates the handoff, checks scope, and makes the checkpoint commit (I5). Use inside an open `cp start <id> implement` attempt when the operator says "cp-implement", "implement the next step", "implement P2", "resume the step", or "fix the failing check". Not for plan steps declared `Skill: tdd` (cp-tdd), planning, review, or publishing.
+description: Implement exactly one step of an approved Coding Pole plan in the run worktree, or one repair step after a failed check, a blocking review, or late feedback on the open PR. It reads the approved plan.md, the frozen requirements snapshot, and any repair evidence. It edits code only in the run worktree, runs the step's targeted checks through its script (which saves the check evidence and flips the step's Automated Progress rows), and writes one handoff. It never stages, commits, pushes, or advances the run; the runner gates the handoff, checks scope, and makes the checkpoint commit (I5). Use inside an open `cp start <id> implement` attempt when the operator says "cp-implement", "implement the next step", "implement P2", "resume the step", or "fix the failing check". Not for plan steps declared `Skill: tdd` (cp-tdd), planning, review, or publishing.
 argument-hint: "<change-id>"
 allowed-tools:
   - Read
@@ -50,7 +50,7 @@ It prints one JSON object and writes nothing, except one recovery action: if an 
 | --- | --- | --- |
 | `ready` | `implement` | A fresh step. Go to §2. |
 | `ready` | `resume` | Work on this step already exists: uncommitted changes in `worktree.diff`, flipped rows, earlier check rounds, or earlier attempts in `priorAttempts` (with their summaries, blockers, and gate outcomes such as `rows-unflipped`). Keep that work. Read it, compare it with the phase, and finish what's missing. Don't redo or revert it unless it's wrong. Recorded answers are in `ledger.resolved`. |
-| `ready` | `repair` | A repair step `R<n>` (`repair.mode` is `fix-check` or `fix-review`). Go to §5. |
+| `ready` | `repair` | A repair step `R<n>` (`repair.mode` is `fix-check`, `fix-review` or `fix-feedback`). Go to §5. |
 | `handoff-repair` | `repair-handoff` | The runner rejected the handoff once. Fix only the handoff (§7, `--repair`). Change no other file, including code. |
 | `profile-drift`, `worktree-moved` | `blocked-handoff` | Go to §6 with the printed `blocker`. |
 | `plan-changed`, `profile-missing`, `no-plan`, `break-restore-failed`, `checkpoint-open`, `handoff-written`, `wrong-skill`, `no-attempt`, `wrong-stage`, `disabled`, `worktree-missing`, `no-run`, `runner-missing`, `not-primary`, `bad-id` | `stop` | Report `detail` and `clearedBy` (§8) and stop. Write nothing. |
@@ -121,12 +121,19 @@ node <skill-dir>/scripts/cp-implement.mjs break end --id <id> --file <same path>
 
 Repo-wide checks (the full suite, lint, type check) are the runner's job at `cp verify`, against the exact candidate commit. Run a broader command with `--command` only when the step's risk calls for it, such as a changed shared type.
 
-## 5 · Repair steps (`fix-check`, `fix-review`)
+## 5 · Repair steps (`fix-check`, `fix-review`, `fix-feedback`)
 
-The runner opened a repair step `R<n>` after a failure (§6.1 budgets: local check and CI share 2, review and QA share 1). `inspect` prints `repair.reason` and `repair.evidence`:
+The runner opened a repair step `R<n>` after a failure (§6.1 budgets: local check and CI share 2, review has 2, QA has 2, counted as consecutive failures at a gate: a pass resets that gate's count; 8 repairs per approved plan is the overall cap; a `fix-feedback` repair uses none). `inspect` prints `repair.reason` and `repair.evidence`:
 
 - **`fix-check`**: a failed local check (`evidence/local-check-<sha7>.json` and `.log`) or CI record (`ci-<sha7>.json`). Read the log and reproduce the failure in the worktree. Fix the cause inside scope.
 - **`fix-review`**: a blocking implementation review (`reviews/impl-review-<head7>.md`, listed in `blockingFindings`), a failed `cp-qa` report (`failedCriteria`), or a failed manual QA record. Fix only the blocking findings or failed criteria, each by its ID. Don't act on observations or non-blocking findings. Don't edit the review or QA report.
+
+- **`fix-feedback`**: late feedback on the open PR (`cp revise`, §6.1). `repair.evidence` lists `feedback/rev-<r>.json`, and `inspect` prints its open items in `repair.items` (`id`, `title`, `detail`, `location`, `status`). Fix each open item and only those: no refactors, no neighboring fixes. Report every open item in the handoff with `--feedback "<FB-id>=<fixed|deferred|out-of-scope>=<detail>"` (repeatable; for `deferred` write `<FB-id>=deferred=<detail>=<cites>`):
+  - `fixed`: this diff addresses the item. Name the file and the behavior in the detail.
+  - `deferred`: the fix would contradict an approved plan line or an AC. Quote that line in `cites`. Don't implement it.
+  - `out-of-scope`: the fix needs paths outside the plan scope. Don't touch those paths; the scope gate still applies to everything you change.
+
+  If every item is `deferred` or `out-of-scope`, change nothing in the worktree and hand off `completed` with an empty diff; the runner routes it like a `needs-replan`. If at least one item is `fixed`, the diff can't be empty. A feedback repair uses no budget.
 
 Repair steps have no Progress rows. Run `check` without arguments to run the profile's `full_check`, or with `--command` for a narrower reproduction plus a final `full_check`. Name every finding or failure you fixed in the summary (`F2: …`, `AC-3: …`). If the fix needs a different technical approach than the plan, stop with `needs-replan`. If it needs a product change, stop with `product-decision`.
 
@@ -136,7 +143,7 @@ When the step can't be completed in this attempt, write a `blocked` handoff (§7
 
 | Code | When | What the runner does |
 | --- | --- | --- |
-| `needs-replan` | Structural mismatch, or a repair that needs a different plan (§3, §5) | Returns the run to `planning`. The plan approval, reviews, QA, and CI are invalidated (§6.1). Checkpoints bound to the old plan hash stop counting. |
+| `needs-replan` | Structural mismatch, or a repair that needs a different plan (§3, §5) | Returns the run to `planning`. The plan approval, reviews, QA, and CI are invalidated (§6.1). Checkpoints of phases that keep their ID carry forward when the new plan is approved. |
 | `checks-failing` | `check` reports `stop-checks-failing` | Blocks for the operator, who can fix, re-plan, or clear and retry |
 | `question-open` | You saved a question with `ask` | Blocks until a human runs `cp answer`, then `cp resume --clear` and `cp start <id> implement` (mode `resume`) |
 | `preflight-missing` | A required command can't run in the worktree (§2) | Blocks for the operator, who fixes the environment or the profile |
@@ -157,7 +164,9 @@ node <skill-dir>/scripts/cp-implement.mjs handoff --id <id> --status blocked --b
 
 The script computes the actual diff exactly as the gate does and puts it in `changedFiles`. It hashes `plan.md` with the runner's normalized plan hash, so flipped rows don't change it. It lists the inputs (the plan, the snapshot, repair evidence, the ledger, and lessons) and the outputs (the plan and the check evidence). It copies the last round into `targetedChecksReportedByAgent` and pre-validates everything with the runner's own validator. `completed` refuses while any of these hold: unflipped or failing rows, code changed after the last round, an open blocking question, an open deliberate break, a prohibited or protected path, an edit to the worktree's change folder, or a moved worktree HEAD. Fix the cause. Don't work around it.
 
-**Summary**: the outcome in one sentence; the rows that passed (`1.1, 1.2`) and the ACs this step evidences; every `ADAPT:` line; the deliberate-break result if you ran one; any `requires_approval` file and why; the Manual rows left for humans; and for a repair, each fixed finding by ID.
+For a `fix-feedback` repair add one `--feedback "…"` per open item (§5). The script refuses a `completed` handoff that skips an item, a `deferred` without `cites`, or a diff that doesn't match the outcomes.
+
+**Summary**: the outcome in one sentence; the rows that passed (`1.1, 1.2`) and the ACs this step evidences; every `ADAPT:` line; the deliberate-break result if you ran one; any `requires_approval` file and why; the Manual rows left for humans; and for a repair, each fixed finding or feedback item by ID.
 
 For a handoff repair pass (`inspect` case `handoff-repair`), re-run the same command with `--repair`. The runner checks that nothing but the handoff changed.
 

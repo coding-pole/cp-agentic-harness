@@ -352,6 +352,9 @@ function findingMd(f) {
   if (f.carried) lines.push(`- **Carried from**: ${f.carried}`);
   lines.push(`- **Detail**: ${f.detail || "evidence at the head"}`, `- **Fix**: ${f.fix || "one-line fix"}`);
   if (f.decidedBy) lines.push(`- **Decided by**: ${f.decidedBy}`);
+  const blockingF = f.severity === "CRITICAL" || (f.severity === "WARNING" && (f.decision || "PENDING") === "PENDING");
+  const route = f.route === undefined ? (blockingF ? "code" : null) : f.route;
+  if (route) lines.push(`- **Fix route**: ${route}`);
   lines.push(`- **Decision**: ${f.decision || "PENDING"}`, "");
   return lines.join("\n");
 }
@@ -406,7 +409,7 @@ ${ins.mechanical.map((m) => `| ${m.id} ${m.name} | ${m.status} | ${m.details.sli
 ## Prior Findings
 
 ${prior}
-
+${o.feedback ? `\n## Feedback Items\n\n| ID | Status | Evidence |\n|----|--------|----------|\n${o.feedback.map((f) => `| ${f.id} | ${f.status} | ${f.evidence ?? "src/math.js:2"} |`).join("\n")}\n` : ""}
 ## Findings
 
 ${findings.length ? findings.map(findingMd).join("\n") : "None.\n"}`;
@@ -815,4 +818,82 @@ test("QA evidence comes from the runner's records: an accepted ui-qa pass in its
   } finally {
     fx.cleanup();
   }
+});
+
+test("feedback items (cp revise): cp-implement fixes them, the review must account for each fixed item, the runner verifies them", async () => {
+  const fx = fixture();
+  try {
+    await toPrChecks(fx);
+    ok(cp(fx, ["revise", ID, "--by", "Pat", "--reason", "late review", "--source", "code-review", "--items", (() => { const p = join(fx.base, "items.json"); writeFileSync(p, JSON.stringify([{ title: "sum accepts strings", detail: "2 + 3 concatenates", location: "src/math.js:2" }, { title: "product has no test for zero", detail: "" }])); return p; })()]));
+    ok(cp(fx, ["start", ID, "implement"]));
+    const ri = impl(fx, "inspect", "--id", ID).out;
+    assert.equal(ri.action, "repair");
+    assert.equal(ri.repair.mode, "fix-feedback");
+    assert.deepEqual(ri.repair.items.map((i) => [i.id, i.status]), [["FB1.1", "open"], ["FB1.2", "open"]]);
+    write(join(fx.wt, "src/math.js"), FIXED_SRC);
+    write(join(fx.wt, "tests/sum.test.mjs"), FIXED_TEST);
+    assert.equal(impl(fx, "check", "--id", ID).out.case, "pass");
+    // The handoff refuses to skip an open item.
+    const bad = impl(fx, "handoff", "--id", ID, "--status", "completed", "--summary", "fixed one", "--feedback", "FB1.1=fixed=sum validates its inputs");
+    assert.equal(bad.out.case, "not-ready");
+    assert.ok(bad.out.problems.some((p) => /FB1\.2/.test(p)));
+    const h = impl(fx, "handoff", "--id", ID, "--status", "completed", "--summary", "FB1.1 fixed, FB1.2 fixed", "--feedback", "FB1.1=fixed=sum validates its inputs", "--feedback", "FB1.2=fixed=zero is covered by the sum tests");
+    assert.equal(h.out.case, "written", JSON.stringify(h.out));
+    assert.equal(h.out.handoff.mode, "fix-feedback");
+    ok(cp(fx, ["gate", ID, "implement"]));
+    assert.deepEqual(JSON.parse(readFileSync(join(fx.dir, "feedback/rev-1.json"), "utf8")).items.map((i) => i.status), ["fixed", "fixed"]);
+    ok(cp(fx, ["verify", ID]));
+    ok(cp(fx, ["publish", ID]));
+    ciGreen(fx, runJson(fx).pr.headSha);
+
+    ok(cp(fx, ["start", ID, "impl-review"]));
+    const ins = tool(fx, "inspect", "--id", ID).out;
+    assert.deepEqual(ins.review.feedback.map((i) => [i.id, i.status]), [["FB1.1", "fixed"], ["FB1.2", "fixed"]]);
+    // check rejects a report that omits a fixed item, lists an unknown one, or verifies without evidence.
+    writeReport(fx, ins, { feedback: [{ id: "FB1.1", status: "verified" }] });
+    assert.ok(tool(fx, "check", "--id", ID).out.errors.some((e) => /must account for FB1\.2/.test(e)));
+    writeReport(fx, ins, {});
+    assert.ok(tool(fx, "check", "--id", ID).out.errors.some((e) => /must account for FB1\.1/.test(e)), "no section at all");
+    writeReport(fx, ins, { feedback: [{ id: "FB1.1", status: "verified" }, { id: "FB1.2", status: "verified", evidence: " " }] });
+    assert.ok(tool(fx, "check", "--id", ID).out.errors.some((e) => /FB1\.2: verified needs evidence/.test(e)));
+    writeReport(fx, ins, { feedback: [{ id: "FB1.1", status: "verified" }, { id: "FB1.2", status: "persists" }] });
+    assert.ok(tool(fx, "check", "--id", ID).out.errors.some((e) => /FB1\.2 persists, so a WARNING/.test(e)));
+    writeReport(fx, ins, { feedback: [{ id: "FB1.1", status: "verified" }, { id: "FB1.2", status: "verified" }] });
+    const c = tool(fx, "check", "--id", ID);
+    assert.equal(c.out.case, "pass", JSON.stringify(c.out));
+    assert.equal(tool(fx, "handoff", "--id", ID, "--status", "completed", "--summary", "APPROVED; FB1.1 and FB1.2 verified").out.case, "written");
+    ok(cp(fx, ["gate", ID, "impl-review"]));
+    assert.deepEqual(JSON.parse(readFileSync(join(fx.dir, "feedback/rev-1.json"), "utf8")).items.map((i) => i.status), ["verified", "verified"]);
+  } finally {
+    fx.cleanup();
+  }
+});
+
+test("Fix route: parsed as fixRoute, required on every blocking finding, rejected when not code or amendment", async () => {
+  const fx = fixture();
+  try {
+    await toPrChecks(fx);
+    ciGreen(fx, runJson(fx).pr.headSha);
+    ok(cp(fx, ["start", ID, "impl-review"]));
+    const ins = tool(fx, "inspect", "--id", ID).out;
+    const crit = { id: "F1", severity: "CRITICAL", title: "plan rule gives a wrong total", dimension: "Spec Conformance", ac: "AC-1" };
+    const obs = { id: "F2", severity: "OBSERVATION", title: "Repeated arithmetic exports", dimension: "Standards & Patterns", standard: "baseline smell — Duplicated Code" };
+    const errs = () => tool(fx, "check", "--id", ID).out.errors || [];
+
+    writeReport(fx, ins, { findings: [{ ...crit, route: null }, obs] });
+    assert.ok(errs().some((e) => /F1: a blocking finding needs "- \*\*Fix route\*\*/.test(e)));
+    writeReport(fx, ins, { findings: [{ ...crit, route: "maybe" }, obs] });
+    assert.ok(errs().some((e) => /F1: Fix route must be code or amendment/.test(e)));
+    // A WARNING left PENDING blocks too; a non-blocking finding may omit the field.
+    writeReport(fx, ins, { findings: [{ id: "F1", severity: "WARNING", title: "No input validation", dimension: "Standards & Patterns", standard: "CLAUDE.md — Validate public inputs and throw TypeError", route: null }, obs] });
+    assert.ok(errs().some((e) => /F1: a blocking finding needs "- \*\*Fix route/.test(e)));
+    writeReport(fx, ins, { findings: [{ ...crit, route: "amendment" }, obs] });
+    const c = tool(fx, "check", "--id", ID);
+    assert.equal(c.out.case, "pass", JSON.stringify(c.out));
+    const markdown = await vendored(fx, "markdown.mjs");
+    const rep = markdown.parseReview(readFileSync(join(fx.dir, ins.review.report), "utf8"), "impl");
+    assert.deepEqual(rep.errors, []);
+    assert.equal(rep.findings[0].fixRoute, "amendment");
+    assert.equal(rep.findings[1].fixRoute, null);
+  } finally { fx.cleanup(); }
 });

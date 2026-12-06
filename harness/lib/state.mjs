@@ -10,7 +10,7 @@ import {
 import { toplevel, isPrimaryCheckout, commonDir } from "./git.mjs";
 import { setFrontmatterScalars } from "./markdown.mjs";
 
-export const RUNNER_VERSION = "0.2.0";
+export const RUNNER_VERSION = "0.3.0";
 const HARNESS_DIR = join(dirname(fileURLToPath(import.meta.url)), "..");
 
 let runnerHashCache = null;
@@ -211,6 +211,7 @@ export function newRepairBudgets() {
     checkRepairs: { used: 0, max: 2 },
     reviewRepairs: { used: 0, max: 2 },
     qaRepairs: { used: 0, max: 2 },
+    repairTotal: { used: 0, max: 8 },
   };
 }
 

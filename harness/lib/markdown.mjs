@@ -251,11 +251,41 @@ export function qaStatesLine({ ac, states, errors }) {
  * checkpoint SHAs does not create a new revision; any other edit does.
  */
 export function planRevisionHash(planText) {
+  return revisionHash(normalizePlanText(planText));
+}
+
+/** The plan text with every Progress row normalized to pending and its SHA suffix removed (the basis of the revision hashes). */
+export function normalizePlanText(planText) {
+  return planText.replace(/\r\n?/g, "\n").split("\n").map((l) => {
+    const m = l.match(PROGRESS_ROW);
+    return m ? `- [ ] ${m[2]}.${m[3]} ${m[4]}` : l;
+  }).join("\n");
+}
+
+/**
+ * Revision hash of one phase's plan text: its `## Phase N:` description plus its `### Phase N:` Progress block, with
+ * Progress rows normalized as in planRevisionHash (flipped rows and SHA suffixes do not change it). Returns null when the phase is absent.
+ */
+export function phaseRevisionHash(planText, id) {
+  const n = String(id).replace(/^P/, "");
   const norm = planText.replace(/\r\n?/g, "\n").split("\n").map((l) => {
     const m = l.match(PROGRESS_ROW);
     return m ? `- [ ] ${m[2]}.${m[3]} ${m[4]}` : l;
   }).join("\n");
-  return revisionHash(norm);
+  const { body } = parseFrontmatter(norm);
+  const parts = [];
+  for (const s of sections(body)) {
+    if (new RegExp(`^(?:Phase|Faza) ${n}:`).test(s.title)) parts.push(`## ${s.title}\n${s.text}`);
+    else if (/^Progress$/.test(s.title)) {
+      let cur = null;
+      for (const line of s.text.split("\n")) {
+        const h = line.match(/^### Phase (\d+):/);
+        if (h) cur = h[1] === n;
+        if (cur) parts.push(line);
+      }
+    }
+  }
+  return parts.length ? revisionHash(parts.join("\n").trim() + "\n") : null;
 }
 
 /** Append ` — <sha7>` to the done rows of one phase that carry no SHA yet. */
@@ -293,7 +323,7 @@ export function parseReview(text, kind) {
   for (const l of lines) {
     const h = l.match(/^### (F\d+)\b/);
     if (h) {
-      cur = { id: h[1], severity: null, decision: null };
+      cur = { id: h[1], title: l.replace(/^### F\d+\s*[-—:.]*\s*/, "").trim(), severity: null, decision: null, fixRoute: null };
       findings.push(cur);
       continue;
     }
@@ -303,10 +333,13 @@ export function parseReview(text, kind) {
     if (sv) cur.severity = sv[1];
     const dc = l.match(/^- \*\*Decision\*\*:\s*([A-Za-z_-]+)/);
     if (dc) cur.decision = dc[1].toUpperCase();
+    const fr = l.match(/^- \*\*Fix route\*\*:\s*`?([A-Za-z_-]+)/);
+    if (fr) cur.fixRoute = fr[1].toLowerCase();
   }
   for (const f of findings) {
     if (!f.severity) errors.push(`${f.id}: missing Severity line`);
     if (!f.decision) errors.push(`${f.id}: missing Decision line`);
+    if (kind !== "plan" && f.fixRoute && !["code", "amendment"].includes(f.fixRoute)) errors.push(`${f.id}: Fix route must be code or amendment, got ${f.fixRoute}`);
   }
   const ids = findings.map((f) => f.id);
   if (new Set(ids).size !== ids.length) errors.push("duplicate finding IDs");

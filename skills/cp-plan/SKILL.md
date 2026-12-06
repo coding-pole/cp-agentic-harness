@@ -1,6 +1,6 @@
 ---
 name: cp-plan
-description: Write the Coding Pole implementation plan for a run whose requirements are frozen. It reads the frozen requirements snapshot, the repository profile, and the code at the recorded base commit in the run worktree. It writes context/changes/<change-id>/plan.md and plan-brief.md, with allowed scope, stable step IDs (P<N>, one per phase, each declaring implement or tdd), and a verification method for every AC-n. Technical decisions become saved ledger questions answered through `cp answer`. Product decisions and roadmap changes go back to discovery, and research is proposed for an approver to decide. Writes one handoff per attempt and stops; the runner gates it (I2). Use inside an open `cp start <id> plan` attempt when the operator says "cp-plan", "plan the change", "write the plan", "revise the plan", or "resume planning". Not for unapproved requirements, implementation, or plan review.
+description: Write the Coding Pole implementation plan for a run whose requirements are frozen. It reads the frozen requirements snapshot, the repository profile, and the code at the recorded base commit in the run worktree. It writes context/changes/<change-id>/plan.md and plan-brief.md, with allowed scope, stable step IDs (P<N>, one per phase, each declaring implement or tdd), and a verification method for every AC-n. Technical decisions become saved ledger questions answered through `cp answer`. Product decisions and roadmap changes go back to discovery, and research is proposed for an approver to decide. Writes one handoff per attempt and stops; the runner gates it (I2). Use inside an open `cp start <id> plan` attempt when the operator says "cp-plan", "plan the change", "write the plan", "revise the plan", or "resume planning". Also amends an approved plan in place (`cp start <id> plan --amend`, "amend the plan") when feedback items on an open PR contradict an approved rule. Not for unapproved requirements, implementation, or plan review.
 argument-hint: "<change-id>"
 allowed-tools:
   - Read
@@ -26,6 +26,7 @@ Contracts: Shared Contracts §1 (ownership), §2 (`cp-plan` row), §3 (run layou
   - `plan-history/plan-r<k>.md`, only through `scripts/cp-plan.mjs inspect`, which keeps a plan that passed I2 before you revise it
   - `discovery/questions.json`, only through `scripts/cp-plan.mjs ask`, which appends
   - `handoffs/plan-a<n>.json`, only through `scripts/cp-plan.mjs handoff`
+  - In amend mode (§1a): `amendments/A<n>.json`, `amendments/A<n>.md` and `amendments/A<n>.requirements.md`. Never `amendments/A<n>.base-plan.md`, which the runner writes.
 
   Never touch `run.json`, `events.jsonl`, `change.md`, `approvals/`, `handoff*/`, `requirements/`, `reviews/`, `research.md`, `context/foundation/` (including the roadmap), `.cp/`, or any other change's folder.
 - **The worktree is read-only.** Read code at the base commit in the run worktree (`baseline.worktree` from `inspect`). Don't edit, stage, commit, check out, or run code-generating commands there. Read-only commands such as `git log`, `git grep`, or listing scripts are fine. Running the test suite is not needed to plan. If you do run a command to confirm it exists, it must leave the worktree clean. `check` refuses a dirty worktree.
@@ -51,6 +52,7 @@ It prints one JSON object. It writes nothing, except that it keeps a copy of a p
 | --- | --- | --- |
 | `ready` | `draft` | First attempt: go to §2. |
 | `ready` | `resume-question` | A blocking question you saved earlier in this attempt is still open. Go to §4 at `ledger.firstOpenBlocking`. Don't re-ask resolved questions. Their answers are in `ledger.resolved`. |
+| `ready` | `amend` | The attempt was started with `--amend`: the approved plan changes in place for deferred feedback items. Go to §1a. |
 | `ready` | `revise` | A plan or an earlier handoff exists. Read `plan.md`, then the reason for the revision: `review.findings` (the latest `cp-plan-review` report, when it reviewed an earlier hash), `lastRejection.note` (the approver's reason), `lastGateReturn.reasons` (I2 errors), and `priorHandoffs`. Check `research.declined`, and read `research.md` if it exists. Then go to §2, keeping step IDs stable (§6). |
 | `handoff-repair` | `repair-handoff` | The runner rejected the handoff once. Fix only the handoff, as in §8, with `--repair`. Change no other file. |
 | `stale-requirements`, `profile-drift`, `worktree-missing`, `worktree-not-at-base` | `blocked-handoff` | Go to §7 with the printed `blocker` and `clearedBy`. |
@@ -58,7 +60,19 @@ It prints one JSON object. It writes nothing, except that it keeps a copy of a p
 
 When `lightRoute` is set, plan against the provisional requirements snapshot. List exact file paths in the allowed and approval-required scope and map each acceptance criterion to an observable check. Use as many steps as the bounded work needs. If planning discovers broader work or a product, architecture, sequencing, or research decision, write a blocked handoff with `full-route-required=<reason>`. The runner returns to the full baseline. The operator decides on a valid light plan and its requirements together.
 
-Keep `snapshot`, `baseline`, `profile`, `research`, `ledger`, `plan.nextRevision`, and `attempt.handoffFile`. You need them later.
+Keep `snapshot`, `baseline`, `profile`, `research`, `ledger`, `plan.nextRevision`, and `attempt.handoffFile`. You need them later. In amend mode also keep `amendment`.
+
+## 1a · Amend mode
+
+`inspect` prints `action: amend` and `amendment` when the operator ran `cp start <id> plan --amend`. The run has an approved plan with checkpoints; one or more feedback items were `deferred` because the approved plan contradicts their fix. The runner asked the product question for each item and the human answered it. Your job is the smallest change to the approved plan that lets those items be fixed.
+
+1. **Read** `amendment.items` (title, detail, `cites`, and the recorded `question.answer`: the human's answer is the new rule, never your own guess), `amendment.lastRejection` when an earlier draft was rejected (its note says what to change), `amendment.files.basePlan` (the plan as it was when the amendment opened), the current `plan.md` and the frozen requirements. `inspect` keeps the gated plan in `plan-history/`, so step IDs stay stable.
+2. **Edit `plan.md` only where the new rule needs it.** Keep every step ID, phase name and Progress row title. Add new phases above the highest number used, with pending rows; leave flipped rows and SHAs of existing phases alone. Do not touch Exclusions, the Outcome, the PRD or the roadmap, do not add research, and do not widen scope beyond the globs you declare.
+3. **Write the declaration:** `amendments/A<n>.json` (start from `amendment.template`), `amendments/A<n>.md` for the human, and, when an AC's text changes, `amendments/A<n>.requirements.md`. Formats: `references/plan-format.md` ("Amend an approved plan"). Each changed rule is `old` (quoted verbatim from the current plan, with its location) → `new`.
+4. **Check:** `node <skill-dir>/scripts/cp-plan.mjs check --id <id>`. In amend mode it runs the runner's amendment checks: every error that begins `refused, the full replanning route applies` means the amendment is not eligible. Then do not force it: write `handoff --status blocked --blocker "needs-replan=<why an amendment cannot express this>"`. The runner takes the full replanning route.
+5. **Handoff:** `handoff --status completed` as in §8. It lists `amendments/A<n>.*` as outputs. I2 (amend mode) either offers the amendment to the human for approval (or to a fresh `cp-plan-review` first when the profile sets `amendments.review: fresh`) or refuses it.
+
+The amendment approval only confirms the written rule: the human already answered the question. Never approve, and never record the amendment decision yourself.
 
 ## 2 · Read the inputs
 
@@ -161,6 +175,7 @@ Some problems mean you can't produce a valid plan. For those, write a `blocked` 
 | `roadmap-change` | The work needs a different sequence or priority | Save it as a blocking question with `ask` | Returns the run to `sequencing`: the slice selection is cancelled, the snapshot and plan are kept as history, and after implementation started `cp retire` comes before the next freeze. Next: `cp start <id> roadmap`, then cp-ticket and a new approval |
 | `stale-requirements` | `inspect` case: the ticket changed after approval | — | Blocks. The operator restores the ticket, or clears the block and approves the new revision. |
 | `profile-drift`, `worktree-missing`, `worktree-not-at-base` | `inspect` cases | — | Blocks with the `clearedBy` from `inspect`, which you put in the report |
+| `needs-replan` | Amend mode only: the change cannot be expressed as a small, declared amendment (§1a) | Say why in the summary | The amendment is refused: the plan pin is cleared and the full replanning route applies (`cp start <id> plan`); checkpoints of unchanged phases carry forward when the new plan is approved |
 | `infeasible` | The ACs can't be met within the repository's constraints (for example, a required capability doesn't exist and adding it is out of scope) | Explain it with `path:line` evidence in the summary | Blocks for the operator |
 
 ## 8 · Write the handoff
@@ -213,6 +228,6 @@ For a `stop` case without a handoff, print the first line, `detail`, and `cleare
 
 - It doesn't create the change, approve requirements, or change the product contract (`cp-new`, `cp-ticket`, and `cp approve`).
 - It doesn't review its own plan. That's `cp-plan-review` in a fresh session.
-- It doesn't implement, commit, or flip Progress rows (`cp-implement` and `cp-tdd`, then the runner's checkpoint).
+- It doesn't approve an amendment or record its decision. It doesn't implement, commit, or flip Progress rows (`cp-implement` and `cp-tdd`, then the runner's checkpoint).
 - It doesn't edit the roadmap or `change.md` status. The runner owns lifecycle state.
 - It doesn't copy a next-step command to the clipboard. The runner's `next` hint replaces that.

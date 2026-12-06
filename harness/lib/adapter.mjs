@@ -66,6 +66,11 @@ export class GithubAdapter {
     run("gh", ["pr", "ready", String(number), "--repo", repo]);
   }
 
+  /** Withdraw readiness (D-10): a ready PR becomes a draft again. */
+  markDraft({ repo, number }) {
+    run("gh", ["pr", "ready", String(number), "--repo", repo, "--undo"]);
+  }
+
   viewPr({ repo, number }) {
     const p = JSON.parse(run("gh", ["pr", "view", String(number), "--repo", repo, "--json", "number,state,headRefOid,mergeCommit,isDraft,url"]));
     return { number: p.number, state: p.state.toLowerCase(), headRefOid: p.headRefOid, isDraft: p.isDraft, url: p.url };
@@ -158,6 +163,13 @@ export class FakeAdapter {
     return this.op("markReady", { repo, number }, (s) => {
       const p = s.prs.find((x) => x.number === number);
       p.isDraft = false;
+    });
+  }
+
+  markDraft({ repo, number }) {
+    return this.op("markDraft", { repo, number }, (s) => {
+      const p = s.prs.find((x) => x.number === number);
+      p.isDraft = true;
     });
   }
 

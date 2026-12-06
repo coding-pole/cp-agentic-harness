@@ -45,8 +45,42 @@
         "initial",
         "fix-check",
         "fix-review",
+        "fix-feedback",
         "resume"
       ]
+    },
+    "feedbackOutcomes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "item",
+          "outcome",
+          "detail"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "item": {
+            "type": "string",
+            "pattern": "^FB[1-9][0-9]*\\.[1-9][0-9]*$"
+          },
+          "outcome": {
+            "enum": [
+              "fixed",
+              "deferred",
+              "out-of-scope"
+            ]
+          },
+          "cites": {
+            "type": "string",
+            "minLength": 1
+          },
+          "detail": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
     },
     "inputs": {
       "type": "array",

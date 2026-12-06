@@ -63,6 +63,35 @@
     "adopted": {
       "type": "boolean"
     },
+    "phaseHash": {
+      "$ref": "#/definitions/sha256"
+    },
+    "requirementsHash": {
+      "$ref": "#/definitions/sha256"
+    },
+    "carried": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "planHash",
+          "approval"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "planHash": {
+            "$ref": "#/definitions/sha256"
+          },
+          "approval": {
+            "type": "string",
+            "minLength": 1
+          },
+          "requirementsHash": {
+            "$ref": "#/definitions/sha256"
+          }
+        }
+      }
+    },
     "at": {
       "$ref": "#/definitions/isoTime"
     },

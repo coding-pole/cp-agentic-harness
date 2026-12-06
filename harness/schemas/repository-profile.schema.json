@@ -37,6 +37,17 @@
         }
       }
     },
+    "amendments": {
+      "type": "object",
+      "properties": {
+        "review": {
+          "enum": [
+            "none",
+            "fresh"
+          ]
+        }
+      }
+    },
     "capabilities": {
       "type": "object",
       "required": [

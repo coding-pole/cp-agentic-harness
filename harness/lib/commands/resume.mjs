@@ -10,6 +10,9 @@ import { cmdGateSkill, finalizeCheckpoint, nextHint, reconcileLightApproval, STE
 import { cmdPublish, cmdReady } from "./pr.mjs";
 import { cmdRetire } from "./retire.mjs";
 import { reconcileFreeze, openBlockingQuestions } from "./discovery.mjs";
+import { reconcileRevision } from "./revise.mjs";
+import { revisionSummary } from "../revision-summary.mjs";
+import { reconcileAmendment, amendmentSummary } from "./amend.mjs";
 
 function abandon(ctx, a, why) {
   a.finishedAt = nowIso();
@@ -49,7 +52,7 @@ export function cmdResume(ctx, opts = {}) {
       return result("resume", "pass", { reasons: [`cleared ${b.code}`], next: nextHint(ctx) });
     }
     // §8 rule 2: A requirements approval that was recorded but never frozen is completed against its recorded hashes.
-    const frozen = reconcileLightApproval(ctx) || reconcileFreeze(ctx);
+    const frozen = reconcileLightApproval(ctx) || reconcileFreeze(ctx) || reconcileAmendment(ctx) || reconcileRevision(ctx, null);
     if (frozen) return frozen;
     return result("resume", "pass", { reasons: ["no unfinished attempt; state is consistent"], next: nextHint(ctx) });
   }
@@ -102,6 +105,7 @@ export function cmdResume(ctx, opts = {}) {
     }
     case "push":
     case "pr": {
+      if (a.details?.revise) { const rv = reconcileRevision(ctx, a); if (rv) return rv; }
       if (ctx.run.stage === "publishing") return cmdPublish(ctx);
       // Ready flow: re-run idempotently.
       abandon(ctx, a, "ready flow re-runs");
@@ -137,9 +141,10 @@ export function cmdStatus(ctx) {
   return {
     gate: "status", result: "pass", code: null, reasons: [], evidence: [],
     next: nextHint(ctx),
+    revision: revisionSummary(ctx),
     run: {
       changeId: r.changeId, title: r.title, stage: r.stage, status: r.status, currentStep: r.currentStep,
-      blocker: r.blocker, attempt: r.attempt, budgets: r.budgets, pins: r.pins, pr: r.pr, repair: r.repair,
+      blocker: r.blocker, attempt: r.attempt, budgets: r.budgets, pins: r.pins, pr: r.pr, repair: r.repair, amendment: amendmentSummary(ctx),
       worktree: r.worktree.path, killSwitch: ks.global || ks.changes[r.changeId] || null,
     },
   };

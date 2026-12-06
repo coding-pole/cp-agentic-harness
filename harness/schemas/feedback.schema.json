@@ -1,0 +1,267 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "feedback/rev-<r>.json (Shared Contracts §4, D-10)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "changeId",
+    "revision",
+    "by",
+    "source",
+    "reason",
+    "items",
+    "prNumber",
+    "prHead",
+    "codeTree",
+    "planHash",
+    "withdrewReadiness",
+    "at"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": 1
+    },
+    "changeId": {
+      "$ref": "#/definitions/changeId"
+    },
+    "revision": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "by": {
+      "type": "string",
+      "minLength": 1
+    },
+    "initiatedBy": {
+      "enum": [
+        "human",
+        "agent"
+      ]
+    },
+    "source": {
+      "enum": [
+        "human",
+        "code-review",
+        "impl-review",
+        "ci",
+        "qa",
+        "other",
+        "amendment"
+      ]
+    },
+    "reason": {
+      "type": "string",
+      "minLength": 1
+    },
+    "items": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/definitions/item"
+      }
+    },
+    "prNumber": {
+      "anyOf": [
+        {
+          "type": "integer",
+          "minimum": 1
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "prHead": {
+      "anyOf": [
+        {
+          "$ref": "#/definitions/gitSha"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "codeTree": {
+      "anyOf": [
+        {
+          "$ref": "#/definitions/sha256"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "planHash": {
+      "anyOf": [
+        {
+          "$ref": "#/definitions/sha256"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "withdrewReadiness": {
+      "type": "boolean"
+    },
+    "repairStep": {
+      "type": "string",
+      "pattern": "^R[1-9][0-9]*$"
+    },
+    "appends": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "by",
+          "reason",
+          "at",
+          "items"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "by": {
+            "type": "string",
+            "minLength": 1
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1
+          },
+          "source": {
+            "enum": [
+              "human",
+              "code-review",
+              "ci",
+              "qa",
+              "other"
+            ]
+          },
+          "at": {
+            "$ref": "#/definitions/isoTime"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    },
+    "at": {
+      "$ref": "#/definitions/isoTime"
+    },
+    "relay": {
+      "type": "object"
+    },
+    "amendment": {
+      "type": "string",
+      "pattern": "^A[1-9][0-9]*$"
+    }
+  },
+  "definitions": {
+    "sha256": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "gitSha": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{40}$"
+    },
+    "changeId": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$"
+    },
+    "isoTime": {
+      "type": "string",
+      "minLength": 10
+    },
+    "item": {
+      "type": "object",
+      "required": [
+        "id",
+        "title",
+        "detail",
+        "status"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^FB[1-9][0-9]*\\.[1-9][0-9]*$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1
+        },
+        "detail": {
+          "type": "string"
+        },
+        "location": {
+          "type": "string",
+          "minLength": 1
+        },
+        "status": {
+          "enum": [
+            "open",
+            "fixed",
+            "verified",
+            "persists",
+            "deferred",
+            "out-of-scope",
+            "dropped",
+            "amended"
+          ]
+        },
+        "step": {
+          "type": "string",
+          "pattern": "^R[1-9][0-9]*$"
+        },
+        "commit": {
+          "$ref": "#/definitions/gitSha"
+        },
+        "cites": {
+          "type": "string",
+          "minLength": 1
+        },
+        "outcomeDetail": {
+          "type": "string",
+          "minLength": 1
+        },
+        "verifiedTree": {
+          "$ref": "#/definitions/sha256"
+        },
+        "report": {
+          "type": "string",
+          "minLength": 1
+        },
+        "droppedBy": {
+          "type": "string",
+          "minLength": 1
+        },
+        "droppedReason": {
+          "type": "string",
+          "minLength": 1
+        },
+        "questionId": {
+          "type": "string",
+          "pattern": "^Q-[0-9]+$"
+        },
+        "amendedBy": {
+          "type": "string",
+          "pattern": "^A[1-9][0-9]*$"
+        },
+        "successor": {
+          "type": "string",
+          "pattern": "^FB[1-9][0-9]*\\.[1-9][0-9]*$"
+        },
+        "from": {
+          "type": "string",
+          "pattern": "^FB[1-9][0-9]*\\.[1-9][0-9]*$"
+        }
+      }
+    }
+  }
+}

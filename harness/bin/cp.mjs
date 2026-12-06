@@ -10,8 +10,10 @@ import { cmdResume, cmdStatus, cmdBlock, cmdHash, cmdKill } from "../lib/command
 import { cmdRetire } from "../lib/commands/retire.mjs";
 import { cmdLight } from "../lib/commands/light.mjs";
 import { cmdDecision, cmdDecide } from "../lib/commands/decision.mjs";
+import { revisionLines } from "../lib/revision-summary.mjs";
+import { cmdRevise } from "../lib/commands/revise.mjs";
 
-const BOOLEAN = new Set(["reject", "ticket-only", "manual", "abandon", "clear", "json", "help"]);
+const BOOLEAN = new Set(["reject", "ticket-only", "manual", "abandon", "clear", "json", "help", "amend", "dry-run"]);
 
 function parseArgs(argv) {
   const pos = [], opts = {};
@@ -33,6 +35,7 @@ const USAGE = `cp ${RUNNER_VERSION} — gate runner for cp-workflow@1
   cp new <id> --source ticket:<ref>|spec:<path>|idea:<text> [--title T] [--repo owner/repo]
   cp light <id> --kind tweak|rename|ui|test --reason "<why the scope and verification are clear>"
   cp status <id>                         cp hash <id> <path>
+  cp start <id> plan --amend             draft a plan amendment for deferred feedback items (D-10)
   cp start <id> <step> [P<N>]            steps: shape prd roadmap ticket research plan plan-review implement tdd impl-review qa
                                          onboard tech-stack bootstrap  (entry: onboarding-required route)
   cp gate <id> baseline|entry|<step>     cp checkpoint <id>
@@ -40,11 +43,14 @@ const USAGE = `cp ${RUNNER_VERSION} — gate runner for cp-workflow@1
   cp decide <id> --key K --response approve|reject|answer|pass|fail --by "<name>" [--text "…"] [--ticket-only]
                                          record the human's reply (relayed by the agent); refuses a stale key, never records twice
   cp answer <id> <Q-n> --answer "…" --by "<name>"
-  cp approve <id> prd|requirements|plan|light-plan|research|budget-override|scope-extension --approver "<name>"
+  cp approve <id> prd|requirements|plan|light-plan|research|budget-override|scope-extension|amendment --approver "<name>"
              [--reject [--ticket-only]] [--note …] [--counter X --increment N] [--scope "glob,glob"]
   cp verify <id>   cp publish <id>   cp ci <id>   cp ready <id>
   cp qa-env <id> up|down                 cp qa <id> --manual --ac AC-n --result pass|fail --by "<name>"
   cp block <id> --code C --detail "…"    cp resume <id> [--clear] [--abandon]
+  cp revise <id> --by "<name>|agent" --reason "<summary>" [--source human|code-review|ci|qa|other] [--items file.json] [--dry-run]
+                                         feedback on an open PR (pr-checks, ready-for-human-approval): same run, same PR, no budget used
+  cp revise <id> --drop FB1.2[,…] --by "<name>" --reason "<why>" [--dry-run]   a human drops a feedback item that will not be acted on
   cp retire <id> [--reason "…"] [--by "<name>"]   (after a return to discovery that followed implementation, §6.1)
   cp close <id> [--abandon --reason "…"] cp disable [<id>] [--reason …]   cp enable [<id>]
 
@@ -59,7 +65,7 @@ async function dispatch(cmd, pos, opts) {
     case "light": { const ctx = load(); assertEnabled(root, id); return cmdLight(ctx, opts); }
     case "status": return cmdStatus(load());
     case "hash": return cmdHash(load(), pos[1]);
-    case "start": return cmdStart(load(), pos[1], pos[2]);
+    case "start": return cmdStart(load(), pos[1], pos[2], opts);
     case "gate": {
       const ctx = load();
       if (pos[1] === "baseline") { assertEnabled(root, id); return gateBaseline(ctx); }
@@ -83,6 +89,7 @@ async function dispatch(cmd, pos, opts) {
     case "block": return cmdBlock(load(), opts);
     case "resume": return cmdResume(load(), opts);
     case "close": return cmdClose(load(), opts);
+    case "revise": return cmdRevise(load(), opts);
     case "retire": return cmdRetire(load(), opts);
     case "disable": return cmdKill(root, id, true, opts, RunCtx);
     case "enable": return cmdKill(root, id, false, opts, RunCtx);
@@ -103,6 +110,7 @@ function print(out, opts, ctxState) {
   for (const r of out.reasons || []) lines.push(`  - ${r}`);
   for (const q of out.qaStates || []) lines.push(`  ${qaStatesLine(q)}`);
   if (out.decision) lines.push(JSON.stringify(out.decision, null, 2).split("\n").map((l) => "  " + l).join("\n"));
+  if (out.revision) lines.push(...revisionLines(out.revision).map((l) => "  " + l));
   if (out.run) lines.push(JSON.stringify(out.run, null, 2).split("\n").map((l) => "  " + l).join("\n"));
   if (ctxState?.stage) lines.push(`  stage: ${ctxState.stage} · status: ${ctxState.status}`);
   if (out.next) lines.push(`  next: ${out.next}`);
