@@ -12,7 +12,7 @@ import { cmdRetire } from "./retire.mjs";
 import { reconcileFreeze, openBlockingQuestions } from "./discovery.mjs";
 import { reconcileRevision } from "./revise.mjs";
 import { revisionSummary } from "../revision-summary.mjs";
-import { reconcileAmendment, amendmentSummary } from "./amend.mjs";
+import { reconcileAmendment, reconcileLegacyCarry, amendmentSummary } from "./amend.mjs";
 
 function abandon(ctx, a, why) {
   a.finishedAt = nowIso();
@@ -52,7 +52,7 @@ export function cmdResume(ctx, opts = {}) {
       return result("resume", "pass", { reasons: [`cleared ${b.code}`], next: nextHint(ctx) });
     }
     // §8 rule 2: A requirements approval that was recorded but never frozen is completed against its recorded hashes.
-    const frozen = reconcileLightApproval(ctx) || reconcileFreeze(ctx) || reconcileAmendment(ctx) || reconcileRevision(ctx, null);
+    const frozen = reconcileLightApproval(ctx) || reconcileFreeze(ctx) || reconcileAmendment(ctx) || reconcileLegacyCarry(ctx) || reconcileRevision(ctx, null);
     if (frozen) return frozen;
     return result("resume", "pass", { reasons: ["no unfinished attempt; state is consistent"], next: nextHint(ctx) });
   }

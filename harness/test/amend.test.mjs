@@ -508,11 +508,12 @@ test("a crash after the amendment is saved repair-pending (stage still plan-appr
   assert.equal(events(fx).filter((e) => e.type === "AMENDMENT_APPLIED").length, 1, "applied once");
 }));
 
-test("a checkpoint made under other requirements, or without a recorded requirements hash, is not carried by an amendment", withFixture((fx) => {
+test("a checkpoint made under other requirements is not carried by an amendment; one without a recorded requirements hash is recovered from the event log (0.3.1)", withFixture((fx) => {
   toAmendmentQuestion(fx);
   answerQuestion(fx);
   const p1 = readJ(fx, "evidence/checkpoints/P1.json");
-  assert.equal(p1.requirementsHash, run(fx).pins.requirements, "recorded at checkpoint time");
+  const r0 = run(fx).pins.requirements;
+  assert.equal(p1.requirementsHash, r0, "recorded at checkpoint time");
   writeFileSync(join(fx.dir, "evidence/checkpoints/P1.json"), JSON.stringify({ ...p1, requirementsHash: `sha256:${"0".repeat(64)}` }));
   const p2 = readJ(fx, "evidence/checkpoints/P2.json");
   delete p2.requirementsHash;
@@ -520,10 +521,132 @@ test("a checkpoint made under other requirements, or without a recorded requirem
   assert.equal(toProposal(fx).code, 0);
   const d = cp(fx, ["decision", ID]).out.decision;
   ok(cp(fx, ["decide", ID, "--key", d.key, "--response", "approve", "--by", "Pat"]));
-  assert.deepEqual(events(fx).filter((e) => e.type === "CHECKPOINT_CARRIED").map((e) => e.step), []);
+  assert.deepEqual(events(fx).filter((e) => e.type === "CHECKPOINT_CARRIED").map((e) => e.step), ["P2"]);
   const skipped = events(fx).find((e) => e.type === "CHECKPOINT_CARRY_SKIPPED").reasons.join("\n");
   assert.match(skipped, /P1 was made under other requirements/);
-  assert.match(skipped, /P2 has no recorded requirements hash/);
+  const p2After = readJ(fx, "evidence/checkpoints/P2.json");
+  assert.equal(p2After.requirementsHash, r0, "the snapshot in force at P2's checkpoint commit, written back");
+  assert.match(p2After.recovered.requirementsHash, /FROZEN/);
+}));
+
+// ---------------------------------------------------------------- 0.3.1: legacy (pre-0.3.0) checkpoints
+
+/** Make checkpoints look as a 0.2.x runner wrote them: planHash only, no requirementsHash or phaseHash. */
+function legacyize(fx, ids = ["P1", "P2"]) {
+  for (const id of ids) {
+    const f = join(fx.dir, `evidence/checkpoints/${id}.json`);
+    const rec = JSON.parse(readFileSync(f, "utf8"));
+    delete rec.requirementsHash;
+    delete rec.phaseHash;
+    delete rec.recovered;
+    writeFileSync(f, JSON.stringify(rec, null, 2));
+  }
+}
+/** skillAmend always adds a line to Phase 2; this takes it out again, so the amendment changes only the Overview rule. */
+const KEEP_PHASES = (t) => t.replace("Skill: implement\n\nCold start: a user with little history gets the cold-start state, not an overload flag.\n", "Skill: implement\n");
+const carriedSteps = (fx) => events(fx).filter((e) => e.type === "CHECKPOINT_CARRIED").map((e) => e.step);
+function approveAmendment(fx) {
+  const d = cp(fx, ["decision", ID]).out.decision;
+  assert.equal(d.kind, "approval");
+  return ok(cp(fx, ["decide", ID, "--key", d.key, "--response", "approve", "--by", "Pat"]));
+}
+/** Rewrite events.jsonl line by line. */
+function editEvents(fx, fn) {
+  const p = join(fx.dir, "events.jsonl");
+  const lines = readFileSync(p, "utf8").trim().split("\n").map((l) => JSON.parse(l));
+  writeFileSync(p, `${lines.map(fn).filter(Boolean).map((e) => JSON.stringify(e)).join("\n")}\n`);
+}
+
+test("0.3.1 regression: an amendment over legacy checkpoints, same requirements and phase text, carries every phase and opens the R step", withFixture((fx) => {
+  toAmendmentQuestion(fx);
+  answerQuestion(fx);
+  legacyize(fx);
+  assert.equal(toProposal(fx, { acs: false, affected: [], planEdit: KEEP_PHASES }).code, 0);
+  const a = approveAmendment(fx);
+  const r = run(fx);
+  assert.deepEqual(carriedSteps(fx), ["P1", "P2"]);
+  assert.equal(events(fx).filter((e) => e.type === "CHECKPOINT_CARRY_SKIPPED").length, 0);
+  assert.equal(r.stage, "implementing");
+  assert.equal(r.amendment, null, "the R step is open");
+  assert.equal(r.repair.step, "R2");
+  assert.equal(r.currentStep, "R2");
+  assert.match(a.out.next, new RegExp(`^cp start ${ID} implement\\b`));
+  for (const cmd of [["status", ID], ["resume", ID], ["decision", ID]]) assert.equal(cp(fx, cmd).out.next, `cp start ${ID} implement R2`, cmd[0]);
+  for (const id of ["P1", "P2"]) {
+    const rec = readJ(fx, `evidence/checkpoints/${id}.json`);
+    assert.equal(rec.requirementsHash, r.pins.requirements);
+    assert.match(rec.phaseHash, /^sha256:[0-9a-f]{64}$/);
+    assert.match(rec.recovered.requirementsHash, /^events\.jsonl line \d+ \(FROZEN handoff\); agrees with amendments\/A1\.base-plan\.md/);
+    assert.equal(rec.recovered.phaseHash, "amendments/A1.base-plan.md");
+    assert.equal(rec.carried.at(-1).planHash, r.pins.plan);
+  }
+  assert.ok(events(fx).filter((e) => e.type === "CHECKPOINT_CARRIED").every((e) => e.recovered?.phaseHash === "amendments/A1.base-plan.md"));
+  ok(cp(fx, ["start", ID, "implement", "R2"]));
+}));
+
+test("0.3.1 regression: a legacy checkpoint made under requirements that really changed is still skipped", withFixture(async (fx) => {
+  toAmendmentQuestion(fx);
+  answerQuestion(fx);
+  legacyize(fx);
+  const r0 = run(fx).pins.requirements;
+  assert.equal(toProposal(fx, { acs: false, affected: [], planEdit: KEEP_PHASES }).code, 0);
+  const { RunCtx } = await import("../lib/state.mjs");
+  const { carryCheckpoints } = await import("../lib/commands/steps.mjs");
+  const ctx = new RunCtx(fx.repo, ID).load();
+  ctx.run.pins.plan = hashOf(fx, "plan.md");
+  ctx.run.pins.requirements = `sha256:${"e".repeat(64)}`; // the snapshot in force now is not the one P1 and P2 were built under
+  const c = carryCheckpoints(ctx, ctx.run.amendment.basePlan, "approvals/099-amendment.json");
+  assert.deepEqual([...c], []);
+  assert.deepEqual(c.skipped, ["P1 was made under other requirements: re-implement", "P2 was made under other requirements: re-implement"]);
+  assert.equal(readJ(fx, "evidence/checkpoints/P1.json").requirementsHash, r0, "the recovered fact is recorded, the carry is not");
+  assert.equal(readJ(fx, "evidence/checkpoints/P1.json").carried, undefined);
+}));
+
+test("0.3.1 regression: without event evidence of the snapshot a legacy checkpoint is skipped; once the evidence is back, cp resume recovers the stuck run once", withFixture((fx) => {
+  toAmendmentQuestion(fx);
+  answerQuestion(fx);
+  legacyize(fx);
+  assert.equal(toProposal(fx, { acs: false, affected: [], planEdit: KEEP_PHASES }).code, 0);
+  // The event log lacks the snapshot (FROZEN without its requirements hash): nothing can be shown, so nothing carries.
+  const hidden = [];
+  editEvents(fx, (e) => { if (e.type === "FROZEN") { hidden.push(e.requirements); const { requirements, ...rest } = e; return rest; } return e; });
+  approveAmendment(fx);
+  let r = run(fx);
+  assert.deepEqual(carriedSteps(fx), []);
+  assert.match(events(fx).find((e) => e.type === "CHECKPOINT_CARRY_SKIPPED").reasons.join("\n"), /P1 has no recorded requirements hash and the event log does not show the snapshot it was made under: re-implement/);
+  assert.equal(r.currentStep, "P1");
+  assert.equal(readJ(fx, "evidence/checkpoints/P1.json").requirementsHash, undefined);
+  // Now make it exactly what 0.3.0 left in RunReady: the 0.3.0 skip reasons, no hash written back, and the snapshot event intact.
+  const legacyReasons = ["P1 has no recorded requirements hash: re-implement", "P2 has no recorded requirements hash: re-implement"];
+  editEvents(fx, (e) => {
+    if (e.type === "FROZEN") return { ...e, requirements: hidden.shift() };
+    if (e.type === "CHECKPOINT_CARRY_SKIPPED") return { ...e, reasons: legacyReasons };
+    if (e.type === "AMENDMENT_APPLIED") return { ...e, skipped: legacyReasons };
+    return e;
+  });
+  legacyize(fx);
+  assert.equal(cp(fx, ["status", ID]).out.next.split("   ")[0], `cp resume ${ID}`, "status names the supported way out, not a rebuild of P1");
+  const res = ok(cp(fx, ["resume", ID]));
+  assert.equal(res.out.code, "amendment-applied", JSON.stringify(res.out));
+  assert.match(res.out.reasons.join("\n"), /carried forward .*P1, P2/);
+  r = run(fx);
+  assert.equal(r.amendment, null);
+  assert.equal(r.repair.step, "R2");
+  assert.equal(r.currentStep, "R2");
+  assert.deepEqual(carriedSteps(fx), ["P1", "P2"]);
+  assert.ok(events(fx).filter((e) => e.type === "CHECKPOINT_CARRIED").every((e) => e.reconciled === true && e.recovered.requirementsHash));
+  assert.equal(res.out.next.split("   ")[0], `cp start ${ID} implement`);
+  assert.equal(cp(fx, ["status", ID]).out.next, `cp start ${ID} implement R2`);
+  // Idempotent: a second resume changes nothing.
+  const before = { events: events(fx).length, p1: readJ(fx, "evidence/checkpoints/P1.json").carried.length, run: run(fx) };
+  const again = ok(cp(fx, ["resume", ID]));
+  assert.equal(again.out.next, `cp start ${ID} implement R2`);
+  assert.deepEqual(carriedSteps(fx), ["P1", "P2"]);
+  assert.equal(events(fx).filter((e) => e.type === "RECONCILED" && e.what === "legacy checkpoint carry").length, 1);
+  assert.equal(events(fx).length, before.events);
+  assert.equal(readJ(fx, "evidence/checkpoints/P1.json").carried.length, before.p1);
+  assert.deepEqual({ ...run(fx), updatedAt: null }, { ...before.run, updatedAt: null });
+  ok(cp(fx, ["start", ID, "implement", "R2"]));
 }));
 
 test("needs-replan from a phase while the amendment is repair-pending clears the amendment, so cp start plan works", withFixture((fx) => {

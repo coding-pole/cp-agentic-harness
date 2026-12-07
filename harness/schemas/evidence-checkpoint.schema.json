@@ -69,6 +69,18 @@
     "requirementsHash": {
       "$ref": "#/definitions/sha256"
     },
+    "recovered": {
+      "description": "0.3.1: requirementsHash and/or phaseHash recovered for a checkpoint made before 0.3.0, with the evidence each came from",
+      "type": "object",
+      "required": ["approval", "at"],
+      "additionalProperties": false,
+      "properties": {
+        "requirementsHash": { "type": "string", "minLength": 1 },
+        "phaseHash": { "type": "string", "minLength": 1 },
+        "approval": { "type": "string", "minLength": 1 },
+        "at": { "$ref": "#/definitions/isoTime" }
+      }
+    },
     "carried": {
       "type": "array",
       "items": {

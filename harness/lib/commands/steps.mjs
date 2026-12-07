@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { CpError, reject, readText, readJson, fileHash, atomicWrite, nowIso, crashPoint, revisionHash, listFiles, sha256Hex } from "../util.mjs";
 import { assertEnabled, newRepairBudgets } from "../state.mjs";
 import { validateHandoff, validatePlan, validateLedger, validatePrdText } from "../validators.mjs";
-import { parseReview, parsePlanPhases, parseProgress, appendProgressSha, planRevisionHash, phaseRevisionHash, parseTicket } from "../markdown.mjs";
+import { parseReview, parsePlanPhases, parseProgress, appendProgressSha, planRevisionHash, phaseRevisionHash, parseTicket, parseFrontmatter } from "../markdown.mjs";
 import * as G from "../git.mjs";
 import {
   result, loadProfile, revisionOf, planText, currentPlanHash, worktreePath, codeTree, mirror,
@@ -15,7 +15,7 @@ import { routeImplReview, routeQa } from "./pr.mjs";
 import { onLightRoute, fallBackToFull, lightPlanFallback, lightApprovalFacts, freezeLightApproval } from "./light.mjs";
 import { tddGate, tddRecord } from "./tdd.mjs";
 import { feedbackRepairOf, feedbackHandoffErrors, applyOutcomes } from "../feedback.mjs";
-import { routeAmendPlan, startAmendment, maybeStartAmendment, openAmendmentRepair, pendingPlanHash, amendmentFacts, staleAmendment, rejectAmendment, applyAmendment, pendingAmendmentApproval, amendmentToDrafting, amendRel, clearAmendmentFor } from "./amend.mjs";
+import { legacyCarryPending, routeAmendPlan, startAmendment, maybeStartAmendment, openAmendmentRepair, pendingPlanHash, amendmentFacts, staleAmendment, rejectAmendment, applyAmendment, pendingAmendmentApproval, amendmentToDrafting, amendRel, clearAmendmentFor } from "./amend.mjs";
 import { routeRoadmap, roadmapStartDetails, roadmapEditedSinceApproval, roadmapDrift, frozenHandoff } from "./sequencing.mjs";
 import { latestSelection, openBlockingQuestions } from "./discovery.mjs";
 import { researchRoute, researchStartDetails, researchHandoffErrors, routeResearch, researchStale, researchQuestions, latestResearchApproval, setAsideResearch, researchVsPlan, researchOutOfScope } from "./research.mjs";
@@ -215,13 +215,32 @@ function lastShape(ctx) {
   return Boolean(a && a.kind === "skill" && a.finishedAt && a.skill === "cp-shape");
 }
 
+/**
+ * The `cp start` that the implementing stage accepts next (it must never be one cp start refuses): the open repair's R step
+ * through cp-implement, else the first unfinished phase with the skill it declares. An amendment applied by 0.3.0 over legacy
+ * checkpoints is first reconciled by cp resume (reconcileLegacyCarry).
+ */
+function implementingHint(ctx) {
+  const r = ctx.run;
+  if (r.stage !== "implementing") return null;
+  if (r.repair) return `cp start ${ctx.id} implement ${r.repair.step}`;
+  try {
+    if (legacyCarryPending(ctx)) return `cp resume ${ctx.id}   (carries forward the checkpoints an older runner recorded without hashes, then names the next step)`;
+    const next = nextPlanStep(ctx);
+    if (!next) return `cp resume ${ctx.id}`;
+    return `cp start ${ctx.id} ${parsePlanPhases(planText(ctx)).find((p) => p.id === next.id)?.skill || "implement"} ${next.id}`;
+  } catch {
+    return `cp start ${ctx.id} implement`; // plan.md is unreadable: cp start reports why
+  }
+}
+
 export function nextHint(ctx) {
   const r = ctx.run;
   const map = {
     sequencing: `cp start ${ctx.id} roadmap`,
     baseline: lastShape(ctx) ? `cp start ${ctx.id} shape` : lastSkill(ctx, "cp-prd") ? `cp start ${ctx.id} prd` : `cp gate ${ctx.id} baseline`, shaping: `cp start ${ctx.id} ${shapingStep(ctx)}`, requirements: prdChangePending(ctx) ? `cp start ${ctx.id} prd` : `cp start ${ctx.id} ticket`,
     "requirements-approval": `cp approve ${ctx.id} requirements`, entry: `cp gate ${ctx.id} entry`, planning: `cp start ${ctx.id} plan${r.amendment ? " --amend" : ""}`, research: `cp start ${ctx.id} research`,
-    "plan-review": `cp start ${ctx.id} plan-review`, "plan-approval": `cp approve ${ctx.id} ${r.amendment ? "amendment" : onLightRoute(ctx) ? "light-plan" : "plan"}`, implementing: `cp start ${ctx.id} implement`,
+    "plan-review": `cp start ${ctx.id} plan-review`, "plan-approval": `cp approve ${ctx.id} ${r.amendment ? "amendment" : onLightRoute(ctx) ? "light-plan" : "plan"}`, implementing: implementingHint(ctx),
     verifying: `cp verify ${ctx.id}`, publishing: `cp publish ${ctx.id}`, "pr-checks": `cp ci / cp start impl-review / cp ready ${ctx.id}   (feedback on the PR: cp revise ${ctx.id})`,
     "ready-for-human-approval": `a human reviews and merges the PR, then cp close; feedback instead: cp revise ${ctx.id} --by "<name>" --reason "…"`, closed: "—",
   };
@@ -689,20 +708,67 @@ export function acceptPlanBudgets(ctx, approval) {
   return from;
 }
 
+const isPlanApproval = (e) => e.type === "APPROVAL_RECORDED" && ["plan", "light-plan", "amendment"].includes(e.subject) && e.decision === "approved";
+
+/**
+ * The plan bytes a checkpoint was made under, found by its `planHash` (0.3.1). Sources, each accepted only when its
+ * planRevisionHash equals `cp.planHash`: an amendment's base plan (`amendments/A<n>.base-plan.md`), the plan.md mirrored into the
+ * checkpoint commit, and `plan-history/*.md`. Returns `{ text, source }` or null.
+ */
+function planTextAt(ctx, cp) {
+  const tries = [];
+  const amDir = join(ctx.dir, "amendments");
+  if (existsSync(amDir)) for (const f of readdirSync(amDir).filter((x) => /^A\d+\.base-plan\.md$/.test(x)).sort()) tries.push([`amendments/${f}`, () => readText(join(amDir, f))]);
+  if (cp.commitSha) tries.push([`${cp.commitSha.slice(0, 7)}:context/changes/${ctx.id}/plan.md`, () => G.git(ctx.root, ["show", `${cp.commitSha}:context/changes/${ctx.id}/plan.md`], { allowFail: true, raw: true })]);
+  const hist = join(ctx.dir, "plan-history");
+  if (existsSync(hist)) for (const f of readdirSync(hist).filter((x) => x.endsWith(".md")).sort()) tries.push([`plan-history/${f}`, () => readText(join(hist, f))]);
+  for (const [source, get] of tries) {
+    let text = null;
+    try { text = get(); } catch { text = null; }
+    if (text && planRevisionHash(text) === cp.planHash) return { text, source };
+  }
+  return null;
+}
+
+/**
+ * The requirements snapshot in force when a checkpoint without `requirementsHash` (0.2.x) was made, from the event log: the last
+ * FROZEN before the checkpoint's COMMIT_COMPLETED (or, without that event, the approval that produced `cp.planHash`), with no
+ * snapshot invalidation in between. Returns `{ hash, source }` or null when the log does not show it.
+ */
+function requirementsAtCheckpoint(cp, evs) {
+  let at = evs.findIndex((e) => e.type === "COMMIT_COMPLETED" && e.kind === "checkpoint" && e.sha === cp.commitSha);
+  if (at < 0) {
+    at = evs.findLastIndex((e) => isPlanApproval(e) && (e.refs || []).some((x) => x.path === "plan.md" && x.sha256 === cp.planHash));
+    if (at < 0) return null;
+    // A light-plan approval freezes the snapshot right after it is recorded.
+    const light = evs.findIndex((e, i) => i > at && e.type === "FROZEN" && e.approval === evs[at].file);
+    at = light >= 0 ? light + 1 : at + 1;
+  }
+  const f = evs.slice(0, at).findLastIndex((e) => e.type === "FROZEN" && e.requirements);
+  if (f < 0) return null;
+  if (evs.slice(f + 1, at).some((e) => e.type === "INVALIDATED" && (e.what || []).includes("snapshot"))) return null;
+  return { hash: evs[f].requirements, source: `events.jsonl line ${f + 1} (FROZEN ${evs[f].dir || ""})`.replace(/ \)$/, ")") };
+}
+
 /**
  * §6.1: Approval of a new plan revision carries forward the checkpoints that were valid under the previous approved plan
  * and whose phase text is unchanged (checkpoint `phaseHash` equals the phase's hash in the new plan). A phase whose text
- * changed, and a legacy checkpoint without `phaseHash`, is re-implemented. `alsoCarry` lists phase IDs a plan amendment
- * explicitly keeps although their text changed (phase 2 hook). Returns the carried IDs; `.skipped` lists "P2 changed: re-implement" reasons.
+ * changed is re-implemented. `alsoCarry` lists phase IDs a plan amendment explicitly keeps although their text changed
+ * (phase 2 hook). Returns the carried IDs; `.skipped` lists "P2 changed: re-implement" reasons.
  * Only within planning: a return to discovery (the snapshot was invalidated since the previous approval) carries nothing.
+ *
+ * A checkpoint made before 0.3.0 has only `planHash`. Its missing hashes are recovered from evidence, never assumed (0.3.1):
+ * `requirementsHash` from the event log (requirementsAtCheckpoint, cross-checked with the plan's `requirements_sha256` when the
+ * plan bytes are found), `phaseHash` from the plan bytes it was made under (planTextAt). Recovered hashes are written back onto
+ * the record with `recovered` naming their sources, so the recovery runs once; CHECKPOINT_CARRIED names them too. Without
+ * evidence, or under other requirements, the checkpoint is re-implemented as before.
  */
-export function carryCheckpoints(ctx, from, approval, { alsoCarry = [], fromRequirements = null } = {}) {
+export function carryCheckpoints(ctx, from, approval, { alsoCarry = [], fromRequirements = null, reconciled = false } = {}) {
   const to = ctx.run.pins.plan;
   const carried = [];
   carried.skipped = [];
   if (!from || !to || from === to) return carried;
   const evs = ctx.events();
-  const isPlanApproval = (e) => e.type === "APPROVAL_RECORDED" && ["plan", "light-plan", "amendment"].includes(e.subject) && e.decision === "approved";
   const last = evs.findLastIndex(isPlanApproval);
   const prev = evs.slice(0, last).findLastIndex(isPlanApproval);
   if (prev >= 0 && evs.slice(prev + 1, last).some((e) => e.type === "INVALIDATED" && (e.what || []).includes("snapshot"))) return carried;
@@ -712,23 +778,47 @@ export function carryCheckpoints(ctx, from, approval, { alsoCarry = [], fromRequ
     if (!cp || cp.planHash === to || (cp.carried || []).some((c) => c.planHash === to)) continue;
     if (cp.planHash !== from && !(cp.carried || []).some((c) => c.planHash === from)) continue;
     // The checkpoint was made (or last carried) under one requirements snapshot. It carries only under the same snapshot, or from
-    // the snapshot an amendment just replaced (`fromRequirements`). A legacy record without the hash is conservatively re-implemented.
+    // the snapshot an amendment just replaced (`fromRequirements`).
     const carriedUnder = [...(cp.carried || [])].reverse().find((c) => c.requirementsHash)?.requirementsHash;
-    const madeUnder = carriedUnder || cp.requirementsHash;
+    let madeUnder = carriedUnder || cp.requirementsHash || null;
+    let phaseHash = cp.phaseHash || null;
+    const recovered = {};
+    let missing = null;
+    if (!madeUnder || !phaseHash) {
+      const old = planTextAt(ctx, cp);
+      if (!madeUnder) {
+        const ev = requirementsAtCheckpoint(cp, evs);
+        const fm = old ? parseFrontmatter(old.text).data?.requirements_sha256 || null : null;
+        if (ev && fm && ev.hash !== fm) missing = `the event log (${ev.hash.slice(7, 19)}) and its plan (${fm.slice(7, 19)}) disagree on the requirements it was made under`;
+        else if (ev) {
+          madeUnder = ev.hash;
+          recovered.requirementsHash = fm ? `${ev.source}; agrees with ${old.source} requirements_sha256` : ev.source;
+          cp.requirementsHash = madeUnder;
+        }
+      }
+      if (!phaseHash && old) {
+        phaseHash = phaseRevisionHash(old.text, p.id);
+        if (phaseHash) { recovered.phaseHash = old.source; cp.phaseHash = phaseHash; }
+      }
+      if (Object.keys(recovered).length) {
+        cp.recovered = { ...(cp.recovered || {}), ...recovered, approval, at: nowIso() };
+        ctx.writeJson(`evidence/checkpoints/${p.id}.json`, cp, "evidence-checkpoint");
+      }
+    }
     if (!madeUnder || (madeUnder !== ctx.run.pins.requirements && madeUnder !== fromRequirements)) {
-      carried.skipped.push(`${p.id} ${madeUnder ? "was made under other requirements" : "has no recorded requirements hash"}: re-implement`);
+      carried.skipped.push(`${p.id} ${madeUnder ? "was made under other requirements" : `has no recorded requirements hash and ${missing || "the event log does not show the snapshot it was made under"}`}: re-implement`);
       continue;
     }
-    if (!alsoCarry.includes(p.id) && (!cp.phaseHash || cp.phaseHash !== phaseRevisionHash(text, p.id))) {
-      carried.skipped.push(`${p.id} ${cp.phaseHash ? "changed" : "has no recorded phase hash"}: re-implement`);
+    if (!alsoCarry.includes(p.id) && (!phaseHash || phaseHash !== phaseRevisionHash(text, p.id))) {
+      carried.skipped.push(`${p.id} ${phaseHash ? "changed" : `has no recorded phase hash and the plan it was made under (${String(cp.planHash).slice(7, 19)}) is not on disk`}: re-implement`);
       continue;
     }
     cp.carried = [...(cp.carried || []), { planHash: to, approval, requirementsHash: ctx.run.pins.requirements }];
     ctx.writeJson(`evidence/checkpoints/${p.id}.json`, cp, "evidence-checkpoint");
-    ctx.event("CHECKPOINT_CARRIED", { step: p.id, fromPlan: from, toPlan: to, approval });
+    ctx.event("CHECKPOINT_CARRIED", { step: p.id, fromPlan: from, toPlan: to, approval, ...(Object.keys(recovered).length ? { recovered } : {}), ...(reconciled ? { reconciled: true } : {}) });
     carried.push(p.id);
   }
-  if (carried.skipped.length) ctx.event("CHECKPOINT_CARRY_SKIPPED", { fromPlan: from, toPlan: to, approval, reasons: carried.skipped });
+  if (carried.skipped.length) ctx.event("CHECKPOINT_CARRY_SKIPPED", { fromPlan: from, toPlan: to, approval, reasons: carried.skipped, ...(reconciled ? { reconciled: true } : {}) });
   return carried;
 }
 

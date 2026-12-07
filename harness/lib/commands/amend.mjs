@@ -760,6 +760,53 @@ export function applyAmendment(ctx, approval, file) {
   return openAmendmentRepair(ctx);
 }
 
+// ---------------------------------------------------------------- legacy checkpoint carry (0.3.1)
+
+/**
+ * An amendment applied by 0.3.0 over checkpoints from 0.2.x skipped them only because their requirements/phase hash was not
+ * recorded, and left the run at the first phase (it rebuilds every phase and never opens the R step). Returns
+ * `{ applied, steps }` while that carry has not been reconciled, else null. Pure: nextHint uses it to name cp resume.
+ */
+export function legacyCarryPending(ctx) {
+  const r = ctx.run;
+  const A = r.amendment;
+  if (!A || A.status !== "repair-pending" || r.stage !== "implementing" || r.repair || ctx.openAttempt()) return null;
+  const evs = ctx.events();
+  const applied = evs.findLast((e) => e.type === "AMENDMENT_APPLIED" && e.n === A.n);
+  if (!applied || applied.plan !== r.pins.plan) return null;
+  if (evs.some((e) => e.type === "RECONCILED" && e.what === "legacy checkpoint carry" && e.approval === applied.approval)) return null;
+  const steps = (applied.skipped || []).map((x) => /^(P\d+) has no recorded (?:requirements|phase) hash/.exec(x)?.[1]).filter((id) => {
+    const cp = id && checkpointRecord(ctx, id);
+    return cp && cp.planHash !== r.pins.plan && !(cp.carried || []).some((c) => c.planHash === r.pins.plan) && (!cp.requirementsHash || !cp.phaseHash);
+  });
+  return steps.length ? { applied, steps } : null;
+}
+
+/**
+ * `cp resume`: re-run the (0.3.1) checkpoint carry for such an amendment against its recorded approval, then route the run: the
+ * first phase still unfinished, or the amendment's R step. Idempotent: the RECONCILED event closes it, and carryCheckpoints never
+ * carries a checkpoint to the same plan twice.
+ */
+export function reconcileLegacyCarry(ctx) {
+  const pending = legacyCarryPending(ctx);
+  if (!pending) return null;
+  const A = ctx.run.amendment;
+  const decl = readDeclaration(ctx, A.n).decl;
+  const carried = carryCheckpoints(ctx, A.basePlan, pending.applied.approval, { alsoCarry: decl?.affectedPhases || [], fromRequirements: A.baseRequirements, reconciled: true });
+  ctx.event("RECONCILED", { what: "legacy checkpoint carry", amendment: A.n, approval: pending.applied.approval, carried, skipped: carried.skipped });
+  const reasons = [
+    carried.length ? `checkpoints carried forward (hashes recovered from the saved plans and the event log): ${carried.join(", ")}` : "no checkpoint could be carried forward",
+    ...carried.skipped,
+  ];
+  const first = nextPlanStep(ctx);
+  if (first) {
+    ctx.setState({ stage: "implementing", status: "active", currentStep: first.id }, `amendment A${A.n} legacy checkpoint carry reconciled; ${first.id} runs before the R step`);
+    return result("resume", "pass", { reasons, next: `cp start ${ctx.id} ${parsePlanPhases(planText(ctx)).find((p) => p.id === first.id)?.skill || "implement"} ${first.id}` });
+  }
+  const out = openAmendmentRepair(ctx);
+  return { ...out, gate: "resume", reasons: [...reasons, ...out.reasons] };
+}
+
 /** Exposed for cp status. */
 export function amendmentSummary(ctx) {
   const A = ctx.run.amendment;

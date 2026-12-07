@@ -381,7 +381,8 @@ function replanWith(fx, mutate, { legacy = false } = {}) {
   if (legacy) for (const id of ["P1", "P2"]) {
     const f = join(fx.dir, `evidence/checkpoints/${id}.json`);
     const rec = JSON.parse(readFileSync(f, "utf8"));
-    delete rec.phaseHash;
+    delete rec.phaseHash; // as a 0.2.x runner wrote it: planHash only
+    delete rec.requirementsHash;
     writeFileSync(f, JSON.stringify(rec, null, 2));
   }
   ok(cp(fx, ["start", ID, "impl-review"]));
@@ -417,11 +418,36 @@ test("2c: a replan that keeps P1's text, changes P2's text and adds P3 carries o
   ok(cp(fx, ["start", ID, "implement", "P2"]));
 }));
 
-test("2c: a legacy checkpoint without phaseHash is not carried", withFixture((fx) => {
+test("0.3.1 regression: legacy checkpoints (planHash only) and a replan that changes P2's text: P1 carries from its checkpoint commit's plan, only P2 is re-implemented", withFixture((fx) => {
   toPrChecks(fx, { acs: ACS3 });
+  const r0 = run(fx).pins.requirements;
+  const a = replanWith(fx, (t) => t.replace("- Tests pass for step 2\n", "- Tests pass for step 2 and the new rule\n").replace("- [ ] 2.1 Tests pass for step 2", "- [ ] 2.1 Tests pass for step 2 and the new rule"), { legacy: true });
+  assert.deepEqual(carriedSteps(fx), ["P1"]);
+  assert.deepEqual(events(fx).find((e) => e.type === "CHECKPOINT_CARRY_SKIPPED").reasons, ["P2 changed: re-implement"]);
+  const p1 = JSON.parse(readFileSync(join(fx.dir, "evidence/checkpoints/P1.json"), "utf8"));
+  assert.match(p1.recovered.phaseHash, new RegExp(`^[0-9a-f]{7}:context/changes/${ID}/plan\\.md$`));
+  assert.match(p1.recovered.requirementsHash, /^events\.jsonl line \d+ \(FROZEN handoff\)/);
+  assert.equal(p1.requirementsHash, r0);
+  assert.match(p1.phaseHash, /^sha256:[0-9a-f]{64}$/);
+  assert.deepEqual(events(fx).find((e) => e.type === "CHECKPOINT_CARRIED").recovered, { requirementsHash: p1.recovered.requirementsHash, phaseHash: p1.recovered.phaseHash });
+  assert.equal(run(fx).currentStep, "P2");
+  assert.equal(a.out.next, `cp start ${ID} implement P2`);
+  assert.equal(cp(fx, ["status", ID]).out.next, `cp start ${ID} implement P2`);
+  assert.equal(cp(fx, ["start", ID, "implement", "P1"]).code, 13, "P1 is carried");
+  ok(cp(fx, ["start", ID, "implement", "P2"]));
+}));
+
+test("2c: a legacy checkpoint without phaseHash whose plan is nowhere on disk is not carried", withFixture((fx) => {
+  toPrChecks(fx, { acs: ACS3 });
+  for (const id of ["P1", "P2"]) { // point the record at a commit without the change folder, so its plan cannot be read back
+    const f = join(fx.dir, `evidence/checkpoints/${id}.json`);
+    const rec = JSON.parse(readFileSync(f, "utf8"));
+    rec.commitSha = rec.parentSha = run(fx).repository.baseSha;
+    writeFileSync(f, JSON.stringify(rec, null, 2));
+  }
   const a = replanWith(fx, (t) => t, { legacy: true });
   assert.deepEqual(carriedSteps(fx), []);
-  assert.match(a.out.reasons.join("\n"), /P1 has no recorded phase hash: re-implement/);
+  assert.match(a.out.reasons.join("\n"), /P1 has no recorded phase hash and the plan it was made under \([0-9a-f]{12}\) is not on disk: re-implement/);
   assert.equal(run(fx).currentStep, "P1");
 }));
 

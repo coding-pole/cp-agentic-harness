@@ -301,3 +301,11 @@ test("a swapped red log (rehashed in the evidence and the handoff) no longer mat
   writeFileSync(hp, JSON.stringify(hj, null, 2));
   invalid(fx, /log's command and exit status do not match/);
 }));
+
+test("0.3.1 regression: at implementing on a Skill: tdd phase, cp status, cp resume and cp decision name cp start <id> tdd P<n>", withFixture((fx) => {
+  toImplementing(fx, { skills: { 1: "tdd" } });
+  assert.equal(run(fx).stage, "implementing");
+  for (const cmd of [["status", ID], ["resume", ID], ["decision", ID]]) assert.equal(cp(fx, cmd).out.next, `cp start ${ID} tdd P1`, cmd[0]);
+  assert.equal(cp(fx, ["start", ID, "implement"]).out.code, "wrong-skill", "the old hint is the command cp start refuses");
+  ok(cp(fx, ["start", ID, "tdd", "P1"]));
+}));
