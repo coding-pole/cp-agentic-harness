@@ -64,7 +64,7 @@ try {
       const cpDir = join(changes, id, "evidence", "checkpoints");
       const old = (existsSync(cpDir) ? readdirSync(cpDir).filter((f) => f.endsWith(".json")) : []).filter((f) => {
         const c = JSON.parse(readFileSync(join(cpDir, f), "utf8"));
-        return !c.requirementsHash || (/^P\d+$/.test(c.step || "") && !c.phaseHash);
+        return /^P\d+$/.test(c.step || "") && (!c.requirementsHash || !c.phaseHash); // only P<n> checkpoints are ever carried
       }).map((f) => f.replace(/\.json$/, ""));
       if (old.length) legacy.push(`${id} (${old.join(", ")})`);
     } catch { /* an unreadable run is not this notice's business */ }
