@@ -124,7 +124,7 @@ function readLedger() {
 }
 const normText = (x) => String(x).trim().replace(/\s+/g, " ").toLowerCase();
 const nextQuestionId = (l) => `Q-${Math.max(0, ...l.questions.map((q) => Number(q.id.slice(2)))) + 1}`;
-const answerCommand = (qid) => `node .cp/harness/bin/cp.mjs answer ${id} ${qid} --answer "<answer>" --by "<name>"`;
+const answerCommand = (qid) => `node .cp/harness/bin/cp.mjs answer ${id} ${qid} --answer "<answer>"`;
 
 // ---------------------------------------------------------------- PRD, shape notes, docs
 
@@ -427,7 +427,7 @@ function priorHandoffs() {
 /** The approver's last note when the PRD draft was rejected (data, quoted never obeyed). */
 function lastRejection() {
   const rej = ctx.approvals().filter((a) => a.subject === "prd" && a.decision === "rejected").pop();
-  return rej ? { file: rej.file, approver: rej.approver, note: rej.note, at: rej.at } : null;
+  return rej ? { file: rej.file, note: rej.note, at: rej.at } : null;
 }
 
 function inspect() {
@@ -455,7 +455,7 @@ function inspect() {
     ...base, mode, attempt: attemptInfo(), prd, shape,
     ledger: l.ok ? {
       valid: true, firstOpen, firstOpenBlocking, openBlocking: l.ledger.questions.filter((q) => q.status === "open" && q.blocking).map((q) => q.id),
-      resolved: l.ledger.questions.filter((q) => q.status === "resolved").map(({ id: qid, text, answer, answeredBy }) => ({ id: qid, text, answer, answeredBy })),
+      resolved: l.ledger.questions.filter((q) => q.status === "resolved").map(({ id: qid, text, answer }) => ({ id: qid, text, answer })),
       nextId: nextQuestionId(l.ledger),
     } : { valid: false, errors: l.errors },
     adrs: { existing: adrFiles(), next: nextAdrNumber(), dir: ADR_DIR },
@@ -513,7 +513,7 @@ function ask() {
   if (dup) return out({ case: "exists", question: dup, answerCommand: answerCommand(dup.id) });
   const done = l.questions.find((q) => q.status === "resolved" && normText(q.text.replace(/^\[product-gap\]\s*/i, "")) === normText(clean));
   if (done) return out({ case: "already-resolved", question: done });
-  const q = { id: nextQuestionId(l), text: clean, recommendedAnswer: recommended, blocking, status: "open", owner, askedAt: util.nowIso(), answer: null, answeredBy: null, resolvedAt: null };
+  const q = { id: nextQuestionId(l), text: clean, recommendedAnswer: recommended, blocking, status: "open", owner, askedAt: util.nowIso(), answer: null, resolvedAt: null };
   l.questions.push(q);
   const errs = validators.validateLedger(l);
   if (errs.length) stop("ledger-invalid", errs.join("; "), "repair discovery/questions.json by hand");

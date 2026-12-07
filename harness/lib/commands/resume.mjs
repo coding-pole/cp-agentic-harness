@@ -41,13 +41,13 @@ export function cmdResume(ctx, opts = {}) {
       if (ctx.run.status === "waiting" && b?.code === "question-open") {
         if (openBlockingQuestions(ctx).length) throw reject("not-blocked", `a blocking question is still open: answer it (${b.clearedBy})`);
         const again = /cp start \S+ \S+( \S+)?/.exec(b.clearedBy || "")?.[0];
-        ctx.event("BLOCKER_CLEARED", { code: b.code, by: "operator" });
+        ctx.event("BLOCKER_CLEARED", { code: b.code });
         ctx.setState({ status: "active" }, "operator cleared a question-open wait with no open blocking question");
         return result("resume", "pass", { reasons: ["cleared question-open: every blocking question is answered"], next: again || nextHint(ctx) });
       }
       if (ctx.run.status !== "blocked") throw reject("not-blocked", "nothing to clear: the run is not blocked");
       if (b.code === "budget-exhausted") throw reject("needs-override", `an exhausted budget needs ${b.clearedBy} (D-3)`);
-      ctx.event("BLOCKER_CLEARED", { code: b.code, by: "operator" });
+      ctx.event("BLOCKER_CLEARED", { code: b.code });
       ctx.setState({ status: "active" }, `operator cleared ${b.code}`);
       return result("resume", "pass", { reasons: [`cleared ${b.code}`], next: nextHint(ctx) });
     }
@@ -168,6 +168,6 @@ export function cmdKill(root, id, on, opts, RunCtxCls) {
     const ctx = new RunCtxCls(root, id).load();
     ctx.event("KILL_SWITCH", { on, reason: opts.reason || null });
   }
-  setKillSwitch(root, id || null, on, opts.reason, opts.by);
+  setKillSwitch(root, id || null, on, opts.reason); // a legacy --by is ignored (D-11)
   return result(on ? "disable" : "enable", "pass", { reasons: [`harness ${on ? "disabled" : "enabled"} ${id ? `for ${id}` : "globally"}; state and worktrees are untouched`] });
 }

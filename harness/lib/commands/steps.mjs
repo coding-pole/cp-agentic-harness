@@ -120,7 +120,7 @@ export function cmdStart(ctx, step, stepArg, opts = {}) {
   if (onLightRoute(ctx) && step === "research") throw reject("out-of-order", "research is part of the full route; have cp-plan report the need for research first");
   if (step === "research" && !researchDirect && researchRoute(ctx) === "approved") {
     const extra = researchOutOfScope(ctx);
-    if (extra.length) throw reject("research-scope-changed", `${extra.join(", ")} ${extra.length > 1 ? "are" : "is"} open for cp-research but the research approval does not cover ${extra.length > 1 ? "them" : "it"}`, { next: `cp approve ${ctx.id} research --reject --approver "<name>" (then a direct cp start ${ctx.id} research, or cp-plan proposes again and a human approves the new set)` });
+    if (extra.length) throw reject("research-scope-changed", `${extra.join(", ")} ${extra.length > 1 ? "are" : "is"} open for cp-research but the research approval does not cover ${extra.length > 1 ? "them" : "it"}`, { next: `cp approve ${ctx.id} research --reject (then a direct cp start ${ctx.id} research, or cp-plan proposes again and a human approves the new set)` });
   }
   if (step === "plan-review" || step === "implement" || step === "tdd") {
     const off = researchVsPlan(ctx);
@@ -132,9 +132,9 @@ export function cmdStart(ctx, step, stepArg, opts = {}) {
       if (!am || am.status !== "drafting") throw reject("no-amendment", "no amendment is being drafted; an amendment starts when feedback items are deferred (cp revise, cp-implement, cp-impl-review)", { next: nextHint(ctx) });
       let open = [];
       try { open = openBlockingQuestions(ctx); } catch { open = []; }
-      if (open.length) throw reject("question-open", `answer ${open[0].id} first: the amendment is drafted from the product answer`, { next: `cp answer ${ctx.id} ${open[0].id} --answer "…" --by "<name>"` });
+      if (open.length) throw reject("question-open", `answer ${open[0].id} first: the amendment is drafted from the product answer`, { next: `cp answer ${ctx.id} ${open[0].id} --answer "…"` });
     } else if (am) {
-      throw reject("amendment-pending", `amendment A${am.n} for ${am.items.join(", ")} is open: cp start ${ctx.id} plan --amend (or decline the items: cp revise ${ctx.id} --drop … --by "<name>" --reason "…")`, { next: `cp start ${ctx.id} plan --amend` });
+      throw reject("amendment-pending", `amendment A${am.n} for ${am.items.join(", ")} is open: cp start ${ctx.id} plan --amend (or decline the items: cp revise ${ctx.id} --drop … --reason "…")`, { next: `cp start ${ctx.id} plan --amend` });
     }
   } else if (opts.amend) throw new CpError("usage", "usage", "--amend belongs to cp start <id> plan");
   if (step === "plan") {
@@ -242,7 +242,7 @@ export function nextHint(ctx) {
     "requirements-approval": `cp approve ${ctx.id} requirements`, entry: `cp gate ${ctx.id} entry`, planning: `cp start ${ctx.id} plan${r.amendment ? " --amend" : ""}`, research: `cp start ${ctx.id} research`,
     "plan-review": `cp start ${ctx.id} plan-review`, "plan-approval": `cp approve ${ctx.id} ${r.amendment ? "amendment" : onLightRoute(ctx) ? "light-plan" : "plan"}`, implementing: implementingHint(ctx),
     verifying: `cp verify ${ctx.id}`, publishing: `cp publish ${ctx.id}`, "pr-checks": `cp ci / cp start impl-review / cp ready ${ctx.id}   (feedback on the PR: cp revise ${ctx.id})`,
-    "ready-for-human-approval": `a human reviews and merges the PR, then cp close; feedback instead: cp revise ${ctx.id} --by "<name>" --reason "…"`, closed: "—",
+    "ready-for-human-approval": `a human reviews and merges the PR, then cp close; feedback instead: cp revise ${ctx.id} --reason "…"`, closed: "—",
   };
   if (r.attempt && !r.attempt.finishedAt) return `finish attempt ${r.attempt.id}: cp gate ${ctx.id} ${(r.attempt.skill || r.attempt.kind).replace(/^cp-/, "")} or cp resume ${ctx.id}`;
   if (r.status === "waiting" || r.status === "blocked") return r.blocker.clearedBy;
@@ -393,7 +393,7 @@ function routePlan(ctx, h) {
   }
   if (h.status === "needs-input" && h.proposal === "research") {
     ctx.finishAttempt("research-proposed");
-    ctx.wait("research-proposed", `cp-plan proposes research for ${h.questions.join(", ") || "recorded questions"}`, `cp approve ${ctx.id} research --approver "<name>" (or --reject to decline)`, "approver");
+    ctx.wait("research-proposed", `cp-plan proposes research for ${h.questions.join(", ") || "recorded questions"}`, `cp approve ${ctx.id} research (or --reject to decline)`, "approver");
     return result("I2", "wait", { code: "research-proposed", next: ctx.run.blocker.clearedBy });
   }
   if (h.status !== "completed") {
@@ -454,7 +454,7 @@ function routePlan(ctx, h) {
   if (light) {
     ctx.event("LIGHT_ROUTE", { status: "plan-proposed", plan: v.hash });
     ctx.setState({ stage: "plan-approval" }, "light-route plan passes I2");
-    ctx.wait("approval-pending", "the light route, requirements, scope and verification await one human decision", `cp approve ${ctx.id} light-plan --approver "<name>" or add --reject for the full route`, "approver");
+    ctx.wait("approval-pending", "the light route, requirements, scope and verification await one human decision", `cp approve ${ctx.id} light-plan or add --reject for the full route`, "approver");
     return result("I2", "pass", { evidence: [{ path: "plan.md", sha256: v.hash }], qaStates: v.qaStates, next: ctx.run.blocker.clearedBy });
   }
   ctx.setState({ stage: "plan-review", status: "active" }, "plan passes I2");
@@ -522,8 +522,8 @@ function routePlanReview(ctx, h) {
   ctx.event("GUARD_RESULT", { gate: "I3", result: "pass", report: out.path, blocking: rep.blocking.map((f) => f.id), ...(amending ? { amendment: amending.n } : {}) });
   ctx.setState({ stage: "plan-approval" }, "report on the current hash");
   const next = rep.blocking.length
-    ? `blocking findings ${rep.blocking.map((f) => f.id).join(", ")}: cp approve ${ctx.id} ${subject} --reject --approver "<name>" and revise`
-    : `cp approve ${ctx.id} ${subject} --approver "<name>"`;
+    ? `blocking findings ${rep.blocking.map((f) => f.id).join(", ")}: cp approve ${ctx.id} ${subject} --reject and revise`
+    : `cp approve ${ctx.id} ${subject}`;
   ctx.wait("approval-pending", amending ? `the reviewed amendment A${amending.n} awaits a human approver` : "the reviewed plan awaits a human approver", next, "approver");
   return result("I3", "pass", { evidence: [{ path: out.path, sha256: amending ? amending.proposed.review.sha256 : ctx.run.pins.planReview }], next });
 }
@@ -569,7 +569,7 @@ export function checkpoint(ctx, h, href) {
     clearAmendmentFor(ctx, "AMENDMENT_REFUSED", { why: "feedback needs a different plan" });
     ctx.event("INVALIDATED", { what: ["plan-approval", "reviews", "qa", "ci"], why: `every feedback item of revision ${fb.revision} is deferred or out of scope`, repairClosed: fb.step });
     ctx.setState({ stage: "planning", status: "active" }, "feedback needs a different plan");
-    return result("I5", "return", { code: "needs-replan", reasons: applied.map((x) => `${x.id}: ${x.status}`), next: `cp start ${ctx.id} plan   (or cp revise ${ctx.id} --drop ${applied.map((x) => x.id).join(",")} --by "<name>" --reason "…" to decline the items)` });
+    return result("I5", "return", { code: "needs-replan", reasons: applied.map((x) => `${x.id}: ${x.status}`), next: `cp start ${ctx.id} plan   (or cp revise ${ctx.id} --drop ${applied.map((x) => x.id).join(",")} --reason "…" to decline the items)` });
   }
   const wt = worktreePath(ctx);
   const parent = a.details.parent;
@@ -611,7 +611,7 @@ export function checkpoint(ctx, h, href) {
       ctx.block("scope-prohibited", `prohibited paths changed: ${bad.filter((c) => c.cls === "prohibited").map((c) => c.path).join(", ")}`, "revert the prohibited changes and restart the step (cp resume --clear), or replan", bad);
       return result("scope", "block", { code: "scope-prohibited", reasons: bad.map((c) => `${c.path}: ${c.cls} (${c.why})`) });
     }
-    ctx.wait("scope-extension-required", `paths need a scope extension: ${bad.map((c) => c.path).join(", ")}`, `cp approve ${ctx.id} scope-extension --scope "<globs>" --approver "<name>", then cp checkpoint ${ctx.id}; or replan`, "approver", bad);
+    ctx.wait("scope-extension-required", `paths need a scope extension: ${bad.map((c) => c.path).join(", ")}`, `cp approve ${ctx.id} scope-extension --scope "<globs>", then cp checkpoint ${ctx.id}; or replan`, "approver", bad);
     return result("scope", "wait", { code: "scope-extension-required", reasons: bad.map((c) => `${c.path}: ${c.cls}`) });
   }
   const isPlanStep = /^P\d+$/.test(step);
@@ -840,8 +840,7 @@ function startAfterPlanApproval(ctx, why, refs, carried) {
  */
 export function cmdApprove(ctx, subject, opts) {
   const SUBJECTS = ["requirements", "prd", "plan", "light-plan", "research", "budget-override", "scope-extension", "amendment"];
-  if (!SUBJECTS.includes(subject)) throw new CpError("usage", "usage", `cp approve <change-id> <${SUBJECTS.join("|")}> --approver "<name>" [--reject] [--note …]`);
-  if (!opts.approver || opts.approver === true) throw new CpError("usage", "usage", "--approver <name> is required (free text, D-2)");
+  if (!SUBJECTS.includes(subject)) throw new CpError("usage", "usage", `cp approve <change-id> <${SUBJECTS.join("|")}> [--reject] [--note …]`);
   const openA = ctx.openAttempt();
   if (openA && !(subject === "scope-extension" && openA.kind === "skill")) throw reject("attempt-open", `attempt ${ctx.run.attempt.id} is unfinished`);
   const decision = opts.reject ? "rejected" : "approved";
@@ -865,7 +864,7 @@ export function cmdApprove(ctx, subject, opts) {
       if (v.errors.length) {
         // A status other than draft is the one error a human fixes by hand: say so, and never point at a status edit that approves.
         const notDraft = v.frontmatter && v.frontmatter.status !== "draft";
-        throw reject("prd-invalid", `${PRD_PATH} does not pass the PRD schema check, so it cannot be approved: ${v.errors.join("; ")}`, { next: notDraft && v.errors.length === 1 ? `a human sets status: draft in ${PRD_PATH}, then cp approve ${ctx.id} prd --approver "<name>" again (the approval is the record; the status line never approves)` : `cp start ${ctx.id} prd` });
+        throw reject("prd-invalid", `${PRD_PATH} does not pass the PRD schema check, so it cannot be approved: ${v.errors.join("; ")}`, { next: notDraft && v.errors.length === 1 ? `a human sets status: draft in ${PRD_PATH}, then cp approve ${ctx.id} prd again (the approval is the record; the status line never approves)` : `cp start ${ctx.id} prd` });
       }
     }
     const st0 = prdApprovalState(ctx);
@@ -980,9 +979,9 @@ export function cmdApprove(ctx, subject, opts) {
   const seq = ctx.approvals().length + 1;
   const file = `approvals/${String(seq).padStart(3, "0")}-${subject}.json`;
   const relay = opts._relay || null;
-  const rec = { schemaVersion: 1, changeId: ctx.id, seq, subject, decision, approver: String(opts.approver), refs, note: opts.note ? String(opts.note) : null, at: nowIso(), source: relay ? "cp decide" : "cp approve", stage: r.stage, ...extra, ...(relay ? { relay } : {}) };
+  const rec = { schemaVersion: 1, changeId: ctx.id, seq, subject, decision, refs, note: opts.note ? String(opts.note) : null, at: nowIso(), source: relay ? "cp decide" : "cp approve", stage: r.stage, ...extra, ...(relay ? { relay } : {}) };
   ctx.writeJson(file, rec, "approval");
-  ctx.event("APPROVAL_RECORDED", { file, subject, decision, approver: rec.approver, refs, sha256: fileHash(join(ctx.dir, file)), ...(extra.overrides ? { overrides: extra.overrides } : {}), ...(relay ? { relay } : {}) });
+  ctx.event("APPROVAL_RECORDED", { file, subject, decision, refs, sha256: fileHash(join(ctx.dir, file)), ...(extra.overrides ? { overrides: extra.overrides } : {}), ...(relay ? { relay } : {}) });
 
   if (subject === "prd") {
     if (decision === "rejected") {

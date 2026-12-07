@@ -370,7 +370,7 @@ function inspect() {
       valid: lerr.length === 0, errors: lerr,
       firstOpen,
       openBlocking: l.questions.filter((q) => q.status === "open" && q.blocking).map((q) => q.id),
-      resolved: l.questions.filter((q) => q.status === "resolved").map(({ id: qid, text, answer, answeredBy }) => ({ id: qid, text, answer, answeredBy })),
+      resolved: l.questions.filter((q) => q.status === "resolved").map(({ id: qid, text, answer }) => ({ id: qid, text, answer })),
       nextId: `Q-${Math.max(0, ...l.questions.map((q) => Number(q.id.slice(2)))) + 1}`,
     },
     shape: shapeFacts(),
@@ -407,7 +407,7 @@ function attemptInfo() {
 
 function lastRejection() {
   const rej = ctx.approvals().filter((a) => a.subject === "requirements" && a.decision === "rejected").pop();
-  return rej ? { file: rej.file, approver: rej.approver, note: rej.note, at: rej.at } : null;
+  return rej ? { file: rej.file, note: rej.note, at: rej.at } : null;
 }
 
 function priorHandoffs() {
@@ -447,19 +447,19 @@ function ask() {
     if (!dup.blocking) stop("not-blocking", `${dup.id} is a non-blocking question; a product gap is blocking`, "ask a new blocking question with --gap");
     dup.text = GAP_PREFIX + dup.text.trim();
     util.atomicWriteJson(abs(LEDGER), l);
-    return out({ case: "marked", question: dup, answerCommand: `node .cp/harness/bin/cp.mjs answer ${id} ${dup.id} --answer "<answer>" --by "<name>"` });
+    return out({ case: "marked", question: dup, answerCommand: `node .cp/harness/bin/cp.mjs answer ${id} ${dup.id} --answer "<answer>"` });
   }
-  if (dup) return out({ case: "exists", question: dup, answerCommand: `node .cp/harness/bin/cp.mjs answer ${id} ${dup.id} --answer "<answer>" --by "<name>"` });
+  if (dup) return out({ case: "exists", question: dup, answerCommand: `node .cp/harness/bin/cp.mjs answer ${id} ${dup.id} --answer "<answer>"` });
   // A resolved question is never asked again: hand back its recorded answer (a gap that cp-shape closed included).
   const done = l.questions.find((q) => q.status === "resolved" && normText(q.text) === normText(text));
   if (done) return out({ case: "already-resolved", question: done });
   const n = Math.max(0, ...l.questions.map((q) => Number(q.id.slice(2)))) + 1;
-  const q = { id: `Q-${n}`, text, recommendedAnswer: recommended, blocking, status: "open", owner, askedAt: util.nowIso(), answer: null, answeredBy: null, resolvedAt: null };
+  const q = { id: `Q-${n}`, text, recommendedAnswer: recommended, blocking, status: "open", owner, askedAt: util.nowIso(), answer: null, resolvedAt: null };
   l.questions.push(q);
   const errs = validators.validateLedger(l);
   if (errs.length) stop("ledger-invalid", errs.join("; "), "repair discovery/questions.json by hand");
   util.atomicWriteJson(abs(LEDGER), l);
-  out({ case: "appended", question: q, answerCommand: `node .cp/harness/bin/cp.mjs answer ${id} ${q.id} --answer "<answer>" --by "<name>"` });
+  out({ case: "appended", question: q, answerCommand: `node .cp/harness/bin/cp.mjs answer ${id} ${q.id} --answer "<answer>"` });
 }
 
 // ---------------------------------------------------------------- handoff

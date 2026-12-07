@@ -366,7 +366,7 @@ export function writeLedger(fx, qs) {
   const questions = qs.map((q) => ({
     id: q.id, text: q.text || `Question ${q.id}?`, recommendedAnswer: q.recommendedAnswer === undefined ? "yes" : q.recommendedAnswer,
     blocking: q.blocking !== false, status: q.status || "open", owner: q.owner || "approver", askedAt: "2026-11-26T00:00:00Z",
-    answer: q.answer ?? null, answeredBy: q.answeredBy ?? null, resolvedAt: q.status === "resolved" ? "2026-11-26T01:00:00Z" : null,
+    answer: q.answer ?? null, resolvedAt: q.status === "resolved" ? "2026-11-26T01:00:00Z" : null,
   }));
   write(join(fx.dir, "discovery/questions.json"), JSON.stringify({ schemaVersion: 1, changeId: ID, questions }, null, 2));
 }
@@ -392,7 +392,7 @@ export function toPlanning(fx, { acs = ACS } = {}) {
   ok(cp(fx, ["start", ID, "ticket"]));
   skillTicket(fx, { acs });
   ok(cp(fx, ["gate", ID, "ticket"]));
-  ok(cp(fx, ["approve", ID, "requirements", "--approver", "Pat"]));
+  ok(cp(fx, ["approve", ID, "requirements"]));
   ok(cp(fx, ["gate", ID, "entry"]));
 }
 
@@ -404,7 +404,7 @@ export function toImplementing(fx, opts = {}) {
   ok(cp(fx, ["start", ID, "plan-review"]));
   skillPlanReview(fx);
   ok(cp(fx, ["gate", ID, "plan-review"]));
-  ok(cp(fx, ["approve", ID, "plan", "--approver", "Pat"]));
+  ok(cp(fx, ["approve", ID, "plan"]));
 }
 
 export function implementAll(fx, phases = 2) {

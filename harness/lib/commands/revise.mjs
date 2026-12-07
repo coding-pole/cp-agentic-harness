@@ -38,10 +38,10 @@ function unopened(ctx) {
 
 // ---------------------------------------------------------------- cp revise --drop
 
-function dropItems(ctx, opts, by) {
-  if (/^agent$/i.test(by)) throw reject("human-only", "--drop records a human decision; --by must name the human");
+function dropItems(ctx, opts, agent) {
+  if (agent) throw reject("human-only", "--drop records a human decision; --agent cannot drop an item (D-3)");
   const reason = text(opts.reason);
-  if (!reason) throw new CpError("usage", "usage", 'cp revise <change-id> --drop <FB-id>[,…] --by "<name>" --reason "<why>"');
+  if (!reason) throw new CpError("usage", "usage", 'cp revise <change-id> --drop <FB-id>[,…] --reason "<why>"');
   if (ctx.run.stage === "closed") throw reject("closed", "the run is closed");
   if (ctx.openAttempt()) throw reject("attempt-open", `attempt ${ctx.run.attempt.id} is unfinished; finish it or cp resume ${ctx.id}`);
   const ids = String(opts.drop).split(",").map((s) => s.trim()).filter(Boolean);
@@ -57,31 +57,31 @@ function dropItems(ctx, opts, by) {
     if (un && un.rec.revision === it.revision) throw reject("revision-unfinished", `${id} belongs to revision ${it.revision}, which was recorded but never opened its repair; cp resume ${ctx.id} completes it first`, { next: `cp resume ${ctx.id}` });
     if (it.status === "open" && rp?.kind === "feedback" && rp.revision === it.revision) throw reject("item-in-repair", `${id} is part of the pending repair ${rp.step}; cp-implement reports it deferred first`);
     if (it.status === "open" && ctx.run.amendment?.status === "repair-pending" && ctx.run.amendment.successorRevision === it.revision) throw reject("item-in-repair", `${id} is the fix of the approved amendment A${ctx.run.amendment.n}; its R step opens after the new phases`);
-    updates.push({ id, patch: { status: "dropped", droppedBy: by, droppedReason: reason } });
+    updates.push({ id, patch: { status: "dropped", droppedReason: reason } });
   }
   if (opts["dry-run"]) {
-    const out = result("revise", "pass", { reasons: [`dry run: would drop ${ids.join(", ")} (${by}: ${reason}); nothing was written`], next: `cp revise ${ctx.id} --drop ${ids.join(",")} --by "${by}" --reason "…"` });
+    const out = result("revise", "pass", { reasons: [`dry run: would drop ${ids.join(", ")} (${reason}); nothing was written`], next: `cp revise ${ctx.id} --drop ${ids.join(",")} --reason "…"` });
     out.dryRun = true;
     out.revision = revisionSummary(ctx);
     return out;
   }
   const applied = updateItems(ctx, updates);
-  ctx.event("FEEDBACK_ITEMS_UPDATED", { items: applied, by, reason, dropped: true });
+  ctx.event("FEEDBACK_ITEMS_UPDATED", { items: applied, reason, dropped: true });
   const amended = afterDrop(ctx, ids);
   if (amended) return amended;
-  return result("revise", "pass", { reasons: [`dropped ${ids.join(", ")} (${by}: ${reason})`], next: `cp ready ${ctx.id}` });
+  return result("revise", "pass", { reasons: [`dropped ${ids.join(", ")} (${reason})`], next: `cp ready ${ctx.id}` });
 }
 
 // ---------------------------------------------------------------- cp revise
 
 export function cmdRevise(ctx, opts) {
   assertEnabled(ctx.root, ctx.id);
-  const by = text(opts.by);
-  if (!by) throw new CpError("usage", "usage", 'cp revise <change-id> --by "<name>|agent" --reason "<summary>" [--source human|code-review|ci|qa|other] [--items file.json]  |  --drop <FB-id>[,…] --by "<name>" --reason "<why>"');
-  if (opts.drop !== undefined) return dropItems(ctx, opts, by);
+  // --agent marks an agent-initiated revision; the legacy `--by agent` still means the same, any other --by is ignored.
+  const agent = (opts.agent !== undefined && opts.agent !== false && opts.agent !== "false") || /^agent$/i.test(text(opts.by));
+  if (opts.reason === undefined && opts.drop === undefined) throw new CpError("usage", "usage", 'cp revise <change-id> [--agent] --reason "<summary>" [--source human|code-review|ci|qa|other] [--items file.json]  |  --drop <FB-id>[,…] --reason "<why>"');
+  if (opts.drop !== undefined) return dropItems(ctx, opts, agent);
   const reason = text(opts.reason);
   if (!reason) throw new CpError("usage", "usage", '--reason "<one-line summary>" is required');
-  const agent = /^agent$/i.test(by);
   const source = agent ? "code-review" : text(opts.source) || "human";
   if (!SOURCES.includes(source)) throw new CpError("usage", "usage", `--source is one of ${SOURCES.join(", ")}`);
   const items = readItems(opts.items, reason);
@@ -97,7 +97,7 @@ export function cmdRevise(ctx, opts) {
   else if (r.stage === "pr-checks") {
     if (r.status === "blocked" && r.blocker?.code !== "budget-exhausted") throw reject("blocked", `${r.blocker.code}: ${r.blocker.clearedBy}`);
     // D-3: an exhausted budget is cleared by fresh human direction only; an agent's revision never overrides it.
-    if (agent && r.status === "blocked") throw reject("human-only", `budget-exhausted is cleared by a human (cp revise --by "<name>" or cp approve budget-override); --by agent cannot override it (D-3)`);
+    if (agent && r.status === "blocked") throw reject("human-only", `budget-exhausted is cleared by a human (cp revise or cp approve budget-override); --agent cannot override it (D-3)`);
     mode = "pr-checks";
   } else if (r.stage === "implementing" && r.status === "active" && r.repair?.kind === "feedback") mode = "append";
   else throw reject("out-of-order", `cp revise needs a PR under review (stage pr-checks or ready-for-human-approval); the run is in ${r.stage}`);
@@ -127,7 +127,7 @@ export function cmdRevise(ctx, opts) {
         mode === "withdraw" ? `would withdraw readiness: PR #${r.pr.number} goes back to a draft and its body is updated` : mode === "append" ? "no readiness change (the repair has not started)" : "the PR is not ready, so readiness is not withdrawn",
         `${mode === "append" ? `repair step ${r.repair.step} (mode fix-feedback) is already open` : `would open repair step R${r.repairCount + 1} (mode fix-feedback)`}`,
       ],
-      next: `cp revise ${ctx.id} --by "${by}" --reason "…"   (without --dry-run to record it)`,
+      next: `cp revise ${ctx.id} --reason "…"   (without --dry-run to record it)`,
     });
     out.dryRun = true;
     out.revision = summary;
@@ -139,9 +139,9 @@ export function cmdRevise(ctx, opts) {
     const k0 = rec.items.length;
     const added = items.map((it, i) => ({ id: `FB${rec.revision}.${k0 + i + 1}`, ...it, status: "open" }));
     rec.items.push(...added);
-    (rec.appends ||= []).push({ by, reason, source, at: nowIso(), items: added.map((x) => x.id) });
+    (rec.appends ||= []).push({ reason, source, at: nowIso(), items: added.map((x) => x.id) });
     saveRecord(ctx, file, rec);
-    ctx.event("FEEDBACK_RECORDED", { revision: rec.revision, file, appended: true, by, source, items: added.map((x) => x.id) });
+    ctx.event("FEEDBACK_RECORDED", { revision: rec.revision, file, appended: true, source, items: added.map((x) => x.id) });
     return result("revise", "pass", { reasons: [`added ${added.map((x) => x.id).join(", ")} to revision ${rec.revision} (repair ${r.repair.step} has not started)`], evidence: [{ path: file }], next: `cp start ${ctx.id} implement   (repair step ${r.repair.step}, mode fix-feedback)` });
   }
   // D-3: an agent's revision is an autonomous repair: it is charged to repairTotal and stops when that backstop is spent.
@@ -150,7 +150,7 @@ export function cmdRevise(ctx, opts) {
     const t = r.budgets.repairTotal;
     if (t.used >= t.max) {
       ctx.block("budget-exhausted", `repairTotal exhausted (${t.used}/${t.max}): an agent-initiated revision needs a human`,
-        `cp approve ${ctx.id} budget-override --counter repairTotal --increment 1, or cp revise ${ctx.id} --by "<name>" --reason "…", or cp close ${ctx.id} --abandon`,
+        `cp approve ${ctx.id} budget-override --counter repairTotal --increment 1, or cp revise ${ctx.id} --reason "…", or cp close ${ctx.id} --abandon`,
         [{ repairKind: "feedback", counter: "repairTotal", reason, evidence: [] }]);
       return result("revise", "block", { code: "budget-exhausted", reasons: [`repairTotal exhausted (${t.used}/${t.max})`], next: r.blocker.clearedBy });
     }
@@ -159,13 +159,13 @@ export function cmdRevise(ctx, opts) {
   file = feedbackRel(revision);
   const tree = r.pr.headSha ? codeTree(ctx, r.pr.headSha) : null;
   rec = {
-    schemaVersion: 1, changeId: ctx.id, revision, by, initiatedBy: agent ? "agent" : "human", source, reason,
+    schemaVersion: 1, changeId: ctx.id, revision, initiatedBy: agent ? "agent" : "human", source, reason,
     items: items.map((it, i) => ({ id: `FB${revision}.${i + 1}`, ...it, status: "open" })),
     prNumber: r.pr.number, prHead: r.pr.headSha, codeTree: tree, planHash: r.pins.plan, withdrewReadiness: mode === "withdraw", at: nowIso(),
     ...(relay ? { relay } : {}),
   };
   saveRecord(ctx, file, rec);
-  ctx.event("FEEDBACK_RECORDED", { revision, file, by, initiatedBy: rec.initiatedBy, source, items: rec.items.map((x) => x.id), withdrewReadiness: rec.withdrewReadiness });
+  ctx.event("FEEDBACK_RECORDED", { revision, file, initiatedBy: rec.initiatedBy, source, items: rec.items.map((x) => x.id), withdrewReadiness: rec.withdrewReadiness });
   crashPoint("revise-after-record");
   return proceed(ctx, rec, file, profile, ad);
 }
@@ -200,7 +200,7 @@ function proceed(ctx, rec, file, profile, ad) {
     for (const k of ["checkRepairs", "reviewRepairs", "qaRepairs"]) if (r.budgets[k]) { streaks[k] = r.budgets[k].used; r.budgets[k].used = 0; }
     ctx.event("BUDGET_RESET", { reason: "revision", revision: rec.revision, previous: streaks });
   }
-  if (rec.initiatedBy !== "agent" && r.status === "blocked" && r.blocker?.code === "budget-exhausted") ctx.event("BLOCKER_CLEARED", { code: "budget-exhausted", by: rec.by, why: `revision ${rec.revision}: fresh human direction overrides the exhausted budget (D-3)` });
+  if (rec.initiatedBy !== "agent" && r.status === "blocked" && r.blocker?.code === "budget-exhausted") ctx.event("BLOCKER_CLEARED", { code: "budget-exhausted", why: `revision ${rec.revision}: fresh human direction overrides the exhausted budget (D-3)` });
   const n = ++r.repairCount;
   const step = `R${n}`;
   r.pr.finalSha = null;

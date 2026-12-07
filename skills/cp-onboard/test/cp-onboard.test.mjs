@@ -90,7 +90,7 @@ async function toEntry(fx) {
   write(join(fx.dir, "requirements/ticket.md"), `---\nchange_id: ${ID}\nsource_ref: "LIN-1"\nsource_revision: null\nprd_revision: "${prd}"\nroadmap_revision: null\nmilestone: null\nslice: null\nadrs: []\ndesign_refs: []\ndependencies: []\n---\n\n# First baseline\n\n## Outcome\n\nThe repository has a verified baseline.\n\n## Scope\n\n- As an operator, I want a verified baseline, so that later changes start from green.\n\n## Exclusions\n\n- None.\n\n## Acceptance Criteria\n\n- **AC-1** The baseline passes its full check.\n\n## Open Questions\n\n- None.\n`);
   write(join(fx.dir, "handoffs/ticket-a1.json"), JSON.stringify({ schemaVersion: 1, changeId: ID, step: "ticket", attempt: 1, skill: "cp-ticket", skillHash: SKILL_HASH, inputs: [{ path: "context/foundation/prd.md", sha256: prd }], outputs: [{ path: "requirements/ticket.md", sha256: util.fileHash(join(fx.dir, "requirements/ticket.md")) }], status: "completed", summary: "ticket ready", blockers: [], questions: [], untrustedInstructions: [] }, null, 2));
   ok(cp(fx, "gate", ID, "ticket"));
-  ok(cp(fx, "approve", ID, "requirements", "--approver", "Pat"));
+  ok(cp(fx, "approve", ID, "requirements"));
 }
 
 // ---------------------------------------------------------------- the model's side of cp-onboard
@@ -256,7 +256,7 @@ test("Questions go to the ledger before they are asked; a blocking one waits for
   assert.deepEqual(h.out.handoff.questions, ["Q-1"]);
   const g = cp(fx, "gate", ID, "onboard");
   assert.equal(runJson(fx).status, "waiting");
-  ok(cp(fx, "answer", ID, "Q-1", "--answer", "node scripts/check.mjs", "--by", "Pat"));
+  ok(cp(fx, "answer", ID, "Q-1", "--answer", "node scripts/check.mjs"));
   ok(cp(fx, "start", ID, "onboard"));
   const ins = tool(fx, "onboard", "inspect", "--id", ID);
   assert.equal(ins.out.attempt.number, 2);
@@ -354,7 +354,7 @@ test("base branch: on a branch other than origin/HEAD's, base_branch is a saved 
   assert.match(JSON.stringify(tool(fx, "onboard", "check", "--id", ID).out.errors), /not answered yet/);
   assert.equal(tool(fx, "onboard", "handoff", "--id", ID, "--status", "needs-input", "--summary", "base branch question open").code, 0);
   cp(fx, "gate", ID, "onboard");
-  ok(cp(fx, "answer", ID, "Q-1", "--answer", "harness/setup", "--by", "Pat"));
+  ok(cp(fx, "answer", ID, "Q-1", "--answer", "harness/setup"));
   ok(cp(fx, "start", ID, "onboard"));
   assert.equal(tool(fx, "onboard", "inspect", "--id", ID).out.baseBranch.answer, "harness/setup");
   // the profile still says main: the base must come from the answered question

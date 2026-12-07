@@ -30,7 +30,6 @@
         "required": [
           "ac",
           "result",
-          "by",
           "note",
           "at"
         ],

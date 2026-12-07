@@ -2,6 +2,21 @@
 
 Release policy and upgrade steps: [docs/versioning.md](docs/versioning.md).
 
+## 0.4.0 — 2026-12-07
+
+Compatible change (decision D-11). Existing runs resume unchanged. Reinstall with `setup.mjs --force` (runner and skills together).
+
+### Changed
+
+- **Decisions record no name.** `cp approve`, `cp decide`, `cp answer`, `cp qa --manual`, `cp revise`, `cp retire` and `cp disable`/`cp enable` no longer take `--approver` or `--by`. Approval records, ledger answers, manual QA entries, feedback records, the kill switch and their events no longer carry `approver`, `by` or `answeredBy`. Git history is the trace. Approvals keep `source` (`cp approve` or `cp decide`) and `relay`.
+- **The human/agent distinction stays.** `cp revise --agent` marks an agent-initiated revision (`initiatedBy: agent`). `--drop` and clearing `budget-exhausted` stay human-only (D-3).
+- Skills no longer ask for the user's name before relaying a decision.
+
+### Compatibility
+
+- The old flags are accepted and ignored. A legacy `cp revise --by agent` means `--agent`.
+- The name fields are optional in the schemas, so records written by 0.3.x and earlier still validate and still satisfy every gate.
+
 ## 0.3.1 — 2026-12-07
 
 Compatible fix. Existing runs resume unchanged. Reinstall with `setup.mjs --force` (runner and skills together).

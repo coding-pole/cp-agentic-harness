@@ -135,7 +135,7 @@ ${ACS}
     status: "completed", summary: "ticket ready", blockers: [], questions: [], untrustedInstructions: [],
   }, null, 2));
   ok(cp(fx, "gate", ID, "ticket"));
-  ok(cp(fx, "approve", ID, "requirements", "--approver", "Pat"));
+  ok(cp(fx, "approve", ID, "requirements"));
   ok(cp(fx, "gate", ID, "entry"));
   assert.equal(runJson(fx).stage, "planning");
 }
@@ -207,7 +207,7 @@ test("Done-when, approved research: cp-plan proposes, the approver's record cite
   t.after(fx.cleanup);
   await toPlanning(fx);
   proposeResearch(fx, ["Which module decides whether an order can be cancelled?", "Who calls cancel()?"]);
-  ok(cp(fx, "approve", ID, "research", "--approver", "Pat"));
+  ok(cp(fx, "approve", ID, "research"));
   assert.equal(runJson(fx).stage, "research");
   ok(cp(fx, "start", ID, "research"));
   const ins = tool(fx, "inspect", "--id", ID);
@@ -244,7 +244,7 @@ test("Done-when, decline (AS-18): the run stays in planning with the questions r
   t.after(fx.cleanup);
   await toPlanning(fx);
   proposeResearch(fx, ["Which module decides whether an order can be cancelled?"]);
-  ok(cp(fx, "approve", ID, "research", "--reject", "--approver", "Pat", "--note", "plan from the code"));
+  ok(cp(fx, "approve", ID, "research", "--reject", "--note", "plan from the code"));
   assert.equal(runJson(fx).stage, "planning");
   assert.equal(JSON.parse(readFileSync(join(fx.dir, "discovery/questions.json"), "utf8")).questions[0].status, "open");
   assert.equal(tool(fx, "inspect", "--id", ID).out.case, "wrong-stage");

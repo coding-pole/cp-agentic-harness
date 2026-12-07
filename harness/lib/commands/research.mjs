@@ -181,7 +181,7 @@ export function researchVsPlan(ctx) {
   return (cited ?? null) === actual ? null : `${RESEARCH_PATH} (${actual ? actual.slice(7, 19) : "absent"}) is not the research the plan cites (${cited ? String(cited).slice(7, 19) : "none"}); copy ${RESEARCH_BASELINE} back, or run cp-research and re-plan`;
 }
 
-const abandonHint = (ctx) => `cp approve ${ctx.id} research --reject --approver "<name>" (give up researching: back to planning with the questions recorded)`;
+const abandonHint = (ctx) => `cp approve ${ctx.id} research --reject (give up researching: back to planning with the questions recorded)`;
 
 export function routeResearch(ctx, h) {
   const a = ctx.run.attempt;
@@ -203,7 +203,7 @@ export function routeResearch(ctx, h) {
   if (h.status === "needs-input" || open.length) {
     const first = open[0] || { id: h.questions[0] };
     ctx.wait("question-open", `blocking question(s) open: ${open.map((q) => q.id).join(", ") || h.questions.join(", ")}`,
-      `cp answer ${ctx.id} ${first.id} --answer "…" --by "<name>", then cp start ${ctx.id} research`, "approver");
+      `cp answer ${ctx.id} ${first.id} --answer "…", then cp start ${ctx.id} research`, "approver");
     return result("I2a", "wait", { code: "question-open", next: ctx.run.blocker.clearedBy });
   }
   // completed: research.md answers every recorded question (I2a).

@@ -29,7 +29,7 @@ function toReady(fx) {
   ok(cp(fx, ["start", ID, "impl-review"]));
   skillImplReview(fx);
   ok(cp(fx, ["gate", ID, "impl-review"]));
-  ok(cp(fx, ["qa", ID, "--manual", "--ac", "AC-2", "--result", "pass", "--by", "Pat"]));
+  ok(cp(fx, ["qa", ID, "--manual", "--ac", "AC-2", "--result", "pass"]));
   assert.equal(cp(fx, ["ready", ID]).out.code, "ci-pending-final");
   ciGreen(fx, run(fx).pr.headSha);
   ok(cp(fx, ["ready", ID]));
@@ -66,7 +66,7 @@ test("AS-26: late feedback on a ready PR: draft, one R step, same PR, fresh evid
   const h0 = toReady(fx);
   const oldReview = `reviews/impl-review-${h0.slice(0, 7)}.md`;
   const before = run(fx);
-  const rv = cp(fx, ["revise", ID, "--by", "Pat", "--reason", "late code review", "--source", "code-review", "--items", itemsFile(fx, THREE)]);
+  const rv = cp(fx, ["revise", ID, "--reason", "late code review", "--source", "code-review", "--items", itemsFile(fx, THREE)]);
   ok(rv);
   assert.equal(fake(fx).prs[0].isDraft, true, "readiness withdrawn");
   assert.equal(fake(fx).prs[0].state, "open");
@@ -78,7 +78,7 @@ test("AS-26: late feedback on a ready PR: draft, one R step, same PR, fresh evid
   assert.deepEqual(r.budgets, before.budgets, "no budget consumed");
   assert.equal(r.repairCount, 1);
   const rec = feedback(fx);
-  assert.equal(rec.by, "Pat");
+  assert.ok(!("by" in rec), "no name is recorded");
   assert.equal(rec.initiatedBy, "human");
   assert.equal(rec.withdrewReadiness, true);
   assert.equal(rec.repairStep, "R1");
@@ -100,7 +100,7 @@ test("AS-26: late feedback on a ready PR: draft, one R step, same PR, fresh evid
   ok(cp(fx, ["ci", ID]));
   assert.ok(existsSync(join(fx.dir, oldReview)), "the old review stays on disk");
   assert.ok(existsSync(join(fx.dir, `evidence/ci-${h0.slice(0, 7)}.json`)), "the old CI record stays on disk");
-  ok(cp(fx, ["qa", ID, "--manual", "--ac", "AC-2", "--result", "pass", "--by", "Pat"]));
+  ok(cp(fx, ["qa", ID, "--manual", "--ac", "AC-2", "--result", "pass"]));
   // Only the old review and CI exist for another tree and head: they do not count.
   let g = cp(fx, ["ready", ID]);
   assert.equal(g.out.code, "evidence-missing");
@@ -130,13 +130,13 @@ test("AS-27: cp revise after the PR was merged or closed is rejected and changes
   const s = fake(fx);
   s.prs[0].state = "merged";
   setFake(fx, { prs: s.prs });
-  let r = cp(fx, ["revise", ID, "--by", "Pat", "--reason", "too late"]);
+  let r = cp(fx, ["revise", ID, "--reason", "too late"]);
   assert.equal(r.code, 13);
   assert.equal(r.out.code, "pr-merged");
   assert.match(r.out.next, /follow-up change/);
   s.prs[0].state = "closed";
   setFake(fx, { prs: s.prs });
-  r = cp(fx, ["revise", ID, "--by", "Pat", "--reason", "too late"]);
+  r = cp(fx, ["revise", ID, "--reason", "too late"]);
   assert.equal(r.code, 13);
   assert.equal(r.out.code, "pr-closed");
   assert.match(r.out.next, /reopen/);
@@ -149,7 +149,7 @@ test("AS-28: an item fixed by the R step that persists in the re-review blocks i
   toPrChecks(fx);
   ciGreen(fx, run(fx).pr.headSha);
   ok(cp(fx, ["ci", ID]));
-  ok(cp(fx, ["revise", ID, "--by", "Pat", "--reason", "review", "--items", itemsFile(fx, THREE.slice(0, 1))]));
+  ok(cp(fx, ["revise", ID, "--reason", "review", "--items", itemsFile(fx, THREE.slice(0, 1))]));
   ok(fixRound(fx, { outcomes: fixedAll(["FB1.1"]) }));
   publishRound(fx);
   ok(cp(fx, ["start", ID, "impl-review"]));
@@ -167,7 +167,7 @@ test("AS-28: an item fixed by the R step that persists in the re-review blocks i
   skillImplement(fx, "R2", { files: { "src/orders/fix2.js": "// again\n" } });
   ok(cp(fx, ["gate", ID, "implement"]));
   publishRound(fx);
-  ok(cp(fx, ["qa", ID, "--manual", "--ac", "AC-2", "--result", "pass", "--by", "Pat"]));
+  ok(cp(fx, ["qa", ID, "--manual", "--ac", "AC-2", "--result", "pass"]));
   const w = cp(fx, ["ready", ID]);
   assert.equal(w.out.code, "evidence-missing");
   assert.match(w.out.reasons.join("\n"), /FB1\.1 .* is persists/);
@@ -180,7 +180,7 @@ test("AS-28: an item fixed by the R step that persists in the re-review blocks i
 
 test("AS-28: a review that omits a fixed item is rejected before it changes anything", withFixture((fx) => {
   toPrChecks(fx);
-  ok(cp(fx, ["revise", ID, "--by", "Pat", "--reason", "review", "--items", itemsFile(fx, THREE.slice(0, 2))]));
+  ok(cp(fx, ["revise", ID, "--reason", "review", "--items", itemsFile(fx, THREE.slice(0, 2))]));
   ok(fixRound(fx, { outcomes: fixedAll(["FB1.1", "FB1.2"]) }));
   publishRound(fx);
   ok(cp(fx, ["start", ID, "impl-review"]));
@@ -196,14 +196,14 @@ test("AS-28: a review that omits a fixed item is rejected before it changes anyt
 
 test("AS-29: a crash between the draft intent and its record is reconciled by cp resume without a second markDraft", withFixture((fx) => {
   toReady(fx);
-  const r = cp(fx, ["revise", ID, "--by", "Pat", "--reason", "review"], { CP_CRASH_AT: "fake-after-markDraft" });
+  const r = cp(fx, ["revise", ID, "--reason", "review"], { CP_CRASH_AT: "fake-after-markDraft" });
   assert.equal(r.code, 99);
   assert.equal(run(fx).attempt.id, "pr-draft-rev1");
   assert.equal(run(fx).attempt.finishedAt, null);
   assert.equal(fake(fx).prs[0].isDraft, true, "the host already made it a draft");
   assert.ok(events(fx).some((e) => e.type === "PR_DRAFT_INTENDED"));
   assert.ok(!events(fx).some((e) => e.type === "PR_MARKED_DRAFT"));
-  assert.equal(cp(fx, ["revise", ID, "--by", "Pat", "--reason", "again"]).code, 13, "an open attempt rejects a second revise");
+  assert.equal(cp(fx, ["revise", ID, "--reason", "again"]).code, 13, "an open attempt rejects a second revise");
   ok(cp(fx, ["resume", ID]));
   assert.equal(events(fx).filter((e) => e.type === "PR_MARKED_DRAFT").length, 1);
   assert.ok(events(fx).some((e) => e.type === "RECONCILED" && e.what === "draft"));
@@ -218,27 +218,27 @@ test("cp revise during pr-checks with CI pending works; with an open attempt it 
   assert.equal(run(fx).blocker.code, "ci-pending");
   ok(cp(fx, ["start", ID, "impl-review"]));
   const bytes = runBytes(fx);
-  const r = cp(fx, ["revise", ID, "--by", "Pat", "--reason", "x"]);
+  const r = cp(fx, ["revise", ID, "--reason", "x"]);
   assert.equal(r.code, 13);
   assert.equal(r.out.code, "attempt-open");
   assert.equal(runBytes(fx), bytes);
   ok(cp(fx, ["resume", ID, "--abandon"]));
-  const ok2 = ok(cp(fx, ["revise", ID, "--by", "Pat", "--reason", "x"]));
+  const ok2 = ok(cp(fx, ["revise", ID, "--reason", "x"]));
   assert.equal(ok2.out.code, "feedback-repair");
   assert.equal(run(fx).stage, "implementing");
   assert.equal(feedback(fx).withdrewReadiness, false);
   assert.ok(!fake(fx).calls.some((c) => c.op === "markDraft"), "a PR that was never ready is not toggled");
-  assert.equal(cp(fx, ["revise", ID, "--by", "Pat", "--reason", "y"]).code, 0, "a second one appends");
+  assert.equal(cp(fx, ["revise", ID, "--reason", "y"]).code, 0, "a second one appends");
   assert.equal(feedback(fx).items.length, 2);
 }));
 
 test("a second cp revise before the repair attempt starts appends to the same revision (one R step)", withFixture((fx) => {
   toPrChecks(fx);
-  ok(cp(fx, ["revise", ID, "--by", "Pat", "--reason", "first", "--items", itemsFile(fx, THREE.slice(0, 1))]));
-  const r = ok(cp(fx, ["revise", ID, "--by", "Lee", "--reason", "second", "--items", itemsFile(fx, THREE.slice(1, 3))]));
+  ok(cp(fx, ["revise", ID, "--reason", "first", "--items", itemsFile(fx, THREE.slice(0, 1))]));
+  const r = ok(cp(fx, ["revise", ID, "--reason", "second", "--items", itemsFile(fx, THREE.slice(1, 3))]));
   assert.match(r.out.reasons.join(), /FB1\.2, FB1\.3/);
   assert.equal(feedback(fx).items.length, 3);
-  assert.equal(feedback(fx).appends[0].by, "Lee");
+  assert.ok(!("by" in feedback(fx).appends[0]));
   assert.equal(run(fx).repair.step, "R1");
   assert.equal(run(fx).repairCount, 1);
   assert.ok(!existsSync(join(fx.dir, "feedback/rev-2.json")));
@@ -261,20 +261,20 @@ test("cp revise while blocked/budget-exhausted clears the block and records who 
   }
   assert.equal(run(fx).blocker.code, "budget-exhausted");
   const before = run(fx).budgets;
-  ok(cp(fx, ["revise", ID, "--by", "Pat", "--reason", "please look at this again"]));
+  ok(cp(fx, ["revise", ID, "--reason", "please look at this again"]));
   const r = run(fx);
   assert.equal(r.status, "active");
   assert.equal(r.stage, "implementing");
   assert.deepEqual(r.budgets, { ...before, checkRepairs: { used: 0, max: before.checkRepairs.max }, reviewRepairs: { used: 0, max: before.reviewRepairs.max }, qaRepairs: { used: 0, max: before.qaRepairs.max } }, "streaks reset, caps and repairTotal kept (Phase 4)");
   assert.ok(events(fx).some((e) => e.type === "BUDGET_RESET" && e.reason === "revision"));
-  assert.ok(events(fx).some((e) => e.type === "BLOCKER_CLEARED" && e.code === "budget-exhausted" && e.by === "Pat"));
+  assert.ok(events(fx).some((e) => e.type === "BLOCKER_CLEARED" && e.code === "budget-exhausted" && !("by" in e)));
 }));
 
 test("a deferred item opens an amendment; --drop (a human) declines it, clears the gap, and the PR body lists it as dropped", withFixture((fx) => {
   toPrChecks(fx);
   ciGreen(fx, run(fx).pr.headSha);
   ok(cp(fx, ["ci", ID]));
-  ok(cp(fx, ["revise", ID, "--by", "Pat", "--reason", "review", "--items", itemsFile(fx, THREE.slice(0, 2))]));
+  ok(cp(fx, ["revise", ID, "--reason", "review", "--items", itemsFile(fx, THREE.slice(0, 2))]));
   const fr = fixRound(fx, { outcomes: [
     { item: "FB1.1", outcome: "fixed", detail: "ok" },
     { item: "FB1.2", outcome: "deferred", cites: "plan.md: days without a workout count as zero load", detail: "contradicts the plan" },
@@ -283,9 +283,9 @@ test("a deferred item opens an amendment; --drop (a human) declines it, clears t
   assert.deepEqual(statuses(fx), { "FB1.1": "fixed", "FB1.2": "deferred" });
   assert.equal(run(fx).stage, "planning", "the deferred rule opens a plan amendment");
   // The agent never drops; a fixed item is not droppable; a human declining the amendment drops the item and cancels it.
-  assert.equal(cp(fx, ["revise", ID, "--drop", "FB1.2", "--by", "agent", "--reason", "meh"]).out.code, "human-only");
-  assert.equal(cp(fx, ["revise", ID, "--drop", "FB1.1", "--by", "Pat", "--reason", "x"]).out.code, "not-droppable");
-  const d = ok(cp(fx, ["revise", ID, "--drop", "FB1.2", "--by", "Pat", "--reason", "cold-start rule stays as planned"]));
+  assert.equal(cp(fx, ["revise", ID, "--drop", "FB1.2", "--agent", "--reason", "meh"]).out.code, "human-only");
+  assert.equal(cp(fx, ["revise", ID, "--drop", "FB1.1", "--reason", "x"]).out.code, "not-droppable");
+  const d = ok(cp(fx, ["revise", ID, "--drop", "FB1.2", "--reason", "cold-start rule stays as planned"]));
   assert.match(d.out.reasons.join(), /dropped FB1\.2; amendment A1 cancelled/);
   assert.equal(statuses(fx)["FB1.2"], "dropped");
   assert.equal(run(fx).amendment, null);
@@ -294,16 +294,16 @@ test("a deferred item opens an amendment; --drop (a human) declines it, clears t
   ok(cp(fx, ["start", ID, "impl-review"]));
   skillImplReview(fx, { feedback: [{ id: "FB1.1", status: "verified" }] });
   ok(cp(fx, ["gate", ID, "impl-review"]));
-  ok(cp(fx, ["qa", ID, "--manual", "--ac", "AC-2", "--result", "pass", "--by", "Pat"]));
+  ok(cp(fx, ["qa", ID, "--manual", "--ac", "AC-2", "--result", "pass"]));
   assert.equal(cp(fx, ["ready", ID]).out.code, "ci-pending-final");
   ciGreen(fx, run(fx).pr.headSha);
   ok(cp(fx, ["ready", ID]));
-  assert.match(fake(fx).prs[0].body, /FB1\.2 Empty history crashes: dropped by Pat \(cold-start rule stays as planned\)/);
+  assert.match(fake(fx).prs[0].body, /FB1\.2 Empty history crashes: dropped \(cold-start rule stays as planned\)/);
 }));
 
 test("every item deferred: the repair commits nothing and opens a plan amendment (D-10 phase 2)", withFixture((fx) => {
   toPrChecks(fx);
-  ok(cp(fx, ["revise", ID, "--by", "agent", "--reason", "code review found a rule problem", "--items", itemsFile(fx, THREE.slice(1, 2))]));
+  ok(cp(fx, ["revise", ID, "--agent", "--reason", "code review found a rule problem", "--items", itemsFile(fx, THREE.slice(1, 2))]));
   const rec = feedback(fx);
   assert.equal(rec.initiatedBy, "agent");
   assert.equal(rec.source, "code-review");
@@ -324,7 +324,7 @@ test("every item deferred: the repair commits nothing and opens a plan amendment
 
 test("fix-feedback handoff rules: every open item needs an outcome; deferred cites; the diff matches", withFixture((fx) => {
   toPrChecks(fx);
-  ok(cp(fx, ["revise", ID, "--by", "Pat", "--reason", "review", "--items", itemsFile(fx, THREE.slice(0, 2))]));
+  ok(cp(fx, ["revise", ID, "--reason", "review", "--items", itemsFile(fx, THREE.slice(0, 2))]));
   ok(cp(fx, ["start", ID, "implement"]));
   skillImplement(fx, "R1", { extra: { mode: "fix-feedback", feedbackOutcomes: [{ item: "FB1.1", outcome: "fixed", detail: "ok" }, { item: "FB1.2", outcome: "deferred", detail: "no cite" }] } });
   let g = cp(fx, ["gate", ID, "implement"]);
@@ -351,7 +351,7 @@ test("2c: after needs-replan a new plan that keeps P1 and P2 and adds P3 leaves 
   ok(cp(fx, ["start", ID, "plan-review"]));
   skillPlanReview(fx, { k: 2, attempt: 2 });
   ok(cp(fx, ["gate", ID, "plan-review"]));
-  const a = ok(cp(fx, ["approve", ID, "plan", "--approver", "Pat"]));
+  const a = ok(cp(fx, ["approve", ID, "plan"]));
   assert.match(a.out.next, /implement P3$/);
   assert.match(a.out.reasons.join(), /carried forward: P1, P2/);
   const r = run(fx);
@@ -400,7 +400,7 @@ function replanWith(fx, mutate, { legacy = false } = {}) {
   ok(cp(fx, ["start", ID, "plan-review"]));
   skillPlanReview(fx, { k: 2, attempt: 2 });
   ok(cp(fx, ["gate", ID, "plan-review"]));
-  return ok(cp(fx, ["approve", ID, "plan", "--approver", "Pat"]));
+  return ok(cp(fx, ["approve", ID, "plan"]));
 }
 const carriedSteps = (fx) => events(fx).filter((e) => e.type === "CHECKPOINT_CARRIED").map((e) => e.step);
 
@@ -471,7 +471,7 @@ test("AS-32: a blocking amendment finding opens a deferred feedback item, not a 
   const rec = feedback(fx);
   assert.equal(rec.source, "impl-review");
   assert.equal(rec.initiatedBy, "agent");
-  assert.equal(rec.by, "cp-impl-review");
+  assert.ok(!("by" in rec));
   assert.deepEqual(statuses(fx), { "FB1.1": "deferred" });
   const r = run(fx);
   assert.equal(r.stage, "planning");
@@ -497,7 +497,7 @@ test("AS-32: code and amendment findings together: a normal review repair plus a
   assert.deepEqual(statuses(fx), { "FB1.1": "deferred" });
   assert.equal(feedback(fx).items[0].cites.includes("F2"), true);
   // cp revise is not confused by the agent-opened record, and --drop clears the gap.
-  const d = cp(fx, ["revise", ID, "--drop", "FB1.1", "--by", "Pat", "--reason", "plan stays as is"]);
+  const d = cp(fx, ["revise", ID, "--drop", "FB1.1", "--reason", "plan stays as is"]);
   ok(d);
   assert.equal(statuses(fx)["FB1.1"], "dropped");
 }));
@@ -530,7 +530,7 @@ function snapshot(fx) {
 test("P3: cp revise --dry-run at ready reports the withdrawal and writes nothing", withFixture((fx) => {
   toReady(fx);
   const before = snapshot(fx);
-  const r = cp(fx, ["revise", ID, "--by", "Pat", "--reason", "late review", "--items", itemsFile(fx, THREE), "--dry-run"]);
+  const r = cp(fx, ["revise", ID, "--reason", "late review", "--items", itemsFile(fx, THREE), "--dry-run"]);
   ok(r);
   assert.equal(r.out.code, "dry-run");
   assert.equal(r.out.dryRun, true);
@@ -543,18 +543,18 @@ test("P3: cp revise --dry-run at ready reports the withdrawal and writes nothing
   assert.equal(existsSync(join(fx.dir, "feedback")), false);
   assert.equal(run(fx).stage, "ready-for-human-approval");
   // The same arguments without --dry-run then do what the dry run said.
-  ok(cp(fx, ["revise", ID, "--by", "Pat", "--reason", "late review", "--items", itemsFile(fx, THREE)]));
+  ok(cp(fx, ["revise", ID, "--reason", "late review", "--items", itemsFile(fx, THREE)]));
   assert.equal(run(fx).stage, "implementing");
 }));
 
 test("P3: dry run validates like a real call (missing reason, merged PR) and still writes nothing", withFixture((fx) => {
   toReady(fx);
   const before = snapshot(fx);
-  let r = cp(fx, ["revise", ID, "--by", "Pat", "--dry-run"]);
+  let r = cp(fx, ["revise", ID, "--dry-run"]);
   assert.equal(r.out.result, "usage");
   const st = fake(fx); st.prs[0].state = "merged"; setFake(fx, { prs: st.prs });
   const mid = snapshot(fx);
-  r = cp(fx, ["revise", ID, "--by", "Pat", "--reason", "x", "--dry-run"]);
+  r = cp(fx, ["revise", ID, "--reason", "x", "--dry-run"]);
   assert.equal(r.out.code, "pr-merged");
   assert.deepEqual(snapshot(fx), mid);
   assert.deepEqual({ ...mid, "<fake>": 0 }, { ...before, "<fake>": 0 });
@@ -563,7 +563,7 @@ test("P3: dry run validates like a real call (missing reason, merged PR) and sti
 test("P3: cp status shows the Revision block with kept and stale lists; JSON shape is stable", withFixture((fx) => {
   toReady(fx);
   assert.equal(cp(fx, ["status", ID]).out.revision, null);
-  ok(cp(fx, ["revise", ID, "--by", "Pat", "--reason", "late review", "--items", itemsFile(fx, THREE)]));
+  ok(cp(fx, ["revise", ID, "--reason", "late review", "--items", itemsFile(fx, THREE)]));
   const s = cp(fx, ["status", ID]).out.revision;
   assert.deepEqual(Object.keys(s).sort(), ["amendment", "items", "kept", "pending", "revision", "stale"]);
   assert.equal(s.revision, 1);
@@ -590,7 +590,7 @@ function editRun(fx, fn) {
   writeFileSync(join(fx.dir, "run.json"), JSON.stringify(r, null, 2));
 }
 
-test("D-3: cp revise --by agent is refused while budget-exhausted and does not clear the blocker or reset streaks", withFixture((fx) => {
+test("D-3: cp revise --agent is refused while budget-exhausted and does not clear the blocker or reset streaks", withFixture((fx) => {
   toPrChecks(fx);
   editRun(fx, (r) => {
     r.status = "blocked";
@@ -598,16 +598,33 @@ test("D-3: cp revise --by agent is refused while budget-exhausted and does not c
     r.budgets.reviewRepairs.used = r.budgets.reviewRepairs.max;
   });
   const before = runBytes(fx);
-  const x = cp(fx, ["revise", ID, "--by", "agent", "--reason", "try again"]);
+  const x = cp(fx, ["revise", ID, "--agent", "--reason", "try again"]);
   assert.equal(x.out.code, "human-only", JSON.stringify(x.out));
   assert.equal(runBytes(fx), before, "nothing changed");
   assert.ok(!existsSync(join(fx.dir, "feedback/rev-1.json")));
 }));
 
+test("D-11: a legacy --by agent (any case) behaves like --agent; any other --by is ignored", withFixture((fx) => {
+  toPrChecks(fx);
+  editRun(fx, (r) => {
+    r.status = "blocked";
+    r.blocker = { code: "budget-exhausted", detail: "reviewRepairs exhausted", clearedBy: "cp approve budget-override", owner: "operator" };
+    r.budgets.reviewRepairs.used = r.budgets.reviewRepairs.max;
+  });
+  assert.equal(cp(fx, ["revise", ID, "--by", "Agent", "--reason", "try again"]).out.code, "human-only");
+  assert.equal(cp(fx, ["revise", ID, "--drop", "FB1.1", "--agent", "--reason", "x"]).out.code, "human-only");
+  assert.equal(cp(fx, ["revise", ID, "--drop", "FB1.1", "--by", "agent", "--reason", "x"]).out.code, "human-only");
+  ok(cp(fx, ["revise", ID, "--by", "Pat", "--reason", "please fix"]));
+  const rec = feedback(fx);
+  assert.equal(rec.initiatedBy, "human");
+  assert.ok(!("by" in rec));
+  assert.ok(!readFileSync(join(fx.dir, "events.jsonl"), "utf8").includes("Pat"));
+}));
+
 test("D-3: an agent revision keeps the streaks, is charged to repairTotal, and blocks when repairTotal is spent; a human revision still resets streaks", withFixture((fx) => {
   toPrChecks(fx);
   editRun(fx, (r) => { r.budgets.checkRepairs.used = 1; r.budgets.repairTotal.used = 7; });
-  ok(cp(fx, ["revise", ID, "--by", "agent", "--reason", "review found something"]));
+  ok(cp(fx, ["revise", ID, "--agent", "--reason", "review found something"]));
   let r = run(fx);
   assert.equal(r.budgets.checkRepairs.used, 1, "streak kept");
   assert.equal(r.budgets.repairTotal.used, 8, "charged");
@@ -619,15 +636,15 @@ test("D-3: an agent revision keeps the streaks, is charged to repairTotal, and b
   ok(cp(fx, ["gate", ID, "implement"]));
   ok(cp(fx, ["verify", ID]));
   ok(cp(fx, ["publish", ID]));
-  const x = cp(fx, ["revise", ID, "--by", "agent", "--reason", "and again"]);
+  const x = cp(fx, ["revise", ID, "--agent", "--reason", "and again"]);
   assert.equal(x.out.code, "budget-exhausted", JSON.stringify(x.out));
   r = run(fx);
   assert.equal(r.status, "blocked");
   assert.equal(r.blocker.facts[0].counter, "repairTotal");
   assert.ok(!existsSync(join(fx.dir, "feedback/rev-2.json")), "no record for the refused revision");
-  assert.equal(cp(fx, ["revise", ID, "--by", "agent", "--reason", "once more"]).out.code, "human-only");
+  assert.equal(cp(fx, ["revise", ID, "--agent", "--reason", "once more"]).out.code, "human-only");
   // A human's revision clears it, resets the streaks, and does not touch repairTotal.
-  ok(cp(fx, ["revise", ID, "--by", "Pat", "--reason", "please fix"]));
+  ok(cp(fx, ["revise", ID, "--reason", "please fix"]));
   r = run(fx);
   assert.equal(r.status, "active");
   assert.equal(r.budgets.checkRepairs.used, 0);
@@ -636,7 +653,7 @@ test("D-3: an agent revision keeps the streaks, is charged to repairTotal, and b
 
 test("a crash between PR_MARKED_DRAFT and the attempt finish: cp resume finishes the draft attempt and opens the R step", withFixture((fx) => {
   toReady(fx);
-  assert.equal(cp(fx, ["revise", ID, "--by", "Pat", "--reason", "review"], { CP_CRASH_AT: "revise-after-draft" }).code, 99);
+  assert.equal(cp(fx, ["revise", ID, "--reason", "review"], { CP_CRASH_AT: "revise-after-draft" }).code, 99);
   assert.ok(events(fx).some((e) => e.type === "PR_MARKED_DRAFT"));
   assert.equal(run(fx).attempt.finishedAt, null);
   ok(cp(fx, ["resume", ID]));
@@ -650,9 +667,9 @@ test("a crash between PR_MARKED_DRAFT and the attempt finish: cp resume finishes
 test("a crash after the revision is recorded: --drop refuses its items until cp resume opens the repair, which also resets the streaks once", withFixture((fx) => {
   toPrChecks(fx);
   editRun(fx, (r) => { r.budgets.checkRepairs.used = 1; });
-  assert.equal(cp(fx, ["revise", ID, "--by", "Pat", "--reason", "review", "--items", itemsFile(fx, THREE.slice(0, 2))], { CP_CRASH_AT: "revise-after-record" }).code, 99);
+  assert.equal(cp(fx, ["revise", ID, "--reason", "review", "--items", itemsFile(fx, THREE.slice(0, 2))], { CP_CRASH_AT: "revise-after-record" }).code, 99);
   assert.equal(run(fx).budgets.checkRepairs.used, 1, "the reset is saved with the repair, not before");
-  const d = cp(fx, ["revise", ID, "--drop", "FB1.2", "--by", "Pat", "--reason", "no"]);
+  const d = cp(fx, ["revise", ID, "--drop", "FB1.2", "--reason", "no"]);
   assert.equal(d.out.code, "revision-unfinished", JSON.stringify(d.out));
   assert.equal(statuses(fx)["FB1.2"], "open");
   ok(cp(fx, ["resume", ID]));

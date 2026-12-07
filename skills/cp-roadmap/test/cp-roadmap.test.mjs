@@ -244,7 +244,7 @@ test("success (Done-when 1): needs-sequencing → inspect → write → check �
   ok(cp(fx, "gate", ID, "ticket"));
   assert.equal(runJson(fx).stage, "requirements-approval");
   // The blocking slice is not done: the approval waits and nothing is frozen.
-  const a = cp(fx, "approve", ID, "requirements", "--approver", "Pat");
+  const a = cp(fx, "approve", ID, "requirements");
   assert.equal(a.code, 10);
   assert.equal(a.out.code, "dependency-unmet");
   assert.match(runJson(fx).blocker.detail, /M-1\/S-1 \(roadmap: planned\)/);
@@ -285,7 +285,7 @@ test("a selection from an unchanged roadmap is no revision; the blocking depende
   assert.equal(ticketTool(fx, "check", "--id", ID).code, 0);
   assert.equal(ticketTool(fx, "handoff", "--id", ID, "--status", "completed", "--summary", "pinned").code, 0);
   ok(cp(fx, "gate", ID, "ticket"));
-  ok(cp(fx, "approve", ID, "requirements", "--approver", "Pat"));
+  ok(cp(fx, "approve", ID, "requirements"));
   const r = runJson(fx);
   assert.equal(r.stage, "entry");
   const hj = JSON.parse(readFileSync(join(fx.dir, "handoff/handoff.json"), "utf8"));
@@ -340,9 +340,9 @@ test("interview and resume: a saved question survives the session; the next atte
   assert.equal(runJson(fx).blocker.code, "question-open");
   assert.equal(runJson(fx).stage, "sequencing");
   // The human answers only Q-1 through the runner.
-  const a1 = ok(cp(fx, "answer", ID, "Q-1", "--answer", "Apart.", "--by", "Pat"));
+  const a1 = ok(cp(fx, "answer", ID, "Q-1", "--answer", "Apart."));
   assert.match(a1.next, /cp answer order-cancel Q-2/);
-  ok(cp(fx, "answer", ID, "Q-2", "--answer", "M-1", "--by", "Pat"));
+  ok(cp(fx, "answer", ID, "Q-2", "--answer", "M-1"));
   ok(cp(fx, "start", ID, "roadmap"));
   const fresh = tool(fx, "inspect", "--id", ID);
   assert.equal(fresh.out.action, "draft");
@@ -558,7 +558,7 @@ test("resync: the roadmap moved under the run before the freeze; the skill is to
   write(join(fx.dir, "requirements/ticket.md"), ticketText(ti, ti.out.roadmap.ticketFrontmatter));
   assert.equal(ticketTool(fx, "handoff", "--id", ID, "--status", "completed", "--summary", "pinned").code, 0);
   ok(cp(fx, "gate", ID, "ticket"));
-  assert.equal(cp(fx, "approve", ID, "requirements", "--approver", "Pat").out.code, "dependency-unmet");
+  assert.equal(cp(fx, "approve", ID, "requirements").out.code, "dependency-unmet");
   // another change closes and moves M-1/S-1 to done in the foundation roadmap
   otherChangeSync(fx, "M-1/S-1", "planned", "done");
   write(RMP(fx), rm(fx).replace(/(### M-1\/S-1[^]*?- Status: )planned/, "$1done"));
@@ -580,7 +580,7 @@ test("resync: the roadmap moved under the run before the freeze; the skill is to
   write(join(fx.dir, "requirements/ticket.md"), ticketText(ti, ti.out.roadmap.ticketFrontmatter));
   assert.equal(ticketTool(fx, "handoff", "--id", ID, "--status", "completed", "--summary", "re-pinned").code, 0);
   ok(cp(fx, "gate", ID, "ticket"));
-  ok(cp(fx, "approve", ID, "requirements", "--approver", "Pat"));
+  ok(cp(fx, "approve", ID, "requirements"));
   assert.equal(runJson(fx).stage, "entry");
 });
 

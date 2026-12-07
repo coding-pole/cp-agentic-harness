@@ -160,13 +160,13 @@ cpr new order-cancel --source ticket:LIN-123 --title "Cancel an order"
 cpr gate order-cancel baseline                 # PRD reviewed or approved → shaping
 cpr start order-cancel ticket                  # agent: /cp-ticket order-cancel
 cpr gate order-cancel ticket                   # → waits for requirements approval
-cpr approve order-cancel requirements --approver "Pat"   # human; freezes the snapshot
+cpr approve order-cancel requirements   # human; freezes the snapshot
 cpr gate order-cancel entry                    # profile and base SHA → creates the worktree
 cpr start order-cancel plan                    # agent: /cp-plan
 cpr gate order-cancel plan
 cpr start order-cancel plan-review             # fresh session: /cp-plan-review
 cpr gate order-cancel plan-review
-cpr approve order-cancel plan --approver "Pat"
+cpr approve order-cancel plan
 cpr start order-cancel implement P1            # agent: /cp-implement, in the worktree
 cpr gate order-cancel implement                # scope check → checkpoint commit
 cpr verify order-cancel                        # full check on the exact candidate
@@ -193,7 +193,7 @@ cpr gate cart-copy ticket
 cpr gate cart-copy entry
 cpr start cart-copy plan
 cpr gate cart-copy plan
-cpr approve cart-copy light-plan --approver "Pat"
+cpr approve cart-copy light-plan
 ```
 
 Add `--reject` to the approval command to return to the full route.

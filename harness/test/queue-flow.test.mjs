@@ -32,7 +32,7 @@ test("queue: final-head CI readies the first PR; a second ticket parks and resum
     ok(cp(fx, ["start", ID, "impl-review"]));
     skillImplReview(fx);
     ok(cp(fx, ["gate", ID, "impl-review"]));
-    ok(cp(fx, ["qa", ID, "--manual", "--ac", "AC-2", "--result", "pass", "--by", "Pat"]));
+    ok(cp(fx, ["qa", ID, "--manual", "--ac", "AC-2", "--result", "pass"]));
     assert.equal(cp(fx, ["ready", ID]).out.code, "ci-pending-final");
     const finalHead = run(fx).pr.headSha;
     assert.notEqual(finalHead, reviewedHead);
@@ -87,7 +87,7 @@ test("queue: final-head CI readies the first PR; a second ticket parks and resum
     assert.equal(decision.kind, "answer");
     assert.equal(decision.question.id, "Q-1");
     assert.match(decision.key, /^[0-9a-f]{16}$/);
-    ok(cp(fx, ["decide", SECOND, "--key", decision.key, "--response", "answer", "--by", "Pat", "--text", "No"]));
+    ok(cp(fx, ["decide", SECOND, "--key", decision.key, "--response", "answer", "--text", "No"]));
     assert.equal(JSON.parse(readFileSync(join(secondDir, "run.json"), "utf8")).status, "active", "the current decision resumes the parked run");
     assert.equal(JSON.parse(readFileSync(join(secondDir, "run.json"), "utf8")).blocker, null);
 

@@ -34,7 +34,7 @@ test("AS-01 + AS-24: existing ticket reaches ready-for-human-approval with one P
   ok(cp(fx, ["start", ID, "impl-review"]));
   skillImplReview(fx);
   ok(cp(fx, ["gate", ID, "impl-review"]));
-  ok(cp(fx, ["qa", ID, "--manual", "--ac", "AC-2", "--result", "pass", "--by", "Pat"]));
+  ok(cp(fx, ["qa", ID, "--manual", "--ac", "AC-2", "--result", "pass"]));
   const r1 = cp(fx, ["ready", ID]);
   assert.equal(r1.code, 10);
   assert.equal(r1.out.code, "ci-pending-final");
@@ -80,13 +80,13 @@ test("AS-03 (runner part): open blocking question waits; answer resumes from the
   const g = cp(fx, ["gate", ID, "ticket"]);
   assert.equal(g.code, 10);
   assert.equal(run(fx).blocker.code, "question-open");
-  const a1 = cp(fx, ["answer", ID, "Q-1", "--answer", "yes", "--by", "Pat"], { CP_APPROVAL_NONINTERACTIVE: "", CP_AGENT_SESSION: "1" });
+  const a1 = cp(fx, ["answer", ID, "Q-1", "--answer", "yes"], { CP_APPROVAL_NONINTERACTIVE: "", CP_AGENT_SESSION: "1" });
   ok(a1);
   assert.match(a1.out.next, /Q-2/);
   assert.equal(run(fx).status, "waiting");
-  ok(cp(fx, ["answer", ID, "Q-2", "--answer", "no", "--by", "Pat"]));
+  ok(cp(fx, ["answer", ID, "Q-2", "--answer", "no"]));
   assert.equal(run(fx).status, "active");
-  assert.equal(cp(fx, ["answer", ID, "Q-1", "--answer", "again", "--by", "Pat"]).code, 13, "answered questions are not asked again");
+  assert.equal(cp(fx, ["answer", ID, "Q-1", "--answer", "again"]).code, 13, "answered questions are not asked again");
 }));
 
 test("AS-05: cp-plan before requirements approval is rejected and state is unchanged", withFixture((fx) => {
@@ -97,7 +97,7 @@ test("AS-05: cp-plan before requirements approval is rejected and state is uncha
   assert.equal(r.code, 13);
   assert.equal(r.out.code, "out-of-order");
   assert.equal(runBytes(fx), before);
-  assert.equal(cp(fx, ["approve", ID, "plan", "--approver", "Pat"]).code, 13);
+  assert.equal(cp(fx, ["approve", ID, "plan"]).code, 13);
   assert.equal(runBytes(fx), before);
 }));
 
@@ -121,7 +121,7 @@ test("AS-06: ticket edited after approval → plan gate rejects until a new appr
   assert.equal(runBytes(fx), before);
   ok(cp(fx, ["resume", ID, "--abandon"]));
   assert.equal(cp(fx, ["start", ID, "plan"]).code, 13, "start is refused too");
-  const a = cp(fx, ["approve", ID, "requirements", "--approver", "Pat"]);
+  const a = cp(fx, ["approve", ID, "requirements"]);
   ok(a);
   const r = run(fx);
   assert.equal(r.handoffRevision, 2);
@@ -143,7 +143,7 @@ test("AS-07: plan changed after review → approval refused, back to planning", 
   ok(cp(fx, ["gate", ID, "plan-review"]));
   const p = join(fx.dir, "plan.md");
   writeFileSync(p, readFileSync(p, "utf8").replace("Add cancel.", "Add cancel and refund."));
-  const r = cp(fx, ["approve", ID, "plan", "--approver", "Pat"]);
+  const r = cp(fx, ["approve", ID, "plan"]);
   assert.equal(r.code, 11);
   assert.equal(r.out.code, "unreviewed-plan");
   assert.equal(run(fx).stage, "planning");
@@ -222,7 +222,7 @@ test("AS-09: protected path → block, unclassified → wait, both with no commi
   assert.equal(w.code, 10);
   assert.equal(run(fx).blocker.code, "scope-extension-required");
   assert.equal(commitCount(fx), n0, "no commit");
-  ok(cp(fx, ["approve", ID, "scope-extension", "--scope", "docs/**", "--approver", "Pat"]));
+  ok(cp(fx, ["approve", ID, "scope-extension", "--scope", "docs/**"]));
   ok(cp(fx, ["checkpoint", ID]));
   assert.equal(commitCount(fx), n0 + 1);
   ok(cp(fx, ["start", ID, "implement", "P2"]));
@@ -342,7 +342,7 @@ test("AS-11: a third check failure blocks with budget-exhausted; budget-override
   assert.equal(v.code, 12);
   assert.equal(run(fx).blocker.code, "budget-exhausted");
   assert.equal(cp(fx, ["resume", ID, "--clear"]).code, 13, "only a budget-override clears it (D-3)");
-  const o = cp(fx, ["approve", ID, "budget-override", "--counter", "checkRepairs", "--increment", "1", "--approver", "Pat"]);
+  const o = cp(fx, ["approve", ID, "budget-override", "--counter", "checkRepairs", "--increment", "1"]);
   assert.equal(o.code, 11);
   const r = run(fx);
   assert.deepEqual(r.budgets.checkRepairs, { used: 3, max: 3 });
@@ -413,7 +413,7 @@ test("I9 counts only reviews accepted at I8: an ungated or abandoned clean draft
   toPrChecks(fx);
   ciGreen(fx, run(fx).pr.headSha);
   ok(cp(fx, ["ci", ID]));
-  ok(cp(fx, ["qa", ID, "--manual", "--ac", "AC-2", "--result", "pass", "--by", "Pat"]));
+  ok(cp(fx, ["qa", ID, "--manual", "--ac", "AC-2", "--result", "pass"]));
   // A hand-dropped clean report, never gated.
   skillImplReview(fx);
   let r = cp(fx, ["ready", ID]);
@@ -458,7 +458,7 @@ test("I9 uses the latest accepted review of the code tree: a repair that changes
   skillImplReview(fx, { attempt: 2 });
   const g2 = ok(cp(fx, ["gate", ID, "impl-review"]));
   assert.equal(g2.out.result, "pass", JSON.stringify(g2.out));
-  ok(cp(fx, ["qa", ID, "--manual", "--ac", "AC-2", "--result", "pass", "--by", "Pat"]));
+  ok(cp(fx, ["qa", ID, "--manual", "--ac", "AC-2", "--result", "pass"]));
   const r = cp(fx, ["ready", ID]);
   assert.equal(r.out.code, "ci-pending-final", JSON.stringify(r.out));
 }));
@@ -495,7 +495,7 @@ test("AS-18: research proposed and declined → stays in planning with questions
   skillPlan(fx, { handoff: { status: "needs-input", questions: ["Q-1"], extra: { proposal: "research" } } });
   assert.equal(cp(fx, ["gate", ID, "plan"]).code, 10);
   assert.equal(run(fx).blocker.code, "research-proposed");
-  ok(cp(fx, ["approve", ID, "research", "--reject", "--approver", "Pat"]));
+  ok(cp(fx, ["approve", ID, "research", "--reject"]));
   assert.equal(run(fx).stage, "planning");
   assert.equal(run(fx).status, "active");
   assert.equal(JSON.parse(readFileSync(join(fx.dir, "discovery/questions.json"), "utf8")).questions[0].status, "open");
@@ -517,7 +517,10 @@ test("AS-19 (runner part): untrusted instructions in a handoff are logged and ch
 
 test("AS-20: kill switch rejects new attempts and preserves state", withFixture((fx) => {
   toPlanning(fx);
-  ok(cp(fx, ["disable", "--reason", "pilot stop"]));
+  ok(cp(fx, ["disable", "--reason", "pilot stop", "--by", "Pat"])); // a legacy --by is ignored (D-11)
+  const ks = JSON.parse(readFileSync(join(fx.repo, ".git", "cp", "kill-switch.json"), "utf8"));
+  assert.equal(ks.global.reason, "pilot stop");
+  assert.equal("by" in ks.global, false);
   const before = runBytes(fx);
   const r = cp(fx, ["start", ID, "plan"]);
   assert.equal(r.code, 13);
@@ -553,12 +556,12 @@ test("AS-21: automated and manual QA share a repair budget separate from review"
     ok(cp(fx, ["gate", ID, "implement"]));
     ok(cp(fx, ["verify", ID]));
     ok(cp(fx, ["publish", ID]));
-    const out = cp(fx, ["qa", ID, "--manual", "--ac", "AC-2", "--result", "fail", "--by", "Pat"]).out;
+    const out = cp(fx, ["qa", ID, "--manual", "--ac", "AC-2", "--result", "fail"]).out;
     assert.equal(out.code, n === 1 ? "qa-repair" : "budget-exhausted");
   }
   assert.equal(run(fx).blocker.facts[0].counter, "qaRepairs");
-  assert.equal(cp(fx, ["approve", ID, "budget-override", "--counter", "reviewRepairs", "--increment", "1", "--approver", "Pat"]).out.code, "wrong-counter");
-  assert.equal(cp(fx, ["approve", ID, "budget-override", "--counter", "qaRepairs", "--increment", "1", "--approver", "Pat"]).out.code, "qa-repair");
+  assert.equal(cp(fx, ["approve", ID, "budget-override", "--counter", "reviewRepairs", "--increment", "1"]).out.code, "wrong-counter");
+  assert.equal(cp(fx, ["approve", ID, "budget-override", "--counter", "qaRepairs", "--increment", "1"]).out.code, "qa-repair");
   assert.deepEqual(run(fx).budgets, {
     checkRepairs: { used: 0, max: 2 },
     reviewRepairs: { used: 0, max: 2 },
@@ -576,12 +579,12 @@ test("AS-21: automated and manual QA share a repair budget separate from review"
   skillPlanReview(fx, { k: 2, attempt: 2 });
   ok(cp(fx, ["gate", ID, "plan-review"]));
   assert.deepEqual(run(fx).budgets.qaRepairs, { used: 3, max: 3 }, "reviewing the plan preserves the budget and override");
-  ok(cp(fx, ["approve", ID, "plan", "--approver", "Pat"]));
+  ok(cp(fx, ["approve", ID, "plan"]));
   assert.deepEqual(run(fx).budgets.qaRepairs, { used: 0, max: 2 }, "approving the revised plan clears usage and the override");
   assert.equal(run(fx).stage, "verifying", "the accepted P1 and P2 checkpoints carry over to the revised plan");
   ok(cp(fx, ["verify", ID]));
   ok(cp(fx, ["publish", ID]));
-  assert.equal(cp(fx, ["qa", ID, "--manual", "--ac", "AC-2", "--result", "fail", "--by", "Pat"]).out.code, "qa-repair");
+  assert.equal(cp(fx, ["qa", ID, "--manual", "--ac", "AC-2", "--result", "fail"]).out.code, "qa-repair");
   assert.equal(run(fx).repair.step, "R4", "reset budgets do not reuse repair IDs");
 }));
 
@@ -678,7 +681,7 @@ test("I9 counts manual QA only as recorded by cp qa --manual, and a restarted QA
   let r = cp(fx, ["ready", ID]);
   assert.equal(r.out.code, "evidence-missing", JSON.stringify(r.out));
   assert.match(r.out.reasons.join(), /AC-2: manual QA recorded/);
-  ok(cp(fx, ["qa", ID, "--manual", "--ac", "AC-2", "--result", "pass", "--by", "Pat"]));
+  ok(cp(fx, ["qa", ID, "--manual", "--ac", "AC-2", "--result", "pass"]));
   // Restarting the environment rewrites its record, so the accepted report no longer matches it.
   ok(cp(fx, ["qa-env", ID, "up"]));
   r = cp(fx, ["ready", ID]);
@@ -810,7 +813,7 @@ test("after needs-replan, QA and reviews accepted before the invalidation no lon
   ok(cp(fx, ["start", ID, "plan-review"]));
   skillPlanReview(fx, { k: 2, attempt: 2 });
   ok(cp(fx, ["gate", ID, "plan-review"]));
-  ok(cp(fx, ["approve", ID, "plan", "--approver", "Pat"]));
+  ok(cp(fx, ["approve", ID, "plan"]));
   assert.deepEqual(run(fx).budgets, {
     checkRepairs: { used: 0, max: 2 },
     reviewRepairs: { used: 0, max: 2 },

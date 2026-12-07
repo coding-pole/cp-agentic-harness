@@ -3,7 +3,7 @@
 // `.cp/**` is a protected path, so the operator reviews and commits the vendored copy; skills
 // can never change it. Usage: node install.mjs <target-repo> [--force]
 // (--agent-guard is retired and ignored: the agent relays human decisions with cp decide, so no agent guard is set.)
-import { existsSync, readFileSync, cpSync, rmSync, mkdirSync, copyFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, cpSync, rmSync, mkdirSync, copyFileSync } from "node:fs";
 import { join, dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { execFileSync } from "node:child_process";
@@ -52,7 +52,26 @@ if (!existsSync(profile)) {
   copyFileSync(join(SRC, "templates", "repository-profile.yaml"), profile);
   profileNote = `\n  wrote ${profile} from the template — this template is not a profile: run cp-onboard (cp start <id> onboard) to write the real one, do not edit it by hand (§9)`;
 }
+// Informational only: in-flight runs whose checkpoints predate requirementsHash/phaseHash (0.2.x). Never fails the install.
+let legacyNote = "";
+try {
+  const changes = join(top, "context", "changes");
+  const legacy = [];
+  for (const id of existsSync(changes) ? readdirSync(changes) : []) {
+    try {
+      const run = JSON.parse(readFileSync(join(changes, id, "run.json"), "utf8"));
+      if (["closed", "done"].includes(run.status) || ["closed", "done"].includes(run.stage)) continue;
+      const cpDir = join(changes, id, "evidence", "checkpoints");
+      const old = (existsSync(cpDir) ? readdirSync(cpDir).filter((f) => f.endsWith(".json")) : []).filter((f) => {
+        const c = JSON.parse(readFileSync(join(cpDir, f), "utf8"));
+        return !c.requirementsHash || (/^P\d+$/.test(c.step || "") && !c.phaseHash);
+      }).map((f) => f.replace(/\.json$/, ""));
+      if (old.length) legacy.push(`${id} (${old.join(", ")})`);
+    } catch { /* an unreadable run is not this notice's business */ }
+  }
+  if (legacy.length) legacyNote = `\n  note: in-flight runs with checkpoints from an older runner (no requirements/phase hash): ${legacy.join("; ")}\n        the checkpoint carry recovers the hashes from the event log and saved plans; for an amendment already applied that skipped phases, run cp resume <id> to reconcile`;
+} catch { /* informational only */ }
 process.stdout.write(`installed cp ${RUNNER_VERSION} (${hash.slice(7, 19)}) into ${dest}${profileNote}${guardNote}
   run from the primary checkout:  node .cp/harness/bin/cp.mjs <command>
   optional alias:                 alias cpr='node .cp/harness/bin/cp.mjs'
-  review and commit .cp/ — it is a protected path\n`);
+  review and commit .cp/ — it is a protected path${legacyNote}\n`);

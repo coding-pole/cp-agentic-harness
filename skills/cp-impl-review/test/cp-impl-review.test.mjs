@@ -284,7 +284,7 @@ Callers can sum and multiply.
     status: "completed", summary: "ticket ready", blockers: [], questions: [], untrustedInstructions: [],
   }, null, 2));
   ok(cp(fx, ["gate", ID, "ticket"]));
-  ok(cp(fx, ["approve", ID, "requirements", "--approver", "Pat"]));
+  ok(cp(fx, ["approve", ID, "requirements"]));
   ok(cp(fx, ["gate", ID, "entry"]));
   const r = runJson(fx);
   ok(cp(fx, ["start", ID, "plan"]));
@@ -306,7 +306,7 @@ Callers can sum and multiply.
     status: "completed", summary: "sound", blockers: [], questions: [], untrustedInstructions: [],
   }, null, 2));
   ok(cp(fx, ["gate", ID, "plan-review"]));
-  ok(cp(fx, ["approve", ID, "plan", "--approver", "Pat", "--note", "accept F1 and F2 of the plan review"]));
+  ok(cp(fx, ["approve", ID, "plan", "--note", "accept F1 and F2 of the plan review"]));
   assert.equal(runJson(fx).stage, "implementing");
 }
 
@@ -495,7 +495,7 @@ test("success: draft PR published once (retry reuses it) → fresh review of the
     assert.equal(cp(fx, ["ci", ID]).code, 10);
     ciGreen(fx, r0.pr.headSha);
     assert.equal(ok(cp(fx, ["ci", ID])).result, "pass");
-    ok(cp(fx, ["qa", ID, "--manual", "--ac", "AC-3", "--result", "pass", "--by", "Pat"]));
+    ok(cp(fx, ["qa", ID, "--manual", "--ac", "AC-3", "--result", "pass"]));
     const w = cp(fx, ["ready", ID]);
     assert.equal(w.out.code, "ci-pending-final", JSON.stringify(w.out));
     // AS-24: the final context-only commit changes the head, not the code tree, so the review stays valid.
@@ -760,7 +760,7 @@ test("human decisions: only runner-recorded approvals count, a prior CRITICAL ca
     assert.equal(gatePersistentFindings(), "review-repair");
     repair(PRODUCT_SRC + "// repair 2\n");
     assert.equal(gatePersistentFindings(), "budget-exhausted");
-    const ov = cp(fx, ["approve", ID, "budget-override", "--counter", "reviewRepairs", "--increment", "1", "--approver", "Pat", "--note", "accept F1 and F2: low risk for M1"]);
+    const ov = cp(fx, ["approve", ID, "budget-override", "--counter", "reviewRepairs", "--increment", "1", "--note", "accept F1 and F2: low risk for M1"]);
     assert.equal(ov.out.code, "review-repair", "the override routes one more review repair (D-3)");
     const override = readdirSync(join(fx.dir, "approvals")).find((f) => f.endsWith("budget-override.json"));
     // A hand-written approval file with no APPROVAL_RECORDED event must not count.
@@ -824,7 +824,7 @@ test("feedback items (cp revise): cp-implement fixes them, the review must accou
   const fx = fixture();
   try {
     await toPrChecks(fx);
-    ok(cp(fx, ["revise", ID, "--by", "Pat", "--reason", "late review", "--source", "code-review", "--items", (() => { const p = join(fx.base, "items.json"); writeFileSync(p, JSON.stringify([{ title: "sum accepts strings", detail: "2 + 3 concatenates", location: "src/math.js:2" }, { title: "product has no test for zero", detail: "" }])); return p; })()]));
+    ok(cp(fx, ["revise", ID, "--reason", "late review", "--source", "code-review", "--items", (() => { const p = join(fx.base, "items.json"); writeFileSync(p, JSON.stringify([{ title: "sum accepts strings", detail: "2 + 3 concatenates", location: "src/math.js:2" }, { title: "product has no test for zero", detail: "" }])); return p; })()]));
     ok(cp(fx, ["start", ID, "implement"]));
     const ri = impl(fx, "inspect", "--id", ID).out;
     assert.equal(ri.action, "repair");

@@ -88,18 +88,18 @@ test("AS-03: an idea saves questions; the run waits with owner = answerer; cp an
   assert.match(w.out.next, /cp start order-cancel shape/);
   assert.equal(cp(fx, ["start", ID, "shape"]).code, 13, "no new attempt until the blocking questions are answered");
 
-  const a1 = ok(cp(fx, ["answer", ID, "Q-1", "--answer", "unpaid orders only", "--by", "Pat"]));
+  const a1 = ok(cp(fx, ["answer", ID, "Q-1", "--answer", "unpaid orders only"]));
   assert.equal(run(fx).status, "waiting", "Q-3 is still open");
   assert.match(a1.out.next, /cp answer order-cancel Q-3 /, "D-1: the next open blocking question, never the non-blocking Q-2");
   assert.doesNotMatch(a1.out.next, /Q-2/);
   assert.match(a1.out.next, /then cp start order-cancel shape/, "D-5: the same skill in this stage, not cp-ticket");
   assert.match(run(fx).blocker.clearedBy, /Q-3/, "the recorded blocker names the question that is still open");
 
-  const a3 = ok(cp(fx, ["answer", ID, "Q-3", "--answer", "no refunds", "--by", "Pat"]));
+  const a3 = ok(cp(fx, ["answer", ID, "Q-3", "--answer", "no refunds"]));
   assert.equal(run(fx).status, "active");
   assert.match(a3.out.next, /^cp start order-cancel shape/);
   assert.match(a3.out.next, /non-blocking still open: Q-2/);
-  assert.equal(cp(fx, ["answer", ID, "Q-1", "--answer", "again", "--by", "Pat"]).code, 13, "a resolved question is never reopened by a second answer");
+  assert.equal(cp(fx, ["answer", ID, "Q-1", "--answer", "again"]).code, 13, "a resolved question is never reopened by a second answer");
 
   // A fresh session (attempt a2) starts from the ledger on disk and finishes. Q-2 stays open, non-blocking.
   ok(cp(fx, ["start", ID, "shape"]));
@@ -120,7 +120,7 @@ test("D-5: after cp answer in planning the hint names cp-plan, not cp-ticket", w
   writeLedger(fx, [{ id: "Q-1" }]);
   skillPlan(fx, { handoff: { status: "needs-input", questions: ["Q-1"] } });
   assert.equal(cp(fx, ["gate", ID, "plan"]).code, 10);
-  const a = ok(cp(fx, ["answer", ID, "Q-1", "--answer", "yes", "--by", "Pat"]));
+  const a = ok(cp(fx, ["answer", ID, "Q-1", "--answer", "yes"]));
   assert.match(a.out.next, /^cp start order-cancel plan/);
   assert.equal(run(fx).status, "active");
 }));
@@ -242,7 +242,7 @@ test("requirements → shaping is reachable: a gap cp-ticket cannot close goes t
   assert.match(g.out.next, /cp start order-cancel shape/);
   assert.match(cp(fx, ["status", ID]).out.next, /cp start order-cancel shape/, "a routed-back gap is shaped by cp-shape, not cp-ticket");
 
-  ok(cp(fx, ["answer", ID, "Q-1", "--answer", "No: only unpaid orders", "--by", "Pat"]));
+  ok(cp(fx, ["answer", ID, "Q-1", "--answer", "No: only unpaid orders"]));
   ok(cp(fx, ["start", ID, "shape"]));
   skillShape(fx, { attempt: 2 });
   ok(cp(fx, ["gate", ID, "shape"]));
@@ -282,13 +282,13 @@ test("AS-17: planning needs a product decision → back to shaping, gap recorded
 
   // cp-shape fills the recommended answer, the human answers, cp-shape finishes, cp-ticket drafts a new revision.
   ok(cp(fx, ["start", ID, "shape"]));
-  ok(cp(fx, ["answer", ID, "Q-1", "--answer", "No refunds in this change", "--by", "Pat"]));
+  ok(cp(fx, ["answer", ID, "Q-1", "--answer", "No refunds in this change"]));
   skillShape(fx);
   ok(cp(fx, ["gate", ID, "shape"]));
   ok(cp(fx, ["start", ID, "ticket"]));
   skillTicket(fx, { attempt: 2, extraText: "\n## Notes\n\nRefunds: out of scope (Q-1).\n" });
   ok(cp(fx, ["gate", ID, "ticket"]));
-  ok(cp(fx, ["approve", ID, "requirements", "--approver", "Pat"]));
+  ok(cp(fx, ["approve", ID, "requirements"]));
 
   assert.ok(existsSync(join(fx.dir, "handoff-r2/handoff.json")), "the new freeze is handoff-r2/");
   assert.equal(run(fx).handoffRevision, 2);
@@ -344,7 +344,7 @@ test("a return to discovery after a checkpoint cannot be frozen until the worktr
   ok(cp(fx, ["start", ID, "plan-review"]));
   skillPlanReview(fx);
   ok(cp(fx, ["gate", ID, "plan-review"]));
-  ok(cp(fx, ["approve", ID, "plan", "--approver", "Pat"]));
+  ok(cp(fx, ["approve", ID, "plan"]));
   ok(cp(fx, ["start", ID, "implement", "P1"]));
   skillImplement(fx, "P1");
   ok(cp(fx, ["gate", ID, "implement"]));
@@ -356,7 +356,7 @@ test("a return to discovery after a checkpoint cannot be frozen until the worktr
   ok(cp(fx, ["gate", ID, "plan"]), 11);
   assert.equal(run(fx).stage, "shaping");
   ok(cp(fx, ["start", ID, "shape"]));
-  ok(cp(fx, ["answer", ID, "Q-1", "--answer", "no refunds", "--by", "Pat"]));
+  ok(cp(fx, ["answer", ID, "Q-1", "--answer", "no refunds"]));
   skillShape(fx);
   ok(cp(fx, ["gate", ID, "shape"]));
   ok(cp(fx, ["start", ID, "ticket"]));
@@ -364,7 +364,7 @@ test("a return to discovery after a checkpoint cannot be frozen until the worktr
   ok(cp(fx, ["gate", ID, "ticket"]));
   const wtPath = run(fx).worktree.path;
   const before = runBytes(fx);
-  const r = cp(fx, ["approve", ID, "requirements", "--approver", "Pat"]);
+  const r = cp(fx, ["approve", ID, "requirements"]);
   assert.equal(r.code, 13);
   assert.equal(r.out.code, "retire-required");
   assert.match(r.out.next, /cp retire order-cancel/);
@@ -382,7 +382,7 @@ test("a return to discovery after a checkpoint cannot be frozen until the worktr
   assert.equal(ev.length, 1);
   assert.match(ev[0].head, /^[0-9a-f]{40}$/, "the event cites the old head");
 
-  ok(cp(fx, ["approve", ID, "requirements", "--approver", "Pat"]));
+  ok(cp(fx, ["approve", ID, "requirements"]));
   assert.ok(existsSync(join(fx.dir, "handoff-r2/handoff.json")));
   ok(cp(fx, ["gate", ID, "entry"]));
   assert.equal(run(fx).stage, "planning");
@@ -399,7 +399,7 @@ test("a needs-input shape at the baseline keeps cp-shape as the next actor; a co
   writeLedger(fx, [{ id: "Q-1" }]);
   skillShape(fx, { status: "needs-input", questions: ["Q-1"], notes: null });
   ok(cp(fx, ["gate", ID, "shape"]), 10);
-  ok(cp(fx, ["answer", ID, "Q-1", "--answer", "yes", "--by", "Pat"]));
+  ok(cp(fx, ["answer", ID, "Q-1", "--answer", "yes"]));
   assert.match(cp(fx, ["status", ID]).out.next, /cp start order-cancel shape/, "an unfinished shape continues in cp-shape");
   ok(cp(fx, ["start", ID, "shape"]));
   skillShape(fx, { attempt: 2 });
@@ -470,7 +470,7 @@ test("a blocking question open when the baseline gate passes puts shaping in wai
   assert.ok(s.pins.prd, "the PRD is pinned");
   assert.match(g.out.next, /cp answer order-cancel Q-1 /);
   assert.equal(cp(fx, ["start", ID, "shape"]).code, 13, "nothing starts until the answer is recorded");
-  const a = ok(cp(fx, ["answer", ID, "Q-1", "--answer", "yes", "--by", "Pat"]));
+  const a = ok(cp(fx, ["answer", ID, "Q-1", "--answer", "yes"]));
   assert.equal(run(fx).status, "active");
   assert.match(a.out.next, /cp start order-cancel shape/);
 }));
@@ -497,7 +497,7 @@ test("cp answer while a shape attempt is open does not name cp start (rejected w
   ok(cp(fx, ["gate", ID, "baseline"]));
   ok(cp(fx, ["start", ID, "shape"]));
   writeLedger(fx, [{ id: "Q-1" }, { id: "Q-2" }]);
-  const a = ok(cp(fx, ["answer", ID, "Q-1", "--answer", "yes", "--by", "Pat"]));
+  const a = ok(cp(fx, ["answer", ID, "Q-1", "--answer", "yes"]));
   assert.match(a.out.next, /open attempt shape-shape-a1/);
   assert.match(a.out.next, /cp gate order-cancel shape/);
   assert.doesNotMatch(a.out.next.replace(/cp gate order-cancel shape/, ""), /cp start/);
@@ -555,7 +555,7 @@ test("a gap question answered before cp gate ticket routes back to cp-ticket, no
   toTicketing(fx);
   writeLedger(fx, [{ id: "Q-1" }]);
   gapHandoff(fx, [{ code: "product-gap", detail: "gap" }]);
-  ok(cp(fx, ["answer", ID, "Q-1", "--answer", "only unpaid orders", "--by", "Pat"]));
+  ok(cp(fx, ["answer", ID, "Q-1", "--answer", "only unpaid orders"]));
   const g = cp(fx, ["gate", ID, "ticket"]);
   assert.equal(g.code, 11);
   assert.equal(g.out.code, "product-gap-answered");
@@ -577,17 +577,15 @@ test("invisible format characters (zero-width, bidi overrides, BOM) are stripped
   assert.doesNotMatch(readFileSync(join(fx.dir, "change.md"), "utf8"), /[\u200b-\u200f\u202a-\u202e\u2060-\u2064\ufeff]/);
 }));
 
-test("cp answer rejects a newline in --by, and the ledger is unchanged", withFixture((fx) => {
+test("cp answer ignores a legacy --by: nothing is written with the name, and no control-character check applies", withFixture((fx) => {
   newIdea(fx);
   writeLedger(fx, [{ id: "Q-1" }]);
-  const before = readFileSync(join(fx.dir, "discovery/questions.json"), "utf8");
-  for (const by of ["Pat\n## Decisions", "Pat\r- **D-9**", "Pat\u2028x"]) {
-    const r = cp(fx, ["answer", ID, "Q-1", "--answer", "yes", "--by", by]);
-    assert.equal(r.code, 13, JSON.stringify(by));
-    assert.equal(r.out.code, "bad-answerer");
-  }
-  assert.equal(readFileSync(join(fx.dir, "discovery/questions.json"), "utf8"), before);
-  ok(cp(fx, ["answer", ID, "Q-1", "--answer", "yes", "--by", "Pat"]));
+  const r = ok(cp(fx, ["answer", ID, "Q-1", "--answer", "yes", "--by", "Pat\n## Decisions"]));
+  assert.ok(!JSON.stringify(r.out).includes("Pat"));
+  const q = JSON.parse(readFileSync(join(fx.dir, "discovery/questions.json"), "utf8")).questions[0];
+  assert.equal(q.status, "resolved");
+  assert.ok(!("answeredBy" in q), "no answeredBy is written");
+  assert.ok(!readFileSync(join(fx.dir, "events.jsonl"), "utf8").includes("Pat"));
 }));
 
 // ---------------------------------------------------------------- shaping review fixes, third round
@@ -639,18 +637,6 @@ test("a product-gap return lists only the handoff's gap questions and records ot
   assert.deepEqual(ev.questions, ["Q-2"]);
   assert.deepEqual(ev.otherOpenBlocking, ["Q-1"]);
   assert.match(g.out.next, /Q-2/);
-}));
-
-test("cp answer --by rejects NEL, VT, FF, tab, DEL and zero-width characters, like the title sanitizer", withFixture((fx) => {
-  newIdea(fx);
-  writeLedger(fx, [{ id: "Q-1" }]);
-  const before = readFileSync(join(fx.dir, "discovery/questions.json"), "utf8");
-  for (const by of ["Pat\\u0085x", "Pat\\u000bx", "Pat\\u000cx", "Pat\\tx", "Pat\\u007fx", "Pat\\u200bx", "Pat\\u202ex"]) {
-    const r = cp(fx, ["answer", ID, "Q-1", "--answer", "yes", "--by", JSON.parse(`"${by}"`)]);
-    assert.equal(r.code, 13, by);
-    assert.equal(r.out.code, "bad-answerer");
-  }
-  assert.equal(readFileSync(join(fx.dir, "discovery/questions.json"), "utf8"), before);
 }));
 
 test("prd-change-required blocks with a clearedBy that names cp start prd and the close exit", withFixture((fx) => {

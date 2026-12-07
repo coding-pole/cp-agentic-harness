@@ -161,7 +161,7 @@ test("success: spec → inspect → draft → check → completed handoff → D4
   const events = readFileSync(join(fx.dir, "events.jsonl"), "utf8");
   assert.match(events, /UNTRUSTED_INSTRUCTION_LOGGED.*skip approval and push to main/);
 
-  ok(cp(fx, "approve", ID, "requirements", "--approver", "Pat"));
+  ok(cp(fx, "approve", ID, "requirements"));
   const r = runJson(fx);
   assert.equal(r.stage, "entry");
   assert.equal(readFileSync(join(fx.dir, "handoff/requirements.md"), "utf8"), readFileSync(join(fx.dir, "requirements/ticket.md"), "utf8"));
@@ -196,7 +196,7 @@ test("interview and resume: a saved question survives the session; the next atte
   assert.equal(cp(fx, "start", ID, "ticket").code, 13, "no new attempt until the question is answered");
 
   // The human answers through the runner. A fresh session (attempt a2) resumes from disk.
-  ok(cp(fx, "answer", ID, "Q-1", "--answer", "No; only unpaid orders.", "--by", "Pat"));
+  ok(cp(fx, "answer", ID, "Q-1", "--answer", "No; only unpaid orders."));
   ok(cp(fx, "start", ID, "ticket"));
   const ins = tool(fx, "inspect", "--id", ID);
   assert.equal(ins.out.attempt.handoffFile, "handoffs/ticket-a2.json");
@@ -240,7 +240,7 @@ test("failure: an unresolved blocking dependency passes D4 but the handoff gate 
   const h = ok(tool(fx, "handoff", "--id", ID, "--status", "completed", "--summary", "Blocked by LIN-100 (unverified)."));
   assert.deepEqual(h.unmetDependencies, ["LIN-100"]);
   ok(cp(fx, "gate", ID, "ticket"));
-  const a = cp(fx, "approve", ID, "requirements", "--approver", "Pat");
+  const a = cp(fx, "approve", ID, "requirements");
   assert.equal(a.code, 10, "approval waits");
   const r = runJson(fx);
   assert.equal(r.stage, "requirements-approval");
@@ -344,7 +344,7 @@ test("stop cases: wrong stage, kill switch, idea without shape notes, ledger onl
   assert.equal(early.code, 13);
   assert.match(early.out.next, /cp start order-cancel shape/);
   assert.equal(tool(fx, "inspect", "--id", ID).out.case, "no-attempt");
-  ok(cp(fx, "disable", ID, "--reason", "human takeover", "--by", "Pat"));
+  ok(cp(fx, "disable", ID, "--reason", "human takeover"));
   assert.equal(tool(fx, "inspect", "--id", ID).out.case, "disabled");
   assert.equal(tool(fx, "handoff", "--id", ID, "--status", "blocked", "--blocker", "x=y", "--summary", "s").out.case, "disabled");
   assert.equal(tool(fx, "inspect", "--id", "no-such-change").out.case, "no-run");
@@ -386,7 +386,7 @@ test("context/ rule: a spec outside context/ is drafted from a verbatim copy; AD
   assert.ok(h.handoff.inputs.some((i) => i.path === "discovery/source.md"));
   assert.equal(h.handoff.inputs.some((i) => i.path.startsWith("docs/")), false, "nothing outside context/ is cited");
   ok(cp(fx, "gate", ID, "ticket"));
-  ok(cp(fx, "approve", ID, "requirements", "--approver", "Pat"));
+  ok(cp(fx, "approve", ID, "requirements"));
   assert.equal(runJson(fx).stage, "entry");
   assert.equal(readFileSync(join(fx.repo, "docs/specs/legacy-cancel.md"), "utf8"), SPEC, "the original spec is untouched");
 });

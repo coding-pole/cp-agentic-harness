@@ -153,7 +153,7 @@ export function recordAmendmentFindings(ctx, findings, report, tree) {
   const file = feedbackRel(revision);
   const r = ctx.run;
   const rec = {
-    schemaVersion: 1, changeId: ctx.id, revision, by: "cp-impl-review", initiatedBy: "agent", source: "impl-review",
+    schemaVersion: 1, changeId: ctx.id, revision, initiatedBy: "agent", source: "impl-review",
     reason: `review findings ${findings.map((f) => f.id).join(", ")} need a plan amendment (Fix route: amendment)`,
     items: findings.map((f, i) => ({
       id: `FB${revision}.${i + 1}`, title: f.title || `${f.id} (${report})`, detail: `${report} ${f.id}: the code follows the plan and the plan is wrong`,
@@ -162,6 +162,6 @@ export function recordAmendmentFindings(ctx, findings, report, tree) {
     prNumber: r.pr?.number ?? null, prHead: r.pr?.headSha ?? null, codeTree: tree, planHash: r.pins.plan, withdrewReadiness: false, at: new Date().toISOString(),
   };
   saveRecord(ctx, file, rec);
-  ctx.event("FEEDBACK_RECORDED", { revision, file, by: rec.by, initiatedBy: "agent", source: "impl-review", items: rec.items.map((x) => x.id), review: report });
+  ctx.event("FEEDBACK_RECORDED", { revision, file, initiatedBy: "agent", source: "impl-review", items: rec.items.map((x) => x.id), review: report });
   return { file, rec };
 }

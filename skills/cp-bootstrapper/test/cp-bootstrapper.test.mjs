@@ -91,7 +91,7 @@ async function toEntry(fx) {
   write(join(fx.dir, "requirements/ticket.md"), `---\nchange_id: ${ID}\nsource_ref: "LIN-1"\nsource_revision: null\nprd_revision: "${prd}"\nroadmap_revision: null\nmilestone: null\nslice: null\nadrs: []\ndesign_refs: []\ndependencies: []\n---\n\n# First baseline\n\n## Outcome\n\nThe repository has a verified baseline.\n\n## Scope\n\n- As an operator, I want a verified baseline, so that later changes start from green.\n\n## Exclusions\n\n- None.\n\n## Acceptance Criteria\n\n- **AC-1** The baseline passes its full check.\n\n## Open Questions\n\n- None.\n`);
   write(join(fx.dir, "handoffs/ticket-a1.json"), JSON.stringify({ schemaVersion: 1, changeId: ID, step: "ticket", attempt: 1, skill: "cp-ticket", skillHash: SKILL_HASH, inputs: [{ path: "context/foundation/prd.md", sha256: prd }], outputs: [{ path: "requirements/ticket.md", sha256: util.fileHash(join(fx.dir, "requirements/ticket.md")) }], status: "completed", summary: "ticket ready", blockers: [], questions: [], untrustedInstructions: [] }, null, 2));
   ok(cp(fx, "gate", ID, "ticket"));
-  ok(cp(fx, "approve", ID, "requirements", "--approver", "Pat"));
+  ok(cp(fx, "approve", ID, "requirements"));
 }
 
 // A fake `npm` first on PATH: `create` scaffolds a tiny project into the target (with a .git, a context/ file and a README that the matrix must handle),
@@ -388,13 +388,13 @@ test("Custom starter: the command runs only after a human's yes, and a no is not
   assert.equal(tool(fx, "boot", "handoff", "--id", ID, "--status", "needs-input", "--summary", "waiting for the approval").code, 0);
   cp(fx, "gate", ID, "bootstrap");
   assert.equal(runJson(fx).status, "waiting");
-  ok(cp(fx, "answer", ID, "Q-1", "--answer", "no, use a different generator", "--by", "Pat"));
+  ok(cp(fx, "answer", ID, "Q-1", "--answer", "no, use a different generator"));
   ok(cp(fx, "start", ID, "bootstrap"));
   assert.equal(tool(fx, "boot", "scaffold", "--id", ID, "--command", cmd, ...markers).out.case, "custom-needs-approval", "a no is not an approval");
   // the human changes their mind with a new question
   const q2 = tool(fx, "boot", "ask", "--id", ID, "--text", `Approve running the scaffold command for the custom starter: ${cmd} (output: package.json, src/index.ts)`, "--recommended", "yes");
   assert.equal(q2.out.question.id, "Q-2");
-  ok(cp(fx, "answer", ID, "Q-2", "--answer", "yes", "--by", "Pat"));
+  ok(cp(fx, "answer", ID, "Q-2", "--answer", "yes"));
   assert.equal(tool(fx, "boot", "inspect", "--id", ID).out.scaffold.customApproval.approved, true);
   const sc = tool(fx, "boot", "scaffold", "--id", ID, "--command", cmd, ...markers);
   assert.equal(sc.code, 0, JSON.stringify(sc.out));

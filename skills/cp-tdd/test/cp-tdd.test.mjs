@@ -271,7 +271,7 @@ Callers can sum and multiply.
     status: "completed", summary: "ticket ready", blockers: [], questions: [], untrustedInstructions: [],
   }, null, 2));
   ok(cp(fx, "gate", ID, "ticket"));
-  ok(cp(fx, "approve", ID, "requirements", "--approver", "Pat"));
+  ok(cp(fx, "approve", ID, "requirements"));
   ok(cp(fx, "gate", ID, "entry"));
   const run = runJson(fx);
   ok(cp(fx, "start", ID, "plan"));
@@ -291,7 +291,7 @@ Callers can sum and multiply.
     status: "completed", summary: "sound", blockers: [], questions: [], untrustedInstructions: [],
   }, null, 2));
   ok(cp(fx, "gate", ID, "plan-review"));
-  ok(cp(fx, "approve", ID, "plan", "--approver", "Pat"));
+  ok(cp(fx, "approve", ID, "plan"));
   assert.equal(runJson(fx).stage, "implementing");
   assert.equal(runJson(fx).currentStep, "P1");
 }
@@ -505,7 +505,7 @@ test("resume: the red of an earlier attempt is carried into the next one, so a b
     assert.equal(q.out.case, "appended");
     assert.equal(tool(fx, "handoff", "--id", ID, "--status", "blocked", "--blocker", `question-open=${q.out.question.id} is open`, "--summary", "P1 waits on Q-1.").out.case, "written");
     assert.equal(cp(fx, "gate", ID, "tdd").out.result, "block");
-    ok(cp(fx, "answer", ID, "Q-1", "--answer", "No: numbers only", "--by", "Pat"));
+    ok(cp(fx, "answer", ID, "Q-1", "--answer", "No: numbers only"));
     ok(cp(fx, "resume", ID, "--clear"));
     assert.match(ok(cp(fx, "start", ID, "tdd")).next, /mode resume/);
 
@@ -825,7 +825,7 @@ test("a red recorded under another plan pin is not carried into the new attempt"
     const q = tool(fx, "ask", "--id", ID, "--text", "Which?", "--recommended", "A");
     assert.equal(tool(fx, "handoff", "--id", ID, "--status", "blocked", "--blocker", `question-open=${q.out.question.id}`, "--summary", "waits").out.case, "written");
     cp(fx, "gate", ID, "tdd");
-    ok(cp(fx, "answer", ID, "Q-1", "--answer", "A", "--by", "Pat"));
+    ok(cp(fx, "answer", ID, "Q-1", "--answer", "A"));
     ok(cp(fx, "resume", ID, "--clear"));
     ok(cp(fx, "start", ID, "tdd"));
     assert.equal(tool(fx, "inspect", "--id", ID).out.tdd.validRed.carriedFrom, "a1", "same plan pin: carried");

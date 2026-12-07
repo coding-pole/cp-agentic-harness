@@ -244,12 +244,12 @@ function humanDecisions() {
   for (const a of ctx.approvals()) {
     if (a.subject !== "plan" || !a.note) continue;
     const f = ids(a.note);
-    if (f.length) outp.push({ source: a.file, kind: "approval-note", decision: a.decision, by: a.approver, at: a.at, findings: f, text: a.note });
+    if (f.length) outp.push({ source: a.file, kind: "approval-note", decision: a.decision, at: a.at, findings: f, text: a.note });
   }
   for (const q of ctx.ledger().questions) {
-    if (q.status !== "resolved" || !q.answeredBy) continue;
+    if (q.status !== "resolved") continue;
     const f = ids(`${q.text} ${q.answer}`);
-    if (f.length) outp.push({ source: `${LEDGER}#${q.id}`, kind: "ledger-answer", by: q.answeredBy, at: q.resolvedAt, findings: f, text: `${q.text} → ${q.answer}` });
+    if (f.length) outp.push({ source: `${LEDGER}#${q.id}`, kind: "ledger-answer", at: q.resolvedAt, findings: f, text: `${q.text} → ${q.answer}` });
   }
   return outp;
 }

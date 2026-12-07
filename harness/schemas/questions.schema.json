@@ -29,7 +29,6 @@
           "owner",
           "askedAt",
           "answer",
-          "answeredBy",
           "resolvedAt"
         ],
         "properties": {

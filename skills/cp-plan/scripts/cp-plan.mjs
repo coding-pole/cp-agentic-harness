@@ -186,7 +186,7 @@ function ledgerFacts() {
   const l = ctx.ledger();
   const errs = validators.validateLedger(l);
   const frozenAt = snapshotFacts().handoffJson?.frozenAt || null;
-  const brief = ({ id: qid, text, recommendedAnswer, blocking, owner, status, answer, answeredBy, askedAt }) => ({ id: qid, text, recommendedAnswer, blocking, owner, status, answer, answeredBy, askedAt });
+  const brief = ({ id: qid, text, recommendedAnswer, blocking, owner, status, answer, askedAt }) => ({ id: qid, text, recommendedAnswer, blocking, owner, status, answer, askedAt });
   return {
     valid: errs.length === 0, errors: errs,
     firstOpenBlocking: l.questions.find((q) => q.status === "open" && q.blocking) || null,
@@ -228,7 +228,7 @@ function amendFacts() {
   const ledger = ctx.ledger();
   const items = feedbackLib.allItems(ctx).filter((i) => A.items.includes(i.id)).map((i) => {
     const q = i.questionId ? ledger.questions.find((x) => x.id === i.questionId) : null;
-    return { id: i.id, title: i.title, detail: i.detail, location: i.location ?? null, cites: i.cites ?? null, status: i.status, question: q ? { id: q.id, status: q.status, answer: q.answer, answeredBy: q.answeredBy } : null };
+    return { id: i.id, title: i.title, detail: i.detail, location: i.location ?? null, cites: i.cites ?? null, status: i.status, question: q ? { id: q.id, status: q.status, answer: q.answer } : null };
   });
   const rej = ctx.approvals().filter((a) => a.subject === "amendment" && a.decision === "rejected").pop();
   const rel = (ext) => amend.amendRel(A.n, ext);
@@ -238,7 +238,7 @@ function amendFacts() {
     basePlan: A.basePlan, baseRequirements: A.baseRequirements,
     files: { basePlan: rel("base-plan.md"), json: rel("json"), md: rel("md"), requirements: rel("requirements.md") },
     existing: { json: Boolean(decl.decl), md: existsSync(abs(rel("md"))), requirements: existsSync(abs(rel("requirements.md"))) },
-    lastRejection: rej ? { file: rej.file, approver: rej.approver, note: rej.note, at: rej.at } : null,
+    lastRejection: rej ? { file: rej.file, note: rej.note, at: rej.at } : null,
     template: { schemaVersion: 1, changeId: id, amendment: A.n, items: A.items, basePlan: A.basePlan, baseRequirements: A.baseRequirements, summary: "<one line>", rules: [{ item: A.items[0], location: "## Overview", old: "<quoted from the current plan>", new: "<the new rule>" }], acs: [], affectedPhases: [], newPhases: [], scope: { added: [] }, requirements: null },
   };
 }
@@ -293,7 +293,7 @@ function reviewFacts() {
 
 function lastPlanRejection() {
   const rej = ctx.approvals().filter((a) => a.subject === "plan" && a.decision === "rejected").pop();
-  return rej ? { file: rej.file, approver: rej.approver, note: rej.note, at: rej.at } : null;
+  return rej ? { file: rej.file, note: rej.note, at: rej.at } : null;
 }
 
 function researchFacts() {
@@ -301,7 +301,7 @@ function researchFacts() {
   const last = decisions[decisions.length - 1] || null;
   return {
     exists: existsSync(abs(RESEARCH)), sha256: hashOf(RESEARCH),
-    lastDecision: last ? { decision: last.decision, approver: last.approver, at: last.at, note: last.note } : null,
+    lastDecision: last ? { decision: last.decision, at: last.at, note: last.note } : null,
     declined: last?.decision === "rejected",
   };
 }
@@ -570,12 +570,12 @@ function ask() {
   const dup = l.questions.find((q) => q.status === "open" && q.text === text);
   if (dup) return out({ case: "exists", question: dup });
   const n = Math.max(0, ...l.questions.map((q) => Number(q.id.slice(2)))) + 1;
-  const q = { id: `Q-${n}`, text, recommendedAnswer: recommended, blocking, status: "open", owner, askedAt: util.nowIso(), answer: null, answeredBy: null, resolvedAt: null };
+  const q = { id: `Q-${n}`, text, recommendedAnswer: recommended, blocking, status: "open", owner, askedAt: util.nowIso(), answer: null, resolvedAt: null };
   l.questions.push(q);
   const errs = validators.validateLedger(l);
   if (errs.length) stop("ledger-invalid", errs.join("; "), "repair discovery/questions.json by hand");
   util.atomicWriteJson(abs(LEDGER), l);
-  out({ case: "appended", question: q, answerCommand: blocking ? `node .cp/harness/bin/cp.mjs answer ${id} ${q.id} --answer "<answer>" --by "<name>"` : null });
+  out({ case: "appended", question: q, answerCommand: blocking ? `node .cp/harness/bin/cp.mjs answer ${id} ${q.id} --answer "<answer>"` : null });
 }
 
 // ---------------------------------------------------------------- handoff

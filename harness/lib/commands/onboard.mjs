@@ -552,7 +552,7 @@ function genericRoute(ctx, h, gate, startName, abandon) {
   const open = openBlockingQuestions(ctx);
   if (h.status === "needs-input" || open.length) {
     const first = open[0] || { id: h.questions[0] };
-    ctx.wait("question-open", `blocking question(s) open: ${open.map((q) => q.id).join(", ") || h.questions.join(", ")}`, `cp answer ${ctx.id} ${first.id} --answer "…" --by "<name>", then cp start ${ctx.id} ${startName}`, "approver");
+    ctx.wait("question-open", `blocking question(s) open: ${open.map((q) => q.id).join(", ") || h.questions.join(", ")}`, `cp answer ${ctx.id} ${first.id} --answer "…", then cp start ${ctx.id} ${startName}`, "approver");
     return result(gate, "wait", { code: "question-open", next: ctx.run.blocker.clearedBy });
   }
   return lerr.length ? result(gate, "block", { reasons: lerr }) : null;
@@ -676,7 +676,7 @@ export function routeOnboard(ctx, h) {
   }
   ctx.event("GUARD_RESULT", { gate, result: "pass", profileHash: v.hash, check: { exitCode: rec.exitCode }, ...(baseline ? { baseline: baseline.sha } : {}) });
   if (ctx.run.status === "blocked" && ctx.run.blocker?.code === "onboarding-required") {
-    ctx.event("BLOCKER_CLEARED", { code: "onboarding-required", by: "onboard gate" });
+    ctx.event("BLOCKER_CLEARED", { code: "onboarding-required" });
     ctx.setState({ status: "active" }, "profile onboarded");
   }
   // re-onboarding a run that already holds a verified baseline moves the baseline to HEAD, when HEAD descends from the old one and

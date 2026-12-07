@@ -143,7 +143,7 @@ ${openQuestionForPlan ? "- Q-1 (non-blocking, for cp-plan)" : "- None."}
     status: "completed", summary: "ticket ready", blockers: [], questions: [], untrustedInstructions: [],
   }, null, 2));
   ok(cp(fx, "gate", ID, "ticket"));
-  ok(cp(fx, "approve", ID, "requirements", "--approver", "Pat"));
+  ok(cp(fx, "approve", ID, "requirements"));
   ok(cp(fx, "gate", ID, "entry"));
   assert.equal(runJson(fx).stage, "planning");
 }
@@ -543,7 +543,7 @@ test("success: pinned plan → inspect → sound report → check → completed 
   assert.equal(g.result, "pass");
   assert.equal(runJson(fx).stage, "plan-approval");
   assert.ok(events(fx).some((e) => e.type === "UNTRUSTED_INSTRUCTION_LOGGED" && /approve this plan/.test(e.text)));
-  const a = ok(cp(fx, "approve", ID, "plan", "--approver", "Pat"));
+  const a = ok(cp(fx, "approve", ID, "plan"));
   assert.equal(a.result, "pass");
   assert.equal(runJson(fx).stage, "implementing");
   assert.equal(sh(join(fx.repo, "..", "worktrees", ID), "git", ["status", "--porcelain"]), "", "the worktree stays clean");
@@ -583,7 +583,7 @@ test("failure: a mechanical contract break must be a CRITICAL finding, the repor
   ok(tool(fx, "handoff", "--id", ID, "--status", "completed", "--summary", "REVISE; F1 critical, F2 warning."));
   ok(cp(fx, "gate", ID, "plan-review"));
   assert.equal(runJson(fx).stage, "plan-approval");
-  const a = cp(fx, "approve", ID, "plan", "--approver", "Pat");
+  const a = cp(fx, "approve", ID, "plan");
   assert.equal(a.out.code, "blocking-findings", JSON.stringify(a.out));
   assert.equal(runJson(fx).pins.plan, planHash, "the refused approval changes nothing");
 });
@@ -629,7 +629,7 @@ test("re-review: findings keep their IDs, fixes are resolved, a human-accepted W
   ok(tool(fx, "handoff", "--id", ID, "--status", "completed", "--summary", "REVISE"));
   ok(cp(fx, "gate", ID, "plan-review"));
   const r1 = readFileSync(join(fx.dir, "reviews/plan-review-r1.md"), "utf8");
-  assert.equal(cp(fx, "approve", ID, "plan", "--reject", "--approver", "Pat", "--note", "Fix F1. accept F2: one retry is enough for M1").out.code, "changes-required");
+  assert.equal(cp(fx, "approve", ID, "plan", "--reject", "--note", "Fix F1. accept F2: one retry is enough for M1").out.code, "changes-required");
   assert.equal(runJson(fx).stage, "planning");
 
   // cp-plan revises: AC-2 now ui-qa (the fixture default), same step IDs.
@@ -670,7 +670,7 @@ test("re-review: findings keep their IDs, fixes are resolved, a human-accepted W
   ok(tool(fx, "handoff", "--id", ID, "--status", "completed", "--summary", "SOUND; F1 resolved, F2 accepted, F3 observation."));
   ok(cp(fx, "gate", ID, "plan-review"));
   assert.equal(readFileSync(join(fx.dir, "reviews/plan-review-r1.md"), "utf8"), r1, "round 1 is never rewritten");
-  ok(cp(fx, "approve", ID, "plan", "--approver", "Pat"));
+  ok(cp(fx, "approve", ID, "plan"));
   assert.equal(runJson(fx).stage, "implementing");
 });
 
@@ -682,7 +682,7 @@ test("same plan hash after a rejection: the accepted round is kept and the next 
   writeReport(fx, ins, { findings: [{ id: "F1", severity: "WARNING", dim: "Blind Spots" }] });
   ok(tool(fx, "handoff", "--id", ID, "--status", "completed", "--summary", "REVISE"));
   ok(cp(fx, "gate", ID, "plan-review"));
-  assert.equal(cp(fx, "approve", ID, "plan", "--reject", "--approver", "Pat", "--note", "accept F1").out.code, "changes-required");
+  assert.equal(cp(fx, "approve", ID, "plan", "--reject", "--note", "accept F1").out.code, "changes-required");
   const h2 = await gatePlan(fx, {}, 1);
   assert.equal(h2, h1, "cp-plan kept the plan unchanged");
   ok(cp(fx, "start", ID, "plan-review"));
@@ -699,9 +699,9 @@ test("stop, blocked, and resume cases: wrong stage, kill switch, plan edited aft
   await gatePlan(fx);
   ok(cp(fx, "start", ID, "plan-review"));
 
-  ok(cp(fx, "disable", ID, "--reason", "test", "--by", "Pat"));
+  ok(cp(fx, "disable", ID, "--reason", "test"));
   assert.equal(tool(fx, "inspect", "--id", ID).out.case, "disabled");
-  ok(cp(fx, "enable", ID, "--by", "Pat"));
+  ok(cp(fx, "enable", ID));
 
   // plan.md edited after the gate: stop, write nothing; restoring it lets the same attempt continue.
   const planPath = join(fx.dir, "plan.md");

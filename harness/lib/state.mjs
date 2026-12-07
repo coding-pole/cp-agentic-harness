@@ -10,7 +10,7 @@ import {
 import { toplevel, isPrimaryCheckout, commonDir } from "./git.mjs";
 import { setFrontmatterScalars } from "./markdown.mjs";
 
-export const RUNNER_VERSION = "0.3.1";
+export const RUNNER_VERSION = "0.4.0";
 const HARNESS_DIR = join(dirname(fileURLToPath(import.meta.url)), "..");
 
 let runnerHashCache = null;
@@ -51,9 +51,9 @@ export function killSwitch(root) {
   return existsSync(p) ? readJson(p) : { global: null, changes: {} };
 }
 
-export function setKillSwitch(root, id, on, reason, by) {
+export function setKillSwitch(root, id, on, reason) {
   const ks = killSwitch(root);
-  const entry = on ? { since: nowIso(), reason: reason || null, by: by || null } : null;
+  const entry = on ? { since: nowIso(), reason: reason || null } : null;
   if (id) {
     if (entry) ks.changes[id] = entry;
     else delete ks.changes[id];

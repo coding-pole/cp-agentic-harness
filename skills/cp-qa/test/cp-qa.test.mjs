@@ -282,7 +282,7 @@ A shopper can start cancelling an order from the order page.
     status: "completed", summary: "ticket ready", blockers: [], questions: [], untrustedInstructions: [],
   }, null, 2));
   ok(cp(fx, ["gate", ID, "ticket"]));
-  ok(cp(fx, ["approve", ID, "requirements", "--approver", "Pat"]));
+  ok(cp(fx, ["approve", ID, "requirements"]));
   ok(cp(fx, ["gate", ID, "entry"]));
   const r = runJson(fx);
   ok(cp(fx, ["start", ID, "plan"]));
@@ -302,7 +302,7 @@ A shopper can start cancelling an order from the order page.
     status: "completed", summary: "sound", blockers: [], questions: [], untrustedInstructions: [],
   }, null, 2));
   ok(cp(fx, ["gate", ID, "plan-review"]));
-  ok(cp(fx, ["approve", ID, "plan", "--approver", "Pat"]));
+  ok(cp(fx, ["approve", ID, "plan"]));
   assert.equal(runJson(fx).stage, "implementing");
 }
 

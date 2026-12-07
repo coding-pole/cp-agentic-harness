@@ -50,7 +50,7 @@ function toEntry(fx) {
   ok(cp(fx, ["start", ID, "ticket"]));
   skillTicket(fx);
   ok(cp(fx, ["gate", ID, "ticket"]));
-  ok(cp(fx, ["approve", ID, "requirements", "--approver", "Pat"]));
+  ok(cp(fx, ["approve", ID, "requirements"]));
 }
 
 test("a repository with no valid profile blocks onboarding-required and the route is cp-onboard; a valid profile passes I1", withBrown((fx) => {
@@ -341,7 +341,7 @@ test("cp retire deletes refs/cp/<id>/", async () => {
     skillPlan(fx, { attempt: run(fx).attempt.number, handoff: { status: "blocked", blockers: [{ code: "product-decision", detail: "undecided" }] } });
     ok(cp(fx, ["gate", ID, "plan"]), 11);
     assert.equal(run(fx).stage, "shaping");
-    ok(cp(fx, ["retire", ID, "--reason", "test", "--by", "Pat"]));
+    ok(cp(fx, ["retire", ID, "--reason", "test"]));
     assert.equal(sh(fx.repo, "git", "for-each-ref", `refs/cp/${ID}/`), "");
   } finally { fx.cleanup(); }
 });
@@ -614,7 +614,7 @@ test("an answer before the gate leaves no stale wait; resume --clear clears a qu
   cp(fx, ["gate", ID, "entry"]);
   ok(cp(fx, ["start", ID, "onboard"]));
   writeLedger(fx, [{ id: "Q-1" }]);
-  ok(cp(fx, ["answer", ID, "Q-1", "--answer", "yes", "--by", "Pat"]));
+  ok(cp(fx, ["answer", ID, "Q-1", "--answer", "yes"]));
   handoff(fx, { step: "onboard", skill: "cp-onboard", status: "needs-input", questions: ["Q-1"] });
   cp(fx, ["gate", ID, "onboard"]);
   assert.equal(run(fx).status, "waiting");
@@ -641,14 +641,14 @@ function toReady(fx) {
   toPlanning(fx);
   ok(cp(fx, ["start", ID, "plan"])); skillPlanH(fx); ok(cp(fx, ["gate", ID, "plan"]));
   ok(cp(fx, ["start", ID, "plan-review"])); skillPlanReviewH(fx); ok(cp(fx, ["gate", ID, "plan-review"]));
-  ok(cp(fx, ["approve", ID, "plan", "--approver", "Pat"]));
+  ok(cp(fx, ["approve", ID, "plan"]));
   for (const n of [1, 2]) { ok(cp(fx, ["start", ID, "implement", `P${n}`])); skillImplement(fx, `P${n}`); ok(cp(fx, ["gate", ID, "implement"])); }
   ok(cp(fx, ["verify", ID]));
   ok(cp(fx, ["publish", ID]));
   ciGreen(fx, run(fx).pr.headSha);
   ok(cp(fx, ["ci", ID]));
   ok(cp(fx, ["start", ID, "impl-review"])); skillImplReview(fx); ok(cp(fx, ["gate", ID, "impl-review"]));
-  ok(cp(fx, ["qa", ID, "--manual", "--ac", "AC-2", "--result", "pass", "--by", "Pat"]));
+  ok(cp(fx, ["qa", ID, "--manual", "--ac", "AC-2", "--result", "pass"]));
   assert.equal(cp(fx, ["ready", ID]).code, 10);
   ciGreen(fx, run(fx).pr.headSha);
   ok(cp(fx, ["ready", ID]));

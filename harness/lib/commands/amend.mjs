@@ -73,7 +73,7 @@ export function askQuestions(ctx, items) {
     const q = {
       id: `Q-${++n}`,
       text: `Plan amendment needed for ${it.id} "${it.title}": ${it.detail || it.cites || "the approved plan contradicts this fix"}${it.cites ? ` (cites: ${it.cites})` : ""}. What rule should apply instead? cp-plan drafts the amendment from your answer.`,
-      recommendedAnswer: null, blocking: true, status: "open", owner: "approver", askedAt: nowIso(), answer: null, answeredBy: null, resolvedAt: null,
+      recommendedAnswer: null, blocking: true, status: "open", owner: "approver", askedAt: nowIso(), answer: null, resolvedAt: null,
     };
     l.questions.push(q);
     updates.push({ id: it.id, patch: { questionId: q.id } });
@@ -119,13 +119,13 @@ export function startAmendment(ctx, { returnTo, gate, why, evidence = [] }) {
   const open = openBlockingQuestions(ctx);
   const draft = `cp start ${ctx.id} plan --amend`;
   const names = r.amendment.items.join(", ");
-  const drop = `cp revise ${ctx.id} --drop ${r.amendment.items.join(",")} --by "<name>" --reason "…" to decline them`;
+  const drop = `cp revise ${ctx.id} --drop ${r.amendment.items.join(",")} --reason "…" to decline them`;
   if (open.length) {
-    ctx.setState({ stage: "planning", status: "waiting", currentStep: null, blocker: { code: "question-open", detail: `amendment ${`A${n}`} for ${names} waits for the product answer`, clearedBy: `cp answer ${ctx.id} ${open[0].id} --answer "…" --by "<name>", then ${draft}`, owner: "approver" } }, why);
+    ctx.setState({ stage: "planning", status: "waiting", currentStep: null, blocker: { code: "question-open", detail: `amendment ${`A${n}`} for ${names} waits for the product answer`, clearedBy: `cp answer ${ctx.id} ${open[0].id} --answer "…", then ${draft}`, owner: "approver" } }, why);
   } else ctx.setState({ stage: "planning", status: "active", currentStep: null }, why);
   return result(gate, "return", {
     code: "amendment-needed", reasons: [why, `amendment A${n} for ${names}`], evidence,
-    next: open.length ? `cp answer ${ctx.id} ${open[0].id} --answer "…" --by "<name>", then ${draft}   (or ${drop})` : `${draft}   (or ${drop})`,
+    next: open.length ? `cp answer ${ctx.id} ${open[0].id} --answer "…", then ${draft}   (or ${drop})` : `${draft}   (or ${drop})`,
   });
 }
 
@@ -491,7 +491,7 @@ export function routeAmendPlan(ctx, h) {
     ctx.setState({ stage: "plan-review", status: "active" }, `amendment A${A.n} passes I2; the profile asks for a fresh plan review`);
     return result("I2", "pass", { evidence: [{ path: "plan.md", sha256: c.planHash }], next: `cp start ${ctx.id} plan-review   (fresh session; amendments.review: fresh)` });
   }
-  const next = `cp approve ${ctx.id} amendment --approver "<name>"`;
+  const next = `cp approve ${ctx.id} amendment`;
   ctx.setState({ stage: "plan-approval", status: "waiting", blocker: { code: "approval-pending", detail: `amendment A${A.n} awaits one human decision`, clearedBy: next, owner: "approver" } }, `amendment A${A.n} passes I2`);
   return result("I2", "pass", { evidence: [{ path: "plan.md", sha256: c.planHash }, { path: amendRel(A.n, "json"), sha256: c.declSha }], next });
 }
@@ -586,7 +586,7 @@ export function rejectAmendment(ctx, file) {
   ctx.setState({ stage: "planning", status: "active", currentStep: null }, `amendment A${A.n} rejected`);
   return result("I4", "return", {
     code: "amendment-rejected", reasons: [`the items ${A.items.join(", ")} stay deferred (readiness gaps)`],
-    next: `cp start ${ctx.id} plan --amend   (another amendment; the note is in ${file}), or cp revise ${ctx.id} --drop ${A.items.join(",")} --by "<name>" --reason "…"`,
+    next: `cp start ${ctx.id} plan --amend   (another amendment; the note is in ${file}), or cp revise ${ctx.id} --drop ${A.items.join(",")} --reason "…"`,
   });
 }
 
@@ -678,7 +678,7 @@ function successorRevision(ctx, A, approval, file) {
   const rel = feedbackRel(revision);
   const r = ctx.run;
   const rec = {
-    schemaVersion: 1, changeId: ctx.id, revision, by: approval.approver, initiatedBy: "human", source: "amendment", amendment: `A${A.n}`,
+    schemaVersion: 1, changeId: ctx.id, revision, initiatedBy: "human", source: "amendment", amendment: `A${A.n}`,
     reason: `amendment A${A.n} approved: ${items.map((i) => i.id).join(", ")} can now be fixed`,
     items: items.map((it, i) => ({
       id: `FB${revision}.${i + 1}`, title: it.title, detail: `${it.detail || ""}${it.detail ? "\n" : ""}Amends ${it.id} (A${A.n}): the plan now allows this fix; see ${amendRel(A.n, "json")}.`,
@@ -688,7 +688,7 @@ function successorRevision(ctx, A, approval, file) {
   };
   saveRecord(ctx, rel, rec);
   updateItems(ctx, items.map((it, i) => ({ id: it.id, patch: { status: "amended", amendedBy: `A${A.n}`, successor: rec.items[i].id } })));
-  ctx.event("FEEDBACK_RECORDED", { revision, file: rel, by: rec.by, initiatedBy: "human", source: "amendment", amendment: `A${A.n}`, items: rec.items.map((x) => x.id), from: items.map((x) => x.id) });
+  ctx.event("FEEDBACK_RECORDED", { revision, file: rel, initiatedBy: "human", source: "amendment", amendment: `A${A.n}`, items: rec.items.map((x) => x.id), from: items.map((x) => x.id) });
   return { file: rel, rec };
 }
 

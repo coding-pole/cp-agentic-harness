@@ -55,7 +55,7 @@ export function cmdRetire(ctx, opts = {}) {
       revision: k, worktree: wtp, branch: r.worktree.branch, head, lastCheckpoint: r.worktree.lastCheckpoint,
       retiredBranch: branchHead ? uniqueBranch(ctx.root, `cp-retired/${ctx.id}-r${k}`) : null,
       prNumber: r.pr.number, publishedHeads: [r.pr.headSha, r.pr.finalSha].filter(Boolean),
-      qaWorktree: join(resolveWorktreeRoot(ctx, profile), `${ctx.id}-qa`), reason: opts.reason && opts.reason !== true ? String(opts.reason) : null, by: opts.by && opts.by !== true ? String(opts.by) : null,
+      qaWorktree: join(resolveWorktreeRoot(ctx, profile), `${ctx.id}-qa`), reason: opts.reason && opts.reason !== true ? String(opts.reason) : null,
     };
     ctx.beginAttempt({ id: `retire-r${k}`, kind: "retire", intent: `retire worktree ${wtp} and branch ${r.worktree.branch} at ${head ? head.slice(0, 7) : "(no head)"}`, details }, "WORKTREE_RETIRE_INTENDED");
     a = ctx.run.attempt;
@@ -102,7 +102,7 @@ export function cmdRetire(ctx, opts = {}) {
   r.currentStep = null;
   ctx.event("WORKTREE_RETIRED", {
     revision: d.revision, head: d.head, branch: d.branch, retiredBranch: d.retiredBranch, worktree: d.worktree, lastCheckpoint: d.lastCheckpoint,
-    prNumber: d.prNumber, publishedHeads: d.publishedHeads, history: `evidence/history-r${d.revision}`, archived: moved, reason: d.reason, by: d.by,
+    prNumber: d.prNumber, publishedHeads: d.publishedHeads, history: `evidence/history-r${d.revision}`, archived: moved, reason: d.reason,
   });
   ctx.finishAttempt("retired");
   if (ctx.run.status === "blocked" && ctx.run.blocker?.code === "retire-required") ctx.setState({ status: "active" }, "worktree retired");

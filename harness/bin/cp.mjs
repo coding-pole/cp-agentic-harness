@@ -13,7 +13,7 @@ import { cmdDecision, cmdDecide } from "../lib/commands/decision.mjs";
 import { revisionLines } from "../lib/revision-summary.mjs";
 import { cmdRevise } from "../lib/commands/revise.mjs";
 
-const BOOLEAN = new Set(["reject", "ticket-only", "manual", "abandon", "clear", "json", "help", "amend", "dry-run"]);
+const BOOLEAN = new Set(["reject", "ticket-only", "manual", "abandon", "clear", "json", "help", "amend", "dry-run", "agent"]);
 
 function parseArgs(argv) {
   const pos = [], opts = {};
@@ -40,18 +40,18 @@ const USAGE = `cp ${RUNNER_VERSION} — gate runner for cp-workflow@1
                                          onboard tech-stack bootstrap  (entry: onboarding-required route)
   cp gate <id> baseline|entry|<step>     cp checkpoint <id>
   cp decision <id>                       the one human decision the run waits on (question, approval, manual QA) and its key
-  cp decide <id> --key K --response approve|reject|answer|pass|fail --by "<name>" [--text "…"] [--ticket-only]
+  cp decide <id> --key K --response approve|reject|answer|pass|fail [--text "…"] [--ticket-only]
                                          record the human's reply (relayed by the agent); refuses a stale key, never records twice
-  cp answer <id> <Q-n> --answer "…" --by "<name>"
-  cp approve <id> prd|requirements|plan|light-plan|research|budget-override|scope-extension|amendment --approver "<name>"
+  cp answer <id> <Q-n> --answer "…"
+  cp approve <id> prd|requirements|plan|light-plan|research|budget-override|scope-extension|amendment
              [--reject [--ticket-only]] [--note …] [--counter X --increment N] [--scope "glob,glob"]
   cp verify <id>   cp publish <id>   cp ci <id>   cp ready <id>
-  cp qa-env <id> up|down                 cp qa <id> --manual --ac AC-n --result pass|fail --by "<name>"
+  cp qa-env <id> up|down                 cp qa <id> --manual --ac AC-n --result pass|fail
   cp block <id> --code C --detail "…"    cp resume <id> [--clear] [--abandon]
-  cp revise <id> --by "<name>|agent" --reason "<summary>" [--source human|code-review|ci|qa|other] [--items file.json] [--dry-run]
+  cp revise <id> [--agent] --reason "<summary>" [--source human|code-review|ci|qa|other] [--items file.json] [--dry-run]
                                          feedback on an open PR (pr-checks, ready-for-human-approval): same run, same PR, no budget used
-  cp revise <id> --drop FB1.2[,…] --by "<name>" --reason "<why>" [--dry-run]   a human drops a feedback item that will not be acted on
-  cp retire <id> [--reason "…"] [--by "<name>"]   (after a return to discovery that followed implementation, §6.1)
+  cp revise <id> --drop FB1.2[,…] --reason "<why>" [--dry-run]   a human drops a feedback item that will not be acted on
+  cp retire <id> [--reason "…"]   (after a return to discovery that followed implementation, §6.1)
   cp close <id> [--abandon --reason "…"] cp disable [<id>] [--reason …]   cp enable [<id>]
 
 Exit codes: 0 pass · 10 wait · 11 return · 12 block · 13 reject · 2 usage · 1 error. Add --json for machine output.`;

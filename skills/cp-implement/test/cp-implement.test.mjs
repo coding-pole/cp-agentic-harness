@@ -266,7 +266,7 @@ Callers can sum and multiply.
     status: "completed", summary: "ticket ready", blockers: [], questions: [], untrustedInstructions: [],
   }, null, 2));
   ok(cp(fx, "gate", ID, "ticket"));
-  ok(cp(fx, "approve", ID, "requirements", "--approver", "Pat"));
+  ok(cp(fx, "approve", ID, "requirements"));
   ok(cp(fx, "gate", ID, "entry"));
   const run = runJson(fx);
   ok(cp(fx, "start", ID, "plan"));
@@ -286,7 +286,7 @@ Callers can sum and multiply.
     status: "completed", summary: "sound", blockers: [], questions: [], untrustedInstructions: [],
   }, null, 2));
   ok(cp(fx, "gate", ID, "plan-review"));
-  ok(cp(fx, "approve", ID, "plan", "--approver", "Pat"));
+  ok(cp(fx, "approve", ID, "plan"));
   assert.equal(runJson(fx).stage, "implementing");
   assert.equal(runJson(fx).currentStep, "P1");
 }
@@ -488,7 +488,7 @@ test("resume: an interrupted session keeps its worktree changes; a fresh invocat
     const bh = tool(fx, "handoff", "--id", ID, "--status", "blocked", "--blocker", `question-open=${q.out.question.id} is open`, "--summary", "P1 waits on Q-1.");
     assert.deepEqual(bh.out.handoff.questions, ["Q-1"]);
     assert.equal(cp(fx, "gate", ID, "implement").out.result, "block");
-    ok(cp(fx, "answer", ID, "Q-1", "--answer", "No: numbers only", "--by", "Pat"));
+    ok(cp(fx, "answer", ID, "Q-1", "--answer", "No: numbers only"));
     ok(cp(fx, "resume", ID, "--clear"));
     const st = ok(cp(fx, "start", ID, "implement"));
     assert.match(st.next, /mode resume/);
@@ -575,7 +575,7 @@ test("scope extension and handoff repair: a requires_approval path waits for an 
     const g = cp(fx, "gate", ID, "implement");
     assert.equal(g.out.result, "wait");
     assert.equal(runJson(fx).blocker.code, "scope-extension-required");
-    ok(cp(fx, "approve", ID, "scope-extension", "--scope", "package.json", "--approver", "Pat"));
+    ok(cp(fx, "approve", ID, "scope-extension", "--scope", "package.json"));
     assert.equal(ok(cp(fx, "checkpoint", ID)).result, "pass");
     assert.equal(runJson(fx).currentStep, "P2");
   } finally {
@@ -637,7 +637,7 @@ test("repair (fix-feedback): inspect prints the feedback items; the handoff repo
     ok(cp(fx, "publish", ID));
     const items = join(fx.base, "items.json");
     writeFileSync(items, JSON.stringify([{ title: "product ignores NaN", detail: "product(NaN, 2) returns NaN", location: "src/math.js:3" }, { title: "sum should round", detail: "contradicts AC-1" }]));
-    const rv = cp(fx, "revise", ID, "--by", "Pat", "--reason", "late review", "--items", items);
+    const rv = cp(fx, "revise", ID, "--reason", "late review", "--items", items);
     assert.equal(rv.code, 0, JSON.stringify(rv.out));
     assert.equal(runJson(fx).budgets.checkRepairs.used + runJson(fx).budgets.reviewRepairs.used, 0, "no budget used");
     ok(cp(fx, "start", ID, "implement"));

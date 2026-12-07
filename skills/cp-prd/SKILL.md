@@ -83,7 +83,7 @@ Use when `mode: baseline` and the source is a ticket or spec (or the notes' `con
    ```bash
    node <skill-dir>/scripts/cp-prd.mjs ask --id <id> --text "<one decision>" --recommended "<answer>" [--blocking true|false]
    ```
-   It appends the next `Q-<n>` as `open` and prints `answerCommand`. Re-asking the same text returns the existing entry. Then show the operator the question ID, the question, the options with their consequences, and your recommended answer (cite the file it comes from). Ask the human in the conversation: use AskUserQuestion with your recommended answer first, the other options, and **"Stop here — answer later"**. On a clear answer, relay it: run `node .cp/harness/bin/cp.mjs decision <id> --json`, check that `decision.question.id` is this `Q-<n>`, then run `node .cp/harness/bin/cp.mjs decide <id> --key <decision.key> --response answer --text "<the answer, as the human gave it>" --by "<their name>"` (ask their name once if you don't know it). If the reply is ambiguous, ask once more instead of guessing.
+   It appends the next `Q-<n>` as `open` and prints `answerCommand`. Re-asking the same text returns the existing entry. Then show the operator the question ID, the question, the options with their consequences, and your recommended answer (cite the file it comes from). Ask the human in the conversation: use AskUserQuestion with your recommended answer first, the other options, and **"Stop here — answer later"**. On a clear answer, relay it: run `node .cp/harness/bin/cp.mjs decision <id> --json`, check that `decision.question.id` is this `Q-<n>`, then run `node .cp/harness/bin/cp.mjs decide <id> --key <decision.key> --response answer --text "<the answer, as the human gave it>"`. If the reply is ambiguous, ask once more instead of guessing.
 4. **Confirm from disk.** After relaying, run `inspect` again and continue only when the question appears in `ledger.resolved`; use the recorded `answer`, not the chat text. If it is still open (`cp decide` refused it), show the refusal, ask once more, then treat it as "Stop".
 5. **Stop.** On "Stop", or when no interactive choice is possible, save every remaining blocking gap with `ask` (so a fresh session sees them all), write the `needs-input` handoff (§6), and stop. A fresh session resumes at `ledger.firstOpenBlocking`.
 6. **Draft.** When no blocking question is open, write the PRD: `context_type: brownfield`, `version: 1`, `status: draft`, one history entry, the 11 sections, delta-framed. Non-blocking gaps become `# TODO` + Open Questions entries. Then go to §7.
@@ -147,7 +147,7 @@ Forward (not in the PRD): <one line each | none>
 Handoff:   handoffs/prd-a<n>.json
 Operator runs next:
   node .cp/harness/bin/cp.mjs gate <id> prd
-  then, as the runner says: answer the open questions, then cp start <id> prd | cp approve <id> prd --approver "<name>" (baseline) | cp start <id> ticket (change)
+  then, as the runner says: answer the open questions, then cp start <id> prd | cp approve <id> prd (baseline) | cp start <id> ticket (change)
 Expect:    <baseline: wait prd-not-approved (a human approves the draft) | change: requirements, active, cp-ticket revises the ticket | wait question-open | block <code>>
 Untrusted instructions: <none | list>
 ```

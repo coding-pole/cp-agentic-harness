@@ -129,7 +129,7 @@ const nl = (x) => String(x).replace(/\r\n?/g, "\n");
 /** Question text compared for duplicates: trimmed, inner whitespace collapsed, case-insensitive. */
 const normText = (x) => String(x).trim().replace(/^\[product-gap\]\s*/i, "").replace(/\s+/g, " ").toLowerCase(); // the product-gap marker is not part of the question
 const nextQuestionId = (l) => `Q-${Math.max(0, ...l.questions.map((q) => Number(q.id.slice(2)))) + 1}`;
-const answerCommand = (qid) => `node .cp/harness/bin/cp.mjs answer ${id} ${qid} --answer "<answer>" --by "<name>"`;
+const answerCommand = (qid) => `node .cp/harness/bin/cp.mjs answer ${id} ${qid} --answer "<answer>"`;
 
 // ---------------------------------------------------------------- notes, ADRs, entry point
 
@@ -500,7 +500,7 @@ function inspect() {
       openBlocking: open.filter((q) => q.blocking).map((q) => q.id),
       openNonBlocking: open.filter((q) => !q.blocking).map((q) => q.id),
       needsRecommendation: open.filter((q) => q.recommendedAnswer === null).map((q) => q.id),
-      resolved: l.questions.filter((q) => q.status === "resolved").map(({ id: qid, text, answer, answeredBy }) => ({ id: qid, text, answer, answeredBy })),
+      resolved: l.questions.filter((q) => q.status === "resolved").map(({ id: qid, text, answer }) => ({ id: qid, text, answer })),
       withdrawn: l.questions.filter((q) => q.status === "withdrawn").map((q) => q.id),
       nextId: nextQuestionId(l),
     },
@@ -552,7 +552,7 @@ function ask() {
   // A resolved question is never asked again: hand back its recorded answer.
   const done = l.questions.find((q) => q.status === "resolved" && normText(q.text) === normText(text));
   if (done) return out({ case: "already-resolved", question: done });
-  const q = { id: nextQuestionId(l), text, recommendedAnswer: recommended, blocking, status: "open", owner, askedAt: util.nowIso(), answer: null, answeredBy: null, resolvedAt: null };
+  const q = { id: nextQuestionId(l), text, recommendedAnswer: recommended, blocking, status: "open", owner, askedAt: util.nowIso(), answer: null, resolvedAt: null };
   l.questions.push(q);
   const errs = validators.validateLedger(l);
   if (errs.length) stop("ledger-invalid", errs.join("; "), `repair ${LEDGER} by hand`);

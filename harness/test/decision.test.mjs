@@ -3,6 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync, readdirSync, existsSync } from "node:fs";
 import { join } from "node:path";
+import { validate } from "../lib/schema.mjs";
 import {
   makeFixture, cp, run, events, ok, ID, toPlanning, toPrChecks, skillTicket, skillPlan, skillPlanReview, handoff, writeLedger, ciGreen,
 } from "./helpers.mjs";
@@ -14,7 +15,7 @@ function withFixture(fn, opts) {
   };
 }
 const decision = (fx) => ok(cp(fx, ["decision", ID])).out.decision;
-const decide = (fx, key, response, extra = []) => cp(fx, ["decide", ID, "--key", key, "--response", response, "--by", "Pat", ...extra]);
+const decide = (fx, key, response, extra = []) => cp(fx, ["decide", ID, "--key", key, "--response", response, ...extra]);
 const approvals = (fx) => readdirSync(join(fx.dir, "approvals")).sort().map((f) => JSON.parse(readFileSync(join(fx.dir, "approvals", f), "utf8")));
 const evs = (fx, type) => events(fx).filter((e) => e.type === type);
 
@@ -58,7 +59,7 @@ test("requirements approval relayed from the conversation: recorded as cp decide
   assert.equal(r.out.decision.key, d.key);
   const [rec] = approvals(fx);
   assert.equal(rec.source, "cp decide");
-  assert.equal(rec.approver, "Pat");
+  assert.ok(!("approver" in rec), "a new approval record carries no name");
   assert.equal(rec.note, "looks right");
   assert.deepEqual(rec.relay, { via: "agent", key: d.key, kind: "requirements" });
   assert.equal(evs(fx, "DECISION_RELAYED").length, 1);
@@ -68,7 +69,7 @@ test("requirements approval relayed from the conversation: recorded as cp decide
 test("works from an agent session without a TTY: the CP_AGENT_SESSION guard and the TTY check are gone", withFixture((fx) => {
   toRequirementsApproval(fx);
   const env = { CP_AGENT_SESSION: "1", CP_APPROVAL_NONINTERACTIVE: "" };
-  ok(cp(fx, ["approve", ID, "requirements", "--approver", "Pat"], env));
+  ok(cp(fx, ["approve", ID, "requirements"], env));
   assert.equal(run(fx).stage, "entry");
 }));
 
@@ -191,4 +192,30 @@ test("manual QA relayed for the current PR head", withFixture((fx) => {
   const entry = JSON.parse(readFileSync(join(fx.dir, "evidence", f), "utf8")).entries[0];
   assert.equal(entry.relay.key, d.key);
   assert.equal(decision(fx), null, "no manual AC is left");
+}));
+
+test("D-11: --approver and --by are accepted and ignored; nothing is written with the name", withFixture((fx) => {
+  toRequirementsApproval(fx);
+  const r = ok(cp(fx, ["approve", ID, "requirements", "--approver", "Pat", "--by", "Lee"]));
+  assert.ok(!JSON.stringify(r.out).includes("Pat"));
+  const [rec] = approvals(fx);
+  assert.equal(rec.source, "cp approve");
+  assert.ok(!("approver" in rec) && !("by" in rec), "a new approval record carries no name");
+  assert.deepEqual(validate("approval", rec), []);
+  const apr = evs(fx, "APPROVAL_RECORDED")[0];
+  assert.ok(!("approver" in apr));
+  assert.ok(!readFileSync(join(fx.dir, "events.jsonl"), "utf8").includes("Pat"));
+}));
+
+test("D-11: records written before 0.4.0 (approver, by, answeredBy) still validate", withFixture((fx) => {
+  toRequirementsApproval(fx);
+  ok(cp(fx, ["approve", ID, "requirements"]));
+  const [rec] = approvals(fx);
+  assert.deepEqual(validate("approval", { ...rec, approver: "Pat" }), []);
+  assert.deepEqual(validate("evidence-qa-manual", { schemaVersion: 1, changeId: ID, headSha: "a".repeat(40), codeTreeHash: "sha256:" + "a".repeat(64), entries: [{ ac: "AC-2", result: "pass", by: "Pat", note: null, at: "2026-11-26T00:00:00Z" }] }), []);
+  const legacy = { schemaVersion: 1, changeId: ID, questions: [{ id: "Q-1", text: "a?", recommendedAnswer: "x", blocking: true, status: "resolved", owner: "approver", askedAt: "2026-11-24T00:00:00Z", answer: "yes", answeredBy: "Pat", resolvedAt: "2026-11-24T01:00:00Z" }] };
+  assert.deepEqual(validate("questions", legacy), []);
+  const modern = { ...legacy, questions: [{ ...legacy.questions[0] }] };
+  delete modern.questions[0].answeredBy;
+  assert.deepEqual(validate("questions", modern), []);
 }));

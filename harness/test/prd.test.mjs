@@ -51,7 +51,7 @@ test("greenfield: idea → cp-shape → cp-prd → human prd approval → D1 pas
   assert.equal(events(fx).filter((e) => e.type === "PRD_WRITTEN").length, 1);
   // An unapproved draft cannot pass the baseline gate, whatever the operator says.
   assert.equal(cp(fx, ["gate", ID, "baseline"]).out.code, "prd-not-approved");
-  const a = ok(cp(fx, ["approve", ID, "prd", "--approver", "Pat"]));
+  const a = ok(cp(fx, ["approve", ID, "prd"]));
   assert.equal(run(fx).stage, "shaping");
   assert.equal(run(fx).status, "active");
   assert.equal(run(fx).pins.prd, prdHash(fx));
@@ -103,7 +103,7 @@ test("greenfield: cp start prd needs completed shape notes for an idea; a baseli
   const r = cp(fx, ["start", ID, "prd"]);
   assert.equal(r.code, 13);
   assert.match(r.out.message, /completed shape notes/);
-  assert.equal(cp(fx, ["approve", ID, "prd", "--approver", "Pat"]).out.code, "out-of-order");
+  assert.equal(cp(fx, ["approve", ID, "prd"]).out.code, "out-of-order");
   assert.equal(runBytes(fx), b2);
 }));
 
@@ -112,7 +112,7 @@ test("D1: a rejected PRD draft goes back to cp-prd; the rejected record never co
   ok(cp(fx, ["start", ID, "prd"]));
   skillPrd(fx, { prd: prdText() });
   ok(cp(fx, ["gate", ID, "prd"]), 10);
-  const rj = cp(fx, ["approve", ID, "prd", "--reject", "--approver", "Pat", "--note", "persona is too broad"]);
+  const rj = cp(fx, ["approve", ID, "prd", "--reject", "--note", "persona is too broad"]);
   assert.equal(rj.code, 11);
   assert.match(run(fx).blocker.clearedBy, /cp start order-cancel prd/);
   assert.equal(run(fx).stage, "baseline");
@@ -124,7 +124,7 @@ test("D1: a rejected PRD draft goes back to cp-prd; the rejected record never co
   // a byte changes after the gate accepted the draft; the approver may accept the edited bytes, recorded as edited.
   writeFileSync(PRD(fx), readFileSync(PRD(fx), "utf8") + "\n<!-- an edit after the gate -->\n");
   assert.notEqual(prdHash(fx), h2);
-  ok(cp(fx, ["approve", ID, "prd", "--approver", "Pat"]));
+  ok(cp(fx, ["approve", ID, "prd"]));
   const rec = JSON.parse(readFileSync(join(fx.dir, "approvals/002-prd.json"), "utf8"));
   assert.equal(rec.decision, "approved");
   assert.equal(rec.edited, true, "recorded as edited");
@@ -153,9 +153,9 @@ test("D1: a PRD that a cp-prd attempt wrote with status reviewed never approves 
   writeFileSync(PRD(fx), readFileSync(PRD(fx), "utf8").replace("status: locked", "status: reviewed"));
   assert.equal(cp(fx, ["gate", ID, "baseline"]).out.code, "prd-not-approved");
   // the approver cannot approve a PRD whose status was edited past draft; with the status back the record is accepted.
-  assert.equal(cp(fx, ["approve", ID, "prd", "--approver", "Pat"]).out.code, "prd-invalid");
+  assert.equal(cp(fx, ["approve", ID, "prd"]).out.code, "prd-invalid");
   writeFileSync(PRD(fx), readFileSync(PRD(fx), "utf8").replace("status: reviewed", "status: draft"));
-  ok(cp(fx, ["approve", ID, "prd", "--approver", "Pat"]));
+  ok(cp(fx, ["approve", ID, "prd"]));
   assert.equal(events(fx).find((e) => e.gate === "D1").approval, "record");
 }));
 
@@ -179,7 +179,7 @@ test("regression: after change A's pair approval the PRD (v2, draft) passes D1 f
   ok(cp(fx, ["start", ID, "ticket"]));
   skillTicket(fx, { attempt: 2 });
   ok(cp(fx, ["gate", ID, "ticket"]));
-  ok(cp(fx, ["approve", ID, "requirements", "--approver", "Pat"]));
+  ok(cp(fx, ["approve", ID, "requirements"]));
   assert.match(readFileSync(PRD(fx), "utf8"), /^status: draft$/m);
   // change B in the same repository
   ok(cp(fx, ["new", "second-change", "--source", "ticket:LIN-9"]));
@@ -242,7 +242,7 @@ test("brownfield: a ticket source with no PRD goes to cp-prd; the questionnaire 
   assert.match(w.out.next, /cp answer order-cancel Q-1/);
   assert.match(w.out.next, /cp start order-cancel prd/);
   assert.equal(cp(fx, ["start", ID, "prd"]).code, 13, "no new attempt while the blocking question is open");
-  const a = ok(cp(fx, ["answer", ID, "Q-1", "--answer", "Customers", "--by", "Pat"]));
+  const a = ok(cp(fx, ["answer", ID, "Q-1", "--answer", "Customers"]));
   assert.match(a.out.next, /^cp start order-cancel prd/, "after cp answer the same skill runs again");
   assert.equal(run(fx).status, "active");
   ok(cp(fx, ["start", ID, "prd"]));
@@ -250,7 +250,7 @@ test("brownfield: a ticket source with no PRD goes to cp-prd; the questionnaire 
   skillPrd(fx, { attempt: 2, prd: prdText({ context: "brownfield" }) });
   ok(cp(fx, ["gate", ID, "prd"]), 10);
   assert.equal(run(fx).blocker.code, "prd-not-approved");
-  ok(cp(fx, ["approve", ID, "prd", "--approver", "Pat"]));
+  ok(cp(fx, ["approve", ID, "prd"]));
   assert.equal(run(fx).stage, "shaping");
   assert.equal(ledger(fx).questions[0].answer, "Customers");
 }));
@@ -346,7 +346,7 @@ test("change revision: prd-change-required → cp-prd revises in place and write
   assert.equal(run(fx).stage, "requirements-approval");
   const ticket = hashOf(fx, "requirements/ticket.md");
   const prdNow = prdHash(fx);
-  const a = ok(cp(fx, ["approve", ID, "requirements", "--approver", "Pat"]));
+  const a = ok(cp(fx, ["approve", ID, "requirements"]));
   const approvals = readdirSync(join(fx.dir, "approvals"));
   assert.deepEqual(approvals, ["001-requirements.json"], "one approval record for the pair");
   const rec = JSON.parse(readFileSync(join(fx.dir, "approvals/001-requirements.json"), "utf8"));
@@ -369,7 +369,7 @@ test("pair approval voids on any later edit: PRD or ticket changed after the app
   ok(cp(fx, ["start", ID, "ticket"]));
   skillTicket(fx, { attempt: 2 });
   ok(cp(fx, ["gate", ID, "ticket"]));
-  ok(cp(fx, ["approve", ID, "requirements", "--approver", "Pat"]));
+  ok(cp(fx, ["approve", ID, "requirements"]));
   ok(cp(fx, ["gate", ID, "entry"]));
   // one byte of the PRD
   const orig = readFileSync(PRD(fx), "utf8");
@@ -395,7 +395,7 @@ test("pair approval voids on any later edit: PRD or ticket changed after the app
   // the pair is re-approved (the open plan attempt is abandoned first): the ticket now cites the PRD on disk; handoff-r2 holds both, the plan must be redone
   ok(cp(fx, ["resume", ID, "--abandon"]));
   writeFileSync(join(fx.dir, "requirements/ticket.md"), readFileSync(join(fx.dir, "requirements/ticket.md"), "utf8").replace(run(fx).pins.prd, prdHash(fx)));
-  const a = ok(cp(fx, ["approve", ID, "requirements", "--approver", "Pat"]));
+  const a = ok(cp(fx, ["approve", ID, "requirements"]));
   assert.ok(existsSync(join(fx.dir, "handoff-r2/prd.md")));
   assert.equal(hashOf(fx, "handoff-r2/prd.md"), prdHash(fx));
   assert.equal(run(fx).pins.prd, prdHash(fx));
@@ -411,7 +411,7 @@ test("pair approval: a PRD edited between the ticket gate (D4) and the approval 
   skillTicket(fx, { attempt: 2 });
   ok(cp(fx, ["gate", ID, "ticket"]));
   writeFileSync(PRD(fx), readFileSync(PRD(fx), "utf8") + "\nlate edit\n");
-  const r = cp(fx, ["approve", ID, "requirements", "--approver", "Pat"]);
+  const r = cp(fx, ["approve", ID, "requirements"]);
   assert.equal(r.code, 11);
   assert.equal(r.out.code, "handoff-invalid");
   assert.match(r.out.reasons.join(), /PRD changed after the ticket was checked/);
@@ -431,7 +431,7 @@ test("a rejected pair after a change revision goes back to cp-prd from the pre-c
   ok(cp(fx, ["start", ID, "ticket"]));
   skillTicket(fx, { attempt: 2 });
   ok(cp(fx, ["gate", ID, "ticket"]));
-  const rj = cp(fx, ["approve", ID, "requirements", "--reject", "--approver", "Pat", "--note", "AC-2 unclear"]);
+  const rj = cp(fx, ["approve", ID, "requirements", "--reject", "--note", "AC-2 unclear"]);
   assert.equal(rj.code, 11);
   assert.match(rj.out.next, /cp start order-cancel prd/);
   assert.equal(run(fx).stage, "requirements");
@@ -446,7 +446,7 @@ test("a rejected pair after a change revision goes back to cp-prd from the pre-c
   ok(cp(fx, ["start", ID, "ticket"]));
   skillTicket(fx, { attempt: cur(fx), extraText: "\n## Notes\n\nclarified\n" });
   ok(cp(fx, ["gate", ID, "ticket"]));
-  ok(cp(fx, ["approve", ID, "requirements", "--approver", "Pat"]));
+  ok(cp(fx, ["approve", ID, "requirements"]));
   const rec = JSON.parse(readFileSync(join(fx.dir, "approvals/002-requirements.json"), "utf8"));
   assert.equal(rec.refs.length, 3);
 }));
@@ -459,7 +459,7 @@ test("prd-change.md is frozen into handoff/, pinned in handoff.json, and a later
   ok(cp(fx, ["start", ID, "ticket"]));
   skillTicket(fx, { attempt: 2 });
   ok(cp(fx, ["gate", ID, "ticket"]));
-  ok(cp(fx, ["approve", ID, "requirements", "--approver", "Pat"]));
+  ok(cp(fx, ["approve", ID, "requirements"]));
   const hj = JSON.parse(readFileSync(join(fx.dir, "handoff/handoff.json"), "utf8"));
   assert.equal(hj.prdChange.path, "handoff/prd-change.md");
   assert.equal(hj.prdChange.sha256, hashOf(fx, "discovery/prd-change.md"));
@@ -549,7 +549,7 @@ test("change: questions during a PRD change keep the run on cp-prd (needs-input 
   skillPrd(fx, { status: "needs-input", questions: ["Q-1"] });
   ok(cp(fx, ["gate", ID, "prd"]), 10);
   assert.equal(run(fx).blocker.code, "question-open");
-  const a = ok(cp(fx, ["answer", ID, "Q-1", "--answer", "yes", "--by", "Pat"]));
+  const a = ok(cp(fx, ["answer", ID, "Q-1", "--answer", "yes"]));
   assert.match(a.out.next, /^cp start order-cancel prd/);
   ok(cp(fx, ["start", ID, "prd"]));
   revisePrd(fx, {});
@@ -567,7 +567,7 @@ test("§8 rule: an approval interrupted mid-freeze is reconciled by hash: cp app
   ok(cp(fx, ["start", ID, "ticket"]));
   skillTicket(fx, { attempt: 2 });
   ok(cp(fx, ["gate", ID, "ticket"]));
-  const crash = cp(fx, ["approve", ID, "requirements", "--approver", "Pat"], { CP_CRASH_AT: "freeze-after-requirements" });
+  const crash = cp(fx, ["approve", ID, "requirements"], { CP_CRASH_AT: "freeze-after-requirements" });
   assert.equal(crash.code, 99);
   assert.ok(existsSync(join(fx.dir, "handoff/requirements.md")), "the ticket copy is applied");
   assert.equal(existsSync(join(fx.dir, "handoff/prd.md")), false, "the PRD copy is not");
@@ -591,9 +591,9 @@ test("§8 rule: re-running cp approve after the crash adopts the same record (no
   ok(cp(fx, ["start", ID, "ticket"]));
   skillTicket(fx);
   ok(cp(fx, ["gate", ID, "ticket"]));
-  assert.equal(cp(fx, ["approve", ID, "requirements", "--approver", "Pat"], { CP_CRASH_AT: "freeze-after-prd" }).code, 99);
+  assert.equal(cp(fx, ["approve", ID, "requirements"], { CP_CRASH_AT: "freeze-after-prd" }).code, 99);
   assert.ok(existsSync(join(fx.dir, "handoff/prd.md")));
-  ok(cp(fx, ["approve", ID, "requirements", "--approver", "Pat"]));
+  ok(cp(fx, ["approve", ID, "requirements"]));
   assert.equal(readdirSync(join(fx.dir, "approvals")).length, 1);
   assert.equal(run(fx).stage, "entry");
 }));
@@ -606,7 +606,7 @@ test("§8 rule: a freeze destination that holds other bytes than the approved on
   ok(cp(fx, ["gate", ID, "ticket"]));
   mkdirSync(join(fx.dir, "handoff"), { recursive: true });
   writeFileSync(join(fx.dir, "handoff/requirements.md"), "someone else's bytes\n");
-  const r = cp(fx, ["approve", ID, "requirements", "--approver", "Pat"]);
+  const r = cp(fx, ["approve", ID, "requirements"]);
   assert.equal(r.code, 12);
   assert.equal(r.out.code, "reconcile-ambiguous");
   assert.equal(readFileSync(join(fx.dir, "handoff/requirements.md"), "utf8"), "someone else's bytes\n");
@@ -622,7 +622,7 @@ function publishedThenReturned(fx, { publish = true, acs, beforeReturn } = {}) {
     toPlanning(fx);
     ok(cp(fx, ["start", ID, "plan"])); skillPlan(fx); ok(cp(fx, ["gate", ID, "plan"]));
     ok(cp(fx, ["start", ID, "plan-review"])); skillPlanReview(fx); ok(cp(fx, ["gate", ID, "plan-review"]));
-    ok(cp(fx, ["approve", ID, "plan", "--approver", "Pat"]));
+    ok(cp(fx, ["approve", ID, "plan"]));
     ok(cp(fx, ["start", ID, "implement", "P1"])); skillImplement(fx, "P1"); ok(cp(fx, ["gate", ID, "implement"]));
     ok(cp(fx, ["start", ID, "implement", "P2"]));
     handoff(fx, { step: "P2", skill: "cp-implement", inputs: ["plan.md"], status: "blocked", blockers: [{ code: "needs-replan", detail: "x" }] });
@@ -644,7 +644,7 @@ function toDiscovery(fx) {
   ok(cp(fx, ["gate", ID, "plan"]), 11);
   assert.equal(run(fx).stage, "shaping");
   ok(cp(fx, ["start", ID, "shape"]));
-  ok(cp(fx, ["answer", ID, "Q-1", "--answer", "no refunds", "--by", "Pat"]));
+  ok(cp(fx, ["answer", ID, "Q-1", "--answer", "no refunds"]));
   skillShape(fx);
   ok(cp(fx, ["gate", ID, "shape"]));
   ok(cp(fx, ["start", ID, "ticket"]));
@@ -664,7 +664,7 @@ test("with a PR: retire records WORKTREE_RETIRED citing the old head, moves chec
   assert.ok(existsSync(join(fx.dir, `reviews/impl-review-${oldHead.slice(0, 7)}.md`)));
   const wtPath = old.worktree.path;
   setFake(fx, { prs: fake(fx).prs.map((p) => ({ ...p, state: "closed" })) });
-  const r = ok(cp(fx, ["retire", ID, "--reason", "requirements changed after the PR", "--by", "Pat"]));
+  const r = ok(cp(fx, ["retire", ID, "--reason", "requirements changed after the PR"]));
   assert.match(r.out.reasons.join("\n"), /WARNING: PR #\d+ is closed, not open/, "retire warns about a PR that is not open");
   setFake(fx, { prs: fake(fx).prs.map((p) => ({ ...p, state: "open" })) });
   const ev = events(fx);
@@ -700,12 +700,12 @@ test("with a PR: retire records WORKTREE_RETIRED citing the old head, moves chec
   assert.equal(runBytes(fx), b);
 
   // Approve → freeze handoff-r2 → entry creates a new worktree → plan → … → publish updates PR #<n> and replaces the old remote head.
-  ok(cp(fx, ["approve", ID, "requirements", "--approver", "Pat"]));
+  ok(cp(fx, ["approve", ID, "requirements"]));
   assert.ok(existsSync(join(fx.dir, "handoff-r2/handoff.json")));
   ok(cp(fx, ["gate", ID, "entry"]));
   ok(cp(fx, ["start", ID, "plan"])); skillPlan(fx, { attempt: cur(fx) }); ok(cp(fx, ["gate", ID, "plan"]));
   ok(cp(fx, ["start", ID, "plan-review"])); skillPlanReview(fx, { k: 3, attempt: cur(fx) }); ok(cp(fx, ["gate", ID, "plan-review"]));
-  ok(cp(fx, ["approve", ID, "plan", "--approver", "Pat"]));
+  ok(cp(fx, ["approve", ID, "plan"]));
   for (const n of [1, 2]) { ok(cp(fx, ["start", ID, "implement", `P${n}`])); skillImplement(fx, `P${n}`, { attempt: cur(fx) }); ok(cp(fx, ["gate", ID, "implement"])); }
   ok(cp(fx, ["verify", ID]));
   // The PR was closed on the host while the work was retired: publish does not re-create it, it blocks as ambiguous (§8 rule 4).
@@ -756,11 +756,11 @@ function retiredAndVerified(fx) {
   publishedThenReturned(fx);
   const oldHead = run(fx).pr.headSha;
   ok(cp(fx, ["retire", ID]));
-  ok(cp(fx, ["approve", ID, "requirements", "--approver", "Pat"]));
+  ok(cp(fx, ["approve", ID, "requirements"]));
   ok(cp(fx, ["gate", ID, "entry"]));
   ok(cp(fx, ["start", ID, "plan"])); skillPlan(fx, { attempt: cur(fx) }); ok(cp(fx, ["gate", ID, "plan"]));
   ok(cp(fx, ["start", ID, "plan-review"])); skillPlanReview(fx, { k: 3, attempt: cur(fx) }); ok(cp(fx, ["gate", ID, "plan-review"]));
-  ok(cp(fx, ["approve", ID, "plan", "--approver", "Pat"]));
+  ok(cp(fx, ["approve", ID, "plan"]));
   for (const n of [1, 2]) { ok(cp(fx, ["start", ID, "implement", `P${n}`])); skillImplement(fx, `P${n}`, { attempt: cur(fx) }); ok(cp(fx, ["gate", ID, "implement"])); }
   ok(cp(fx, ["verify", ID]));
   return oldHead;
@@ -821,7 +821,7 @@ test("an approval counts for D1 only inside a genuine change folder (schema-vali
   writeFileSync(join(fx.dir, "approvals/001-prd.json"), JSON.stringify({ ...forged, changeId: ID }));
   assert.equal(cp(fx, ["gate", ID, "baseline"]).out.code, "prd-not-approved");
   rmSync(join(fx.dir, "approvals"), { recursive: true });
-  ok(cp(fx, ["approve", ID, "prd", "--approver", "Pat"]));
+  ok(cp(fx, ["approve", ID, "prd"]));
 }));
 
 test("cp approve prd refuses bytes that do not pass the PRD schema check, and the unaccepted-write hint no longer suggests a status edit", withFixture((fx) => {
@@ -834,7 +834,7 @@ test("cp approve prd refuses bytes that do not pass the PRD schema check, and th
   assert.match(run(fx).blocker.clearedBy, /cp approve order-cancel prd/);
   writeFileSync(PRD(fx), "# not a PRD\n");
   const before = runBytes(fx);
-  const r = cp(fx, ["approve", ID, "prd", "--approver", "Pat"]);
+  const r = cp(fx, ["approve", ID, "prd"]);
   assert.equal(r.code, 13);
   assert.equal(r.out.code, "prd-invalid");
   assert.equal(runBytes(fx), before);
@@ -879,7 +879,7 @@ test("the pair is rejected and the pre-change PRD bytes are restored: the ticket
   ok(cp(fx, ["start", ID, "ticket"]));
   skillTicket(fx, { attempt: cur(fx) });
   ok(cp(fx, ["gate", ID, "ticket"]));
-  ok(cp(fx, ["approve", ID, "requirements", "--reject", "--approver", "Pat"]), 11);
+  ok(cp(fx, ["approve", ID, "requirements", "--reject"]), 11);
   assert.equal(cp(fx, ["start", ID, "ticket"]).out.code, "out-of-order");
   writeFileSync(PRD(fx), v1);
   ok(cp(fx, ["start", ID, "ticket"]));
@@ -894,7 +894,7 @@ test("after a pair rejection the rejected delta is moved aside; a revision witho
   skillTicket(fx, { attempt: cur(fx) });
   ok(cp(fx, ["gate", ID, "ticket"]));
   const delta = hashOf(fx, "discovery/prd-change.md");
-  ok(cp(fx, ["approve", ID, "requirements", "--reject", "--approver", "Pat"]), 11);
+  ok(cp(fx, ["approve", ID, "requirements", "--reject"]), 11);
   assert.equal(existsSync(join(fx.dir, "discovery/prd-change.md")), false);
   assert.ok(readdirSync(join(fx.dir, "discovery")).some((f) => f.startsWith("prd-change.rejected-")));
   ok(cp(fx, ["start", ID, "prd"]));
@@ -958,7 +958,7 @@ test("legacy: a run that was frozen again without retiring (older runner behavio
   const wtPath = run(fx).worktree.path;
   const saved = JSON.parse(readFileSync(join(fx.dir, "run.json"), "utf8"));
   ok(cp(fx, ["retire", ID]));
-  ok(cp(fx, ["approve", ID, "requirements", "--approver", "Pat"]));
+  ok(cp(fx, ["approve", ID, "requirements"]));
   assert.equal(run(fx).stage, "entry");
   // put the old worktree and the checkpoint record back as the legacy run had them
   execFileSync("git", ["worktree", "add", "-q", "-b", `cp/${ID}`, wtPath, saved.worktree.lastCheckpoint], { cwd: fx.repo });

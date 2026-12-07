@@ -130,12 +130,12 @@ function readLedger() {
 }
 const normText = (x) => String(x).trim().replace(/\s+/g, " ").toLowerCase();
 const nextQuestionId = (l) => `Q-${Math.max(0, ...l.questions.map((q) => Number(q.id.slice(2)))) + 1}`;
-const answerCommand = (qid) => `node .cp/harness/bin/cp.mjs answer ${id} ${qid} --answer "<answer>" --by "<name>"`;
+const answerCommand = (qid) => `node .cp/harness/bin/cp.mjs answer ${id} ${qid} --answer "<answer>"`;
 const ledgerFacts = (l) => l.ok ? {
   valid: true,
   openBlocking: l.ledger.questions.filter((q) => q.status === "open" && q.blocking).map((q) => q.id),
   firstOpenBlocking: l.ledger.questions.find((q) => q.status === "open" && q.blocking) || null,
-  resolved: l.ledger.questions.filter((q) => q.status === "resolved").map(({ id: qid, text, answer, answeredBy }) => ({ id: qid, text, answer, answeredBy })),
+  resolved: l.ledger.questions.filter((q) => q.status === "resolved").map(({ id: qid, text, answer }) => ({ id: qid, text, answer })),
   open: l.ledger.questions.filter((q) => q.status === "open").map(({ id: qid, text, recommendedAnswer, blocking }) => ({ id: qid, text, recommendedAnswer, blocking })),
   nextId: nextQuestionId(l.ledger),
 } : { valid: false, errors: l.errors };
@@ -194,7 +194,7 @@ function ask() {
   if (dup) return out({ case: "exists", question: dup, answerCommand: answerCommand(dup.id) });
   const done = l.questions.find((q) => q.status === "resolved" && normText(q.text) === normText(text));
   if (done) return out({ case: "already-resolved", question: done });
-  const q = { id: nextQuestionId(l), text, recommendedAnswer: recommended, blocking, status: "open", owner, askedAt: util.nowIso(), answer: null, answeredBy: null, resolvedAt: null };
+  const q = { id: nextQuestionId(l), text, recommendedAnswer: recommended, blocking, status: "open", owner, askedAt: util.nowIso(), answer: null, resolvedAt: null };
   l.questions.push(q);
   const errs = validators.validateLedger(l);
   if (errs.length) stop("ledger-invalid", errs.join("; "), "repair discovery/questions.json by hand");

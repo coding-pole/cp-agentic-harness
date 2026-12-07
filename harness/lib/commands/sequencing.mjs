@@ -109,7 +109,7 @@ export function routeRoadmap(ctx, h) {
   if (h.status === "needs-input" || open.length) {
     const first = open[0] || { id: h.questions[0] };
     ctx.wait("question-open", `blocking question(s) open: ${open.map((q) => q.id).join(", ") || h.questions.join(", ")}`,
-      `cp answer ${ctx.id} ${first.id} --answer "…" --by "<name>", then cp start ${ctx.id} roadmap`, "approver");
+      `cp answer ${ctx.id} ${first.id} --answer "…", then cp start ${ctx.id} roadmap`, "approver");
     return result("roadmap", "wait", { code: "question-open", next: ctx.run.blocker.clearedBy });
   }
   // A completed handoff against a baseline that is not cp format is refused outright: the gate never pins or selects in a legacy roadmap.

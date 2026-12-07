@@ -111,8 +111,8 @@ export function prBody(ctx, profile) {
   if (revs.length) {
     lines.push("", "### Revisions", "");
     for (const { file, rec } of revs) {
-      lines.push(`- Revision ${rec.revision} (${rec.initiatedBy === "agent" ? "agent" : rec.by}, ${rec.source}): ${rec.reason} — \`${file}\``);
-      for (const it of rec.items) lines.push(`  - ${it.id} ${it.title}: ${it.status}${it.status === "dropped" && it.droppedBy ? ` by ${it.droppedBy} (${it.droppedReason})` : ""}`);
+      lines.push(`- Revision ${rec.revision} (${rec.initiatedBy === "agent" ? "agent" : "human"}, ${rec.source}): ${rec.reason} — \`${file}\``);
+      for (const it of rec.items) lines.push(`  - ${it.id} ${it.title}: ${it.status}${it.status === "dropped" && it.droppedReason ? ` (${it.droppedReason})` : ""}`);
     }
     const open = allItems(ctx).filter((it) => ["open", "fixed", "persists"].includes(it.status));
     if (open.length) lines.push("", `> Revision ${revs[revs.length - 1].rec.revision} in progress: ${open.length} item(s) not yet verified; this PR stays a draft until they are.`);
@@ -399,7 +399,7 @@ export function routeImplReview(ctx, h) {
       ctx.run.repair = null;
       ctx.event("INVALIDATED", { what: ["plan-approval", "reviews", "qa", "ci"], why: `review findings ${names} need a plan amendment` });
       ctx.setState({ stage: "planning", status: "active" }, "review findings need a different plan");
-      return result("I8", "return", { code: "needs-replan", reasons: [`blocking findings need a plan amendment: ${names}`], evidence: [{ path: out.path }, { path: file }], next: `cp start ${ctx.id} plan   (or cp revise ${ctx.id} --drop ${ids} --by "<name>" --reason "…" to decline them)` });
+      return result("I8", "return", { code: "needs-replan", reasons: [`blocking findings need a plan amendment: ${names}`], evidence: [{ path: out.path }, { path: file }], next: `cp start ${ctx.id} plan   (or cp revise ${ctx.id} --drop ${ids} --reason "…" to decline them)` });
     }
   }
   if (blocks) {
@@ -645,8 +645,8 @@ export async function cmdQaEnv(ctx, action) {
 
 export function cmdQaManual(ctx, opts) {
   if (ctx.run.stage !== "pr-checks") throw reject("out-of-order", `manual QA is recorded in stage pr-checks, run is in ${ctx.run.stage}`);
-  const ac = opts.ac, res = opts.result, by = opts.by;
-  if (!ac || !["pass", "fail"].includes(res) || !by || by === true) throw new CpError("usage", "usage", 'cp qa <change-id> --manual --ac AC-n --result pass|fail --by "<name>" [--note …]');
+  const ac = opts.ac, res = opts.result;
+  if (!ac || !["pass", "fail"].includes(res)) throw new CpError("usage", "usage", 'cp qa <change-id> --manual --ac AC-n --result pass|fail [--note …]');
   const row = acceptanceRows(ctx).find((x) => x.ac === ac);
   if (!row || row.type !== "manual") throw reject("not-manual", `${ac} is not mapped to manual verification in the plan`);
   const head = ctx.run.pr.headSha;
@@ -654,9 +654,9 @@ export function cmdQaManual(ctx, opts) {
   const rel = `evidence/qa-manual-${sha7(head)}.json`;
   const rec = existsSync(ctx.abs(rel)) ? readJson(ctx.abs(rel)) : { schemaVersion: 1, changeId: ctx.id, headSha: head, codeTreeHash: tree, entries: [] };
   const relay = opts._relay || null;
-  rec.entries.push({ ac, result: res, by: String(by), note: opts.note ? String(opts.note) : null, at: nowIso(), ...(relay ? { relay } : {}) });
+  rec.entries.push({ ac, result: res, note: opts.note ? String(opts.note) : null, at: nowIso(), ...(relay ? { relay } : {}) });
   ctx.writeJson(rel, rec, "evidence-qa-manual");
-  ctx.event("QA_RECORDED", { manual: true, ac, result: res, by: String(by), tree, plan: ctx.run.pins.plan, ...(relay ? { relay } : {}) });
+  ctx.event("QA_RECORDED", { manual: true, ac, result: res, tree, plan: ctx.run.pins.plan, ...(relay ? { relay } : {}) });
   if (res === "fail") return routeRepair(ctx, "qa", `manual QA failed for ${ac}`, [rel]);
   resetStreak(ctx, "qaRepairs", "qa-manual");
   return result("I8", "pass", { evidence: [{ path: rel }], next: `cp ready ${ctx.id}` });
@@ -742,7 +742,7 @@ export function readinessGaps(ctx, profile, head, tree) {
     }
     if (row.type === "manual") {
       const last = qaEvents.filter((e) => e.manual && e.ac === ac).pop();
-      const inFile = last && manualFile.some((e) => e.ac === ac && e.result === last.result && e.by === last.by);
+      const inFile = last && manualFile.some((e) => e.ac === ac && e.result === last.result);
       if (!last || !inFile || last.result !== "pass") gaps.push(`${ac}: manual QA recorded for the current code tree (cp qa --manual)`);
     }
   }

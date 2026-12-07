@@ -21,7 +21,7 @@ function repairCycle(fx) {
   ok(cp(fx, ["verify", ID]));
   ok(cp(fx, ["publish", ID]));
 }
-const qa = (fx, result) => cp(fx, ["qa", ID, "--manual", "--ac", "AC-2", "--result", result, "--by", "Pat"]);
+const qa = (fx, result) => cp(fx, ["qa", ID, "--manual", "--ac", "AC-2", "--result", result]);
 const used = (fx) => Object.fromEntries(Object.entries(run(fx).budgets).map(([k, v]) => [k, v.used]));
 
 test("AS-30: a passing gate resets its streak; a later QA fail and a later CI fail each still get a repair", withFixture((fx) => {
@@ -64,8 +64,8 @@ test("AS-31: the total cap blocks after 8 alternating repairs; override with rep
   const r = qa(fx, "fail");
   assert.equal(r.out.code, "budget-exhausted");
   assert.equal(run(fx).blocker.facts[0].counter, "repairTotal");
-  assert.equal(cp(fx, ["approve", ID, "budget-override", "--counter", "qaRepairs", "--increment", "1", "--approver", "Pat"]).out.code, "wrong-counter");
-  assert.equal(cp(fx, ["approve", ID, "budget-override", "--counter", "repairTotal", "--increment", "1", "--approver", "Pat"]).out.code, "qa-repair");
+  assert.equal(cp(fx, ["approve", ID, "budget-override", "--counter", "qaRepairs", "--increment", "1"]).out.code, "wrong-counter");
+  assert.equal(cp(fx, ["approve", ID, "budget-override", "--counter", "repairTotal", "--increment", "1"]).out.code, "qa-repair");
   assert.deepEqual(run(fx).budgets.repairTotal, { used: 9, max: 9 });
 }));
 

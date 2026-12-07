@@ -90,7 +90,7 @@ async function toEntry(fx) {
   write(join(fx.dir, "requirements/ticket.md"), `---\nchange_id: ${ID}\nsource_ref: "LIN-1"\nsource_revision: null\nprd_revision: "${prd}"\nroadmap_revision: null\nmilestone: null\nslice: null\nadrs: []\ndesign_refs: []\ndependencies: []\n---\n\n# First baseline\n\n## Outcome\n\nThe repository has a verified baseline.\n\n## Scope\n\n- As an operator, I want a verified baseline, so that later changes start from green.\n\n## Exclusions\n\n- None.\n\n## Acceptance Criteria\n\n- **AC-1** The baseline passes its full check.\n\n## Open Questions\n\n- None.\n`);
   write(join(fx.dir, "handoffs/ticket-a1.json"), JSON.stringify({ schemaVersion: 1, changeId: ID, step: "ticket", attempt: 1, skill: "cp-ticket", skillHash: SKILL_HASH, inputs: [{ path: "context/foundation/prd.md", sha256: prd }], outputs: [{ path: "requirements/ticket.md", sha256: util.fileHash(join(fx.dir, "requirements/ticket.md")) }], status: "completed", summary: "ticket ready", blockers: [], questions: [], untrustedInstructions: [] }, null, 2));
   ok(cp(fx, "gate", ID, "ticket"));
-  ok(cp(fx, "approve", ID, "requirements", "--approver", "Pat"));
+  ok(cp(fx, "approve", ID, "requirements"));
 }
 
 // ---------------------------------------------------------------- the model's side
@@ -146,7 +146,7 @@ test("Done-when, tech-stack.md pinned to the PRD revision: inspect, opening ques
   assert.equal(chk.code, 0, JSON.stringify(chk.out));
   const blocking = tool(fx, "stack", "handoff", "--id", ID, "--status", "completed", "--summary", "x");
   assert.equal(blocking.out.case, "questions-open", "the opening question is still open");
-  ok(cp(fx, "answer", ID, "Q-1", "--answer", "standard: hono", "--by", "Pat"));
+  ok(cp(fx, "answer", ID, "Q-1", "--answer", "standard: hono"));
   const h = tool(fx, "stack", "handoff", "--id", ID, "--status", "completed", "--summary", "standard path, hono");
   assert.equal(h.code, 0, JSON.stringify(h.out));
   assert.deepEqual(h.out.handoff.inputs.map((i) => i.path), ["context/foundation/prd.md"]);
@@ -254,7 +254,7 @@ test("The opening question waits for a human; a fresh attempt resumes without re
   assert.deepEqual(h.out.handoff.inputs.map((i) => i.path), ["context/foundation/prd.md"]);
   cp(fx, "gate", ID, "tech-stack");
   assert.equal(runJson(fx).status, "waiting");
-  ok(cp(fx, "answer", ID, "Q-1", "--answer", "design my own: fastify", "--by", "Pat"));
+  ok(cp(fx, "answer", ID, "Q-1", "--answer", "design my own: fastify"));
   ok(cp(fx, "start", ID, "tech-stack"));
   const ins = tool(fx, "stack", "inspect", "--id", ID);
   assert.equal(ins.out.attempt.number, 2);

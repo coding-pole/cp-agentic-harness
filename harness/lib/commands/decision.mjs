@@ -4,7 +4,7 @@
 // (prd, requirements, plan, research, scope-extension, budget-override) or a manual QA result. It cites the
 // revisions the decision binds to and a `key` derived from them.
 //
-// `cp decide <id> --key K --response R --by "<name>"` records the human's reply, usually relayed by the agent from
+// `cp decide <id> --key K --response R` records the human's reply, usually relayed by the agent from
 // the conversation. It re-derives the pending decision first: a key that no longer matches is refused with
 // `decision-stale` and the current decision (an artifact changed while the question was open), and a key that was
 // already recorded returns the recorded outcome without writing again (a repeat after an interruption). The
@@ -192,7 +192,7 @@ export function cmdDecision(ctx) {
   return {
     gate: "decision", result: "pass", code: d ? null : "no-decision", evidence: [],
     reasons: d ? [d.prompt] : ["no human decision is pending"],
-    next: d ? `cp decide ${ctx.id} --key ${d.key} --response ${d.responses.join("|") || "—"} --by "<name>"${d.kind === "answer" ? ' --text "<answer>"' : ""}` : nextHint(ctx),
+    next: d ? `cp decide ${ctx.id} --key ${d.key} --response ${d.responses.join("|") || "—"}${d.kind === "answer" ? ' --text "<answer>"' : ""}` : nextHint(ctx),
     decision: d,
   };
 }
@@ -203,9 +203,9 @@ function recordedWithKey(ctx, key) {
 
 export async function cmdDecide(ctx, opts) {
   assertEnabled(ctx.root, ctx.id);
-  const key = opts.key, response = opts.response, by = opts.by;
-  if (!key || key === true || !response || response === true || !by || by === true) {
-    throw new CpError("usage", "usage", 'cp decide <change-id> --key <key from cp decision> --response approve|reject|answer|pass|fail --by "<name>" [--text "…"] [--ticket-only]');
+  const key = opts.key, response = opts.response;
+  if (!key || key === true || !response || response === true) {
+    throw new CpError("usage", "usage", 'cp decide <change-id> --key <key from cp decision> --response approve|reject|answer|pass|fail [--text "…"] [--ticket-only]');
   }
   // A repeat of a recorded decision (the session ended before the reply was confirmed) returns the recorded outcome.
   const done = recordedWithKey(ctx, String(key));
@@ -217,9 +217,9 @@ export async function cmdDecide(ctx, opts) {
   if (!d || d.key !== String(key)) {
     // The question or the revisions behind it changed while it was open: show the current decision and ask again.
     let routed = null;
-    if (d?.stale && d.subject === "plan") routed = cmdApprove(ctx, "plan", { approver: String(by), reject: true }); // returns the run to planning (AS-07)
+    if (d?.stale && d.subject === "plan") routed = cmdApprove(ctx, "plan", { reject: true }); // returns the run to planning (AS-07)
     if (d?.stale && d.subject === "light-plan") routed = returnStaleLightPlan(ctx, d.stale);
-    if (d?.stale && d.subject === "amendment") routed = cmdApprove(ctx, "amendment", { approver: String(by), reject: true }); // back to drafting
+    if (d?.stale && d.subject === "amendment") routed = cmdApprove(ctx, "amendment", { reject: true }); // back to drafting
     const cur = routed ? pendingDecision(ctx) : d;
     return {
       gate: "decide", result: "reject", code: "decision-stale", evidence: [],
@@ -234,16 +234,16 @@ export async function cmdDecide(ctx, opts) {
   let out;
   if (d.kind === "answer") {
     if (!text || !text.trim()) throw new CpError("usage", "usage", '--text "<the answer, as the human gave it>" is required for a question');
-    out = cmdAnswer(ctx, d.question.id, { answer: text, by: String(by), _relay: relay });
+    out = cmdAnswer(ctx, d.question.id, { answer: text, _relay: relay });
   } else if (d.kind === "manual-qa") {
-    out = cmdQaManual(ctx, { manual: true, ac: d.ac, result: response, by: String(by), note: text, _relay: relay });
+    out = cmdQaManual(ctx, { manual: true, ac: d.ac, result: response, note: text, _relay: relay });
   } else if (APPROVAL_KINDS.includes(d.subject)) {
-    const o = { approver: String(by), reject: response === "reject", note: text, _relay: relay };
+    const o = { reject: response === "reject", note: text, _relay: relay };
     if (opts["ticket-only"]) o["ticket-only"] = true;
     if (d.subject === "budget-override") Object.assign(o, { counter: d.counter, increment: opts.increment && opts.increment !== true ? opts.increment : 1 });
     if (d.subject === "scope-extension" && opts.scope && opts.scope !== true) o.scope = opts.scope;
     out = cmdApprove(ctx, d.subject, o);
   } else throw new CpError("error", "runner-bug", `unknown decision kind ${d.kind}`);
-  ctx.event("DECISION_RELAYED", { key: d.key, subject: d.subject, response, by: String(by), outcome: out?.result ?? null });
+  ctx.event("DECISION_RELAYED", { key: d.key, subject: d.subject, response, outcome: out?.result ?? null });
   return { ...out, decision: d };
 }

@@ -40,7 +40,7 @@ function toReady(fx, opts = {}) {
   ok(cp(fx, ["start", ID, "impl-review"]));
   skillImplReview(fx);
   ok(cp(fx, ["gate", ID, "impl-review"]));
-  ok(cp(fx, ["qa", ID, "--manual", "--ac", "AC-2", "--result", "pass", "--by", "Pat"]));
+  ok(cp(fx, ["qa", ID, "--manual", "--ac", "AC-2", "--result", "pass"]));
   assert.equal(cp(fx, ["ready", ID]).out.code, "ci-pending-final");
   ciGreen(fx, run(fx).pr.headSha);
   ok(cp(fx, ["ready", ID]));
@@ -50,7 +50,7 @@ function toReady(fx, opts = {}) {
 /** cp revise on a ready PR with two items; R1 fixes the first and defers the second. Leaves the run waiting on the product question. */
 function toAmendmentQuestion(fx) {
   toReady(fx);
-  ok(cp(fx, ["revise", ID, "--by", "Pat", "--reason", "late code review", "--source", "code-review", "--items", itemsFile(fx, TWO)]));
+  ok(cp(fx, ["revise", ID, "--reason", "late code review", "--source", "code-review", "--items", itemsFile(fx, TWO)]));
   ok(cp(fx, ["start", ID, "implement"]));
   skillImplement(fx, "R1", {
     files: { "src/orders/fix1.js": "// fix 1\n" },
@@ -65,7 +65,7 @@ function toAmendmentQuestion(fx) {
 function answerQuestion(fx) {
   const d = cp(fx, ["decision", ID]).out.decision;
   assert.equal(d.kind, "answer");
-  ok(cp(fx, ["decide", ID, "--key", d.key, "--response", "answer", "--text", "Show a cold-start state under a week of history.", "--by", "Pat"]));
+  ok(cp(fx, ["decide", ID, "--key", d.key, "--response", "answer", "--text", "Show a cold-start state under a week of history."]));
 }
 
 /** What cp-plan's amend mode writes: plan.md edits, amendments/A<n>.json and .md, optionally .requirements.md, and the handoff. */
@@ -151,7 +151,7 @@ test("AS-33: PR #1 bug 2 in full: one fix proceeds, the deferred rule is amended
   assert.equal(r.stage, "plan-approval");
   assert.equal(r.pins.plan, pinBefore, "pins stay until the approval");
   assert.equal(r.pins.requirements, reqBefore);
-  assert.equal(cp(fx, ["approve", ID, "plan", "--approver", "Pat"]).out.code, "out-of-order");
+  assert.equal(cp(fx, ["approve", ID, "plan"]).out.code, "out-of-order");
   // The decision shows old and new rules, the changed ACs and the plan diff, and cites the exact hashes.
   const d = cp(fx, ["decision", ID]).out.decision;
   assert.equal(d.kind, "approval");
@@ -166,7 +166,7 @@ test("AS-33: PR #1 bug 2 in full: one fix proceeds, the deferred rule is amended
   assert.equal(d.refs[1].sha256, hashOf(fx, "plan.md"), "new plan hash");
   assert.equal(d.refs[2].sha256, hashOf(fx, "amendments/A1.json"));
   assert.equal(d.refs[3].sha256, hashOf(fx, "amendments/A1.requirements.md"), "new requirements hash");
-  const dec = ok(cp(fx, ["decide", ID, "--key", d.key, "--response", "approve", "--by", "Pat"]));
+  const dec = ok(cp(fx, ["decide", ID, "--key", d.key, "--response", "approve"]));
   assert.equal(dec.out.code, "amendment-applied", JSON.stringify(dec.out));
   r = run(fx);
   // Approved: plan and requirements re-pinned, snapshot frozen without a retire, checkpoints carried, R step open for the item.
@@ -202,7 +202,7 @@ test("AS-33: PR #1 bug 2 in full: one fix proceeds, the deferred rule is amended
   assert.equal(fake(fx).calls.filter((c) => c.op === "createPr").length, 1);
   ciGreen(fx, run(fx).pr.headSha);
   ok(cp(fx, ["ci", ID]));
-  ok(cp(fx, ["qa", ID, "--manual", "--ac", "AC-2", "--result", "pass", "--by", "Pat"]));
+  ok(cp(fx, ["qa", ID, "--manual", "--ac", "AC-2", "--result", "pass"]));
   let gaps = cp(fx, ["ready", ID]);
   assert.equal(gaps.out.code, "evidence-missing");
   assert.match(gaps.out.reasons.join("\n"), /implementation review of the current code tree/);
@@ -286,7 +286,7 @@ test("cp-plan reporting needs-replan falls back to the full route", withFixture(
 test("AS-35: a rejected amendment keeps the item deferred and readiness waiting; --drop clears it and returns the run", withFixture((fx) => {
   toReady(fx);
   // An agent-started revision whose only item is deferred: the run goes back to pr-checks if the item is dropped.
-  ok(cp(fx, ["revise", ID, "--by", "agent", "--reason", "code review found a rule problem", "--items", itemsFile(fx, TWO.slice(1))]));
+  ok(cp(fx, ["revise", ID, "--agent", "--reason", "code review found a rule problem", "--items", itemsFile(fx, TWO.slice(1))]));
   ok(cp(fx, ["start", ID, "implement"]));
   skillImplement(fx, "R1", { files: {}, flip: false, changedFiles: [], extra: { mode: "fix-feedback", feedbackOutcomes: [{ item: "FB1.1", outcome: "deferred", cites: "plan.md ## Overview", detail: "needs a product rule" }] } });
   assert.equal(cp(fx, ["gate", ID, "implement"]).out.code, "amendment-needed");
@@ -294,7 +294,7 @@ test("AS-35: a rejected amendment keeps the item deferred and readiness waiting;
   answerQuestion(fx);
   assert.equal(toProposal(fx, { items: ["FB1.1"] }).code, 0);
   const d = cp(fx, ["decision", ID]).out.decision;
-  const rej = cp(fx, ["decide", ID, "--key", d.key, "--response", "reject", "--by", "Pat", "--text", "the cold-start copy is wrong"]);
+  const rej = cp(fx, ["decide", ID, "--key", d.key, "--response", "reject", "--text", "the cold-start copy is wrong"]);
   assert.equal(rej.out.code, "amendment-rejected", JSON.stringify(rej.out));
   assert.match(rej.out.next, /plan --amend/);
   assert.match(rej.out.next, /--drop FB1\.1/);
@@ -307,8 +307,8 @@ test("AS-35: a rejected amendment keeps the item deferred and readiness waiting;
   assert.ok(r.pins.plan);
   assert.equal(readJ(fx, "approvals/003-amendment.json").decision, "rejected");
   // A human drops the item: the amendment is cancelled, the question withdrawn, the run is back where it came from.
-  assert.equal(cp(fx, ["revise", ID, "--drop", "FB1.1", "--by", "agent", "--reason", "x"]).out.code, "human-only");
-  const dr = ok(cp(fx, ["revise", ID, "--drop", "FB1.1", "--by", "Pat", "--reason", "the plan's rule stands"]));
+  assert.equal(cp(fx, ["revise", ID, "--drop", "FB1.1", "--agent", "--reason", "x"]).out.code, "human-only");
+  const dr = ok(cp(fx, ["revise", ID, "--drop", "FB1.1", "--reason", "the plan's rule stands"]));
   assert.match(dr.out.reasons.join(), /amendment A1 cancelled/);
   r = run(fx);
   assert.equal(r.amendment, null);
@@ -331,14 +331,14 @@ test("AS-36: new phases and new scope globs: the new phase runs first, then the 
   const d = cp(fx, ["decision", ID]).out.decision;
   assert.deepEqual(d.amendment.newPhases, ["P3"]);
   assert.deepEqual(d.amendment.scopeAdded, ["lib/**"]);
-  const a = ok(cp(fx, ["decide", ID, "--key", d.key, "--response", "approve", "--by", "Pat"]));
+  const a = ok(cp(fx, ["decide", ID, "--key", d.key, "--response", "approve"]));
   assert.match(a.out.next, /cp start .* implement P3/);
   let r = run(fx);
   assert.equal(r.stage, "implementing");
   assert.equal(r.currentStep, "P3");
   assert.equal(r.repair, null, "the R step waits for the new phase");
   assert.equal(r.amendment.status, "repair-pending");
-  assert.equal(cp(fx, ["revise", ID, "--drop", "FB2.1", "--by", "Pat", "--reason", "x"]).out.code, "item-in-repair");
+  assert.equal(cp(fx, ["revise", ID, "--drop", "FB2.1", "--reason", "x"]).out.code, "item-in-repair");
   assert.ok(readJ(fx, "evidence/checkpoints/P2.json").carried.some((c) => c.planHash === r.pins.plan), "the amended P2 carries explicitly");
   assert.equal(readJ(fx, "evidence/checkpoints/P1.json").carried.length, 1);
   ok(cp(fx, ["start", ID, "implement", "P3"]));
@@ -358,7 +358,7 @@ test("AS-37: a crash after the amendment approval is recorded and before the fre
   toAmendmentQuestion(fx);
   answerQuestion(fx);
   assert.equal(toProposal(fx).code, 0);
-  const crashed = cp(fx, ["approve", ID, "amendment", "--approver", "Pat"], { CP_CRASH_AT: "amend-after-approval-record" });
+  const crashed = cp(fx, ["approve", ID, "amendment"], { CP_CRASH_AT: "amend-after-approval-record" });
   assert.equal(crashed.code, 99);
   let r = run(fx);
   assert.equal(r.amendment.status, "proposed");
@@ -380,7 +380,7 @@ test("AS-37: a crash after the amended snapshot is frozen: cp resume completes t
   toAmendmentQuestion(fx);
   answerQuestion(fx);
   assert.equal(toProposal(fx).code, 0);
-  assert.equal(cp(fx, ["approve", ID, "amendment", "--approver", "Pat"], { CP_CRASH_AT: "amend-after-freeze" }).code, 99);
+  assert.equal(cp(fx, ["approve", ID, "amendment"], { CP_CRASH_AT: "amend-after-freeze" }).code, 99);
   assert.equal(run(fx).handoffRevision, 2, "the freeze was saved");
   const res = ok(cp(fx, ["resume", ID]));
   assert.equal(res.out.code, "amendment-applied", JSON.stringify(res.out));
@@ -398,7 +398,7 @@ test("amendments.review: fresh routes the amendment through cp-plan-review befor
   let r = run(fx);
   assert.equal(r.stage, "plan-review", "the profile asks for a fresh review");
   assert.match(g.out.next, /plan-review/);
-  assert.equal(cp(fx, ["approve", ID, "amendment", "--approver", "Pat"]).out.code, "out-of-order");
+  assert.equal(cp(fx, ["approve", ID, "amendment"]).out.code, "out-of-order");
   ok(cp(fx, ["start", ID, "plan-review"]));
   skillPlanReview(fx, { k: 2, attempt: 2 });
   const rv = cp(fx, ["gate", ID, "plan-review"]);
@@ -411,7 +411,7 @@ test("amendments.review: fresh routes the amendment through cp-plan-review befor
   assert.equal(d.subject, "amendment");
   assert.equal(d.amendment.review.path, "reviews/plan-review-r2.md");
   assert.ok(d.refs.some((x) => x.path === "reviews/plan-review-r2.md"));
-  const a = ok(cp(fx, ["decide", ID, "--key", d.key, "--response", "approve", "--by", "Pat"]));
+  const a = ok(cp(fx, ["decide", ID, "--key", d.key, "--response", "approve"]));
   assert.equal(a.out.code, "amendment-applied");
   assert.equal(run(fx).pins.plan, hashOf(fx, "plan.md"));
 }, { profile: { amendmentsReview: "fresh" } }));
@@ -422,7 +422,7 @@ test("a plan edited after the amendment passed I2 makes the approval stale: back
   assert.equal(toProposal(fx).code, 0);
   const d = cp(fx, ["decision", ID]).out.decision;
   writeFileSync(join(fx.dir, "plan.md"), read(fx, "plan.md").replace("Cold start:", "Cold start (edited):"));
-  const r = cp(fx, ["decide", ID, "--key", d.key, "--response", "approve", "--by", "Pat"]);
+  const r = cp(fx, ["decide", ID, "--key", d.key, "--response", "approve"]);
   assert.equal(r.code, 13);
   assert.equal(r.out.code, "decision-stale");
   assert.equal(run(fx).amendment.status, "drafting");
@@ -450,7 +450,7 @@ test("an all-amendment review finding opens an amendment with the question asked
 /** Open an amendment whose only item is FB1.1, drafted (plan.md edited), with the run back at pr-checks if cancelled. */
 function toDraftedAmendment(fx) {
   toReady(fx);
-  ok(cp(fx, ["revise", ID, "--by", "agent", "--reason", "code review found a rule problem", "--items", itemsFile(fx, TWO.slice(1))]));
+  ok(cp(fx, ["revise", ID, "--agent", "--reason", "code review found a rule problem", "--items", itemsFile(fx, TWO.slice(1))]));
   ok(cp(fx, ["start", ID, "implement"]));
   skillImplement(fx, "R1", { files: {}, flip: false, changedFiles: [], extra: { mode: "fix-feedback", feedbackOutcomes: [{ item: "FB1.1", outcome: "deferred", cites: "plan.md ## Overview", detail: "needs a product rule" }] } });
   assert.equal(cp(fx, ["gate", ID, "implement"]).out.code, "amendment-needed");
@@ -462,7 +462,7 @@ test("cancelling an amendment by --drop restores plan.md from the base snapshot,
   toDraftedAmendment(fx);
   const pinned = run(fx).pins.plan;
   assert.notEqual(hashOf(fx, "plan.md"), pinned, "cp-plan edited plan.md");
-  ok(cp(fx, ["revise", ID, "--drop", "FB1.1", "--by", "Pat", "--reason", "the plan's rule stands"]));
+  ok(cp(fx, ["revise", ID, "--drop", "FB1.1", "--reason", "the plan's rule stands"]));
   assert.equal(run(fx).amendment, null);
   assert.equal(hashOf(fx, "plan.md"), pinned, "plan.md is the approved plan again");
   assert.ok(events(fx).some((e) => e.type === "AMENDMENT_PLAN_RESTORED"));
@@ -471,7 +471,7 @@ test("cancelling an amendment by --drop restores plan.md from the base snapshot,
 test("cancelling an amendment whose base snapshot was tampered blocks instead of leaving the draft", withFixture((fx) => {
   toDraftedAmendment(fx);
   writeFileSync(join(fx.dir, "amendments/A1.base-plan.md"), "not the plan\n");
-  const x = cp(fx, ["revise", ID, "--drop", "FB1.1", "--by", "Pat", "--reason", "no"]);
+  const x = cp(fx, ["revise", ID, "--drop", "FB1.1", "--reason", "no"]);
   assert.equal(x.out.code, "amendment-plan-unrestorable", JSON.stringify(x.out));
   assert.equal(run(fx).status, "blocked");
   assert.ok(run(fx).amendment, "kept");
@@ -484,7 +484,7 @@ test("readiness has a gap whenever plan.md differs from the approved pin", withF
   ok(cp(fx, ["start", ID, "impl-review"]));
   skillImplReview(fx);
   ok(cp(fx, ["gate", ID, "impl-review"]));
-  ok(cp(fx, ["qa", ID, "--manual", "--ac", "AC-2", "--result", "pass", "--by", "Pat"]));
+  ok(cp(fx, ["qa", ID, "--manual", "--ac", "AC-2", "--result", "pass"]));
   writeFileSync(join(fx.dir, "plan.md"), `${read(fx, "plan.md")}\nunapproved edit\n`);
   const x = cp(fx, ["ready", ID]);
   assert.equal(x.out.code, "evidence-missing", JSON.stringify(x.out));
@@ -495,7 +495,7 @@ test("a crash after the amendment is saved repair-pending (stage still plan-appr
   toAmendmentQuestion(fx);
   answerQuestion(fx);
   assert.equal(toProposal(fx).code, 0);
-  assert.equal(cp(fx, ["approve", ID, "amendment", "--approver", "Pat"], { CP_CRASH_AT: "amend-after-applied" }).code, 99);
+  assert.equal(cp(fx, ["approve", ID, "amendment"], { CP_CRASH_AT: "amend-after-applied" }).code, 99);
   let r = run(fx);
   assert.equal(r.amendment.status, "repair-pending");
   assert.equal(r.stage, "plan-approval");
@@ -520,7 +520,7 @@ test("a checkpoint made under other requirements is not carried by an amendment;
   writeFileSync(join(fx.dir, "evidence/checkpoints/P2.json"), JSON.stringify(p2));
   assert.equal(toProposal(fx).code, 0);
   const d = cp(fx, ["decision", ID]).out.decision;
-  ok(cp(fx, ["decide", ID, "--key", d.key, "--response", "approve", "--by", "Pat"]));
+  ok(cp(fx, ["decide", ID, "--key", d.key, "--response", "approve"]));
   assert.deepEqual(events(fx).filter((e) => e.type === "CHECKPOINT_CARRIED").map((e) => e.step), ["P2"]);
   const skipped = events(fx).find((e) => e.type === "CHECKPOINT_CARRY_SKIPPED").reasons.join("\n");
   assert.match(skipped, /P1 was made under other requirements/);
@@ -548,7 +548,7 @@ const carriedSteps = (fx) => events(fx).filter((e) => e.type === "CHECKPOINT_CAR
 function approveAmendment(fx) {
   const d = cp(fx, ["decision", ID]).out.decision;
   assert.equal(d.kind, "approval");
-  return ok(cp(fx, ["decide", ID, "--key", d.key, "--response", "approve", "--by", "Pat"]));
+  return ok(cp(fx, ["decide", ID, "--key", d.key, "--response", "approve"]));
 }
 /** Rewrite events.jsonl line by line. */
 function editEvents(fx, fn) {
@@ -658,7 +658,7 @@ test("needs-replan from a phase while the amendment is repair-pending clears the
     planEdit: (t) => t.replace("## References", `${phase3}## References`).replace(/\s*$/, "\n\n### Phase 3: Step 3\n\n#### Automated\n\n- [ ] 3.1 Tests pass for step 3\n").replace('allowed: ["src/orders/**", "tests/**"]', 'allowed: ["src/orders/**", "tests/**", "lib/**"]'),
   }).code, 0);
   const d = cp(fx, ["decision", ID]).out.decision;
-  ok(cp(fx, ["decide", ID, "--key", d.key, "--response", "approve", "--by", "Pat"]));
+  ok(cp(fx, ["decide", ID, "--key", d.key, "--response", "approve"]));
   assert.equal(run(fx).amendment.status, "repair-pending");
   ok(cp(fx, ["start", ID, "implement", "P3"]));
   handoff(fx, { step: "P3", skill: "cp-implement", inputs: ["plan.md"], status: "blocked", blockers: [{ code: "needs-replan", detail: "P3 cannot be done under this plan" }] });

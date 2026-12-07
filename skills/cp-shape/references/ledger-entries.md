@@ -12,7 +12,6 @@ Shared Contracts §4 fixes the shape. The runner validates it (IDs increase in f
   "owner": "approver",
   "askedAt": "2026-11-26T10:00:00Z",
   "answer": null,
-  "answeredBy": null,
   "resolvedAt": null
 }
 ```
@@ -32,7 +31,6 @@ Shared Contracts §4 fixes the shape. The runner validates it (IDs increase in f
 | `status: open` | Unresolved. The first one in file order is where a fresh session resumes (`ledger.firstOpen`) |
 | `status: resolved` | The `answer` is the decision. Never ask it again, and never contradict it without a new question that cites its ID |
 | `status: withdrawn` | Skip it |
-| `answeredBy` | The human recorded by `cp answer`. An answer that isn't in the ledger is not an answer |
 
 ## Questions the runner records
 

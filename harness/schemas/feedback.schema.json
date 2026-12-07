@@ -7,7 +7,6 @@
     "schemaVersion",
     "changeId",
     "revision",
-    "by",
     "source",
     "reason",
     "items",
@@ -114,7 +113,6 @@
       "items": {
         "type": "object",
         "required": [
-          "by",
           "reason",
           "at",
           "items"

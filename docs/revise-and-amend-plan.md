@@ -67,9 +67,9 @@ Phases 1 and 2 are the two friction points you hit. Phase 1 on its own unblocks 
 ### Behavior
 
 ```
-cp revise <change-id> --by "<name>" --reason "<one-line summary>"
+cp revise <change-id> --reason "<one-line summary>"
           [--source human|code-review|ci|qa|other] [--items <file.json>]
-cp revise <change-id> --drop <FB-id>[,…] --by "<name>" --reason "<why>"
+cp revise <change-id> --drop <FB-id>[,…] --reason "<why>"
 ```
 
 - `--items` is a JSON array of `{ title, detail, location? }`. `cp-run` converts a pasted review into this file. Without `--items`, the reason becomes the single item. The runner assigns the IDs `FB<r>.<k>`, where `r` is the revision number.

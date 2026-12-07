@@ -275,7 +275,7 @@ function evidenceFacts(tree) {
     const rep = intact ? readJsonRel(e.report) : null;
     return { path: e.report, headSha: sha7(e.headSha), result: e.result, intact, criteria: (rep?.criteria || []).map((c) => `${c.ac} ${c.result}`) };
   });
-  const manual = qaEvents.filter((e) => e.manual).map((e) => `${e.ac} ${e.result} by ${e.by}`);
+  const manual = qaEvents.filter((e) => e.manual).map((e) => `${e.ac} ${e.result}`);
   const targeted = targetedEvidence().map((t) => {
     const last = t.data.rounds[t.data.rounds.length - 1] || null;
     return {
@@ -342,12 +342,12 @@ function humanDecisions(prior) {
     if (!a.note || !a.at || a.at < since) continue;
     if (a.decision !== "approved" || !recordedApprovals.has(`${a.file}|approved`)) continue;
     const f = ids(a.note);
-    if (f.length) outp.push({ source: a.file, kind: "approval-note", subject: a.subject, decision: a.decision, by: a.approver, at: a.at, findings: f, text: a.note });
+    if (f.length) outp.push({ source: a.file, kind: "approval-note", subject: a.subject, decision: a.decision, at: a.at, findings: f, text: a.note });
   }
   for (const q of ctx.ledger().questions) {
-    if (q.status !== "resolved" || !q.answeredBy || !q.resolvedAt || q.resolvedAt < since || !recordedAnswers.has(q.id)) continue;
+    if (q.status !== "resolved" || !q.resolvedAt || q.resolvedAt < since || !recordedAnswers.has(q.id)) continue;
     const f = ids(`${q.text} ${q.answer}`);
-    if (f.length) outp.push({ source: `${LEDGER}#${q.id}`, kind: "ledger-answer", by: q.answeredBy, at: q.resolvedAt, findings: f, text: `${q.text} → ${q.answer}` });
+    if (f.length) outp.push({ source: `${LEDGER}#${q.id}`, kind: "ledger-answer", at: q.resolvedAt, findings: f, text: `${q.text} → ${q.answer}` });
   }
   return outp;
 }

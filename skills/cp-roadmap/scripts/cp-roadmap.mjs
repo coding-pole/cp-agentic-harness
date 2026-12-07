@@ -126,7 +126,7 @@ function readLedger() {
 }
 const normText = (x) => String(x).trim().replace(/\s+/g, " ").toLowerCase();
 const nextQuestionId = (l) => `Q-${Math.max(0, ...l.questions.map((q) => Number(q.id.slice(2)))) + 1}`;
-const answerCommand = (qid) => `node .cp/harness/bin/cp.mjs answer ${id} ${qid} --answer "<answer>" --by "<name>"`;
+const answerCommand = (qid) => `node .cp/harness/bin/cp.mjs answer ${id} ${qid} --answer "<answer>"`;
 
 // ---------------------------------------------------------------- facts: PRD, shape notes, roadmap
 
@@ -293,7 +293,7 @@ function inspect() {
     frozen: { handoffRevision: run.handoffRevision, implementationStarted: Boolean(run.worktree.lastCheckpoint || run.pr.number || run.pr.headSha), note: "a revision after implementation started needs cp retire before the next freeze (the runner says so)" },
     ledger: l.ok ? {
       valid: true, firstOpenBlocking, openBlocking: l.ledger.questions.filter((q) => q.status === "open" && q.blocking).map((q) => q.id),
-      resolved: l.ledger.questions.filter((q) => q.status === "resolved").map(({ id: qid, text, answer, answeredBy }) => ({ id: qid, text, answer, answeredBy })),
+      resolved: l.ledger.questions.filter((q) => q.status === "resolved").map(({ id: qid, text, answer }) => ({ id: qid, text, answer })),
       nextId: nextQuestionId(l.ledger),
     } : { valid: false, errors: l.errors },
     lastGateErrors: lastGateErrors(),
@@ -337,7 +337,7 @@ function ask() {
   if (dup) return out({ case: "exists", question: dup, answerCommand: answerCommand(dup.id) });
   const done = l.questions.find((q) => q.status === "resolved" && normText(q.text.replace(/^\[product-gap\]\s*/i, "")) === normText(clean));
   if (done) return out({ case: "already-resolved", question: done });
-  const q = { id: nextQuestionId(l), text: clean, recommendedAnswer: recommended, blocking, status: "open", owner, askedAt: util.nowIso(), answer: null, answeredBy: null, resolvedAt: null };
+  const q = { id: nextQuestionId(l), text: clean, recommendedAnswer: recommended, blocking, status: "open", owner, askedAt: util.nowIso(), answer: null, resolvedAt: null };
   l.questions.push(q);
   const errs = validators.validateLedger(l);
   if (errs.length) stop("ledger-invalid", errs.join("; "), "repair discovery/questions.json by hand");

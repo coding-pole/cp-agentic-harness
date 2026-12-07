@@ -143,7 +143,7 @@ ${openQuestionForPlan ? "- Q-1 (non-blocking, for cp-plan)" : "- None."}
     status: "completed", summary: "ticket ready", blockers: [], questions: [], untrustedInstructions: [],
   }, null, 2));
   ok(cp(fx, "gate", ID, "ticket"));
-  ok(cp(fx, "approve", ID, "requirements", "--approver", "Pat"));
+  ok(cp(fx, "approve", ID, "requirements"));
   ok(cp(fx, "gate", ID, "entry"));
   assert.equal(runJson(fx).stage, "planning");
 }
@@ -500,7 +500,7 @@ test("interview and resume: a technical decision is saved, answered through cp a
   assert.equal(runJson(fx).blocker.code, "question-open");
   assert.equal(cp(fx, "start", ID, "plan").code, 13, "no new attempt while the question is open");
 
-  ok(cp(fx, "answer", ID, "Q-2", "--answer", "Synchronous; volumes are tiny", "--by", "Pat"));
+  ok(cp(fx, "answer", ID, "Q-2", "--answer", "Synchronous; volumes are tiny"));
   ok(cp(fx, "start", ID, "plan"));
   const ins2 = tool(fx, "inspect", "--id", ID).out;
   assert.equal(ins2.attempt.number, 2);
@@ -532,7 +532,7 @@ test("research proposal declined (AS-18): the run waits for the approver, then p
   const g = cp(fx, "gate", ID, "plan");
   assert.equal(g.code, 10);
   assert.equal(runJson(fx).blocker.code, "research-proposed");
-  ok(cp(fx, "approve", ID, "research", "--reject", "--approver", "Pat", "--note", "plan from code"));
+  ok(cp(fx, "approve", ID, "research", "--reject", "--note", "plan from code"));
   assert.equal(runJson(fx).stage, "planning");
   ok(cp(fx, "start", ID, "plan"));
   const ins = tool(fx, "inspect", "--id", ID).out;
@@ -579,8 +579,8 @@ test("revision after a rejected review: the gated plan is kept, step IDs stay st
   ok(cp(fx, "start", ID, "plan-review"));
   await planReview(fx, { planHash: r1 });
   ok(cp(fx, "gate", ID, "plan-review"));
-  assert.equal(cp(fx, "approve", ID, "plan", "--approver", "Pat").code, 13, "blocking finding: approval refused");
-  assert.equal(cp(fx, "approve", ID, "plan", "--reject", "--approver", "Pat", "--note", "add an automated email check").code, 11, "rejection returns to planning");
+  assert.equal(cp(fx, "approve", ID, "plan").code, 13, "blocking finding: approval refused");
+  assert.equal(cp(fx, "approve", ID, "plan", "--reject", "--note", "add an automated email check").code, 11, "rejection returns to planning");
   assert.equal(runJson(fx).stage, "planning");
 
   ok(cp(fx, "start", ID, "plan"));
@@ -647,7 +647,7 @@ test("stop and blocked cases: wrong stage, kill switch, tampered snapshot, ticke
   assert.equal(runJson(fx).blocker.code, "question-open");
 
   // Ticket edited after approval → blocked handoff → the run blocks (AS-06 path).
-  ok(cp(fx, "answer", ID, "Q-1", "--answer", "Yes", "--by", "Pat"));
+  ok(cp(fx, "answer", ID, "Q-1", "--answer", "Yes"));
   ok(cp(fx, "start", ID, "plan"));
   writeFileSync(join(fx.dir, "requirements/ticket.md"), readFileSync(join(fx.dir, "requirements/ticket.md"), "utf8") + "\n<!-- edited -->\n");
   const st = tool(fx, "inspect", "--id", ID);
@@ -658,7 +658,7 @@ test("stop and blocked cases: wrong stage, kill switch, tampered snapshot, ticke
   assert.equal(runJson(fx).blocker.code, "stale-requirements");
 
   // Kill switch.
-  ok(cp(fx, "disable", ID, "--reason", "test", "--by", "Pat"));
+  ok(cp(fx, "disable", ID, "--reason", "test"));
   assert.equal(tool(fx, "inspect", "--id", ID).out.case, "disabled");
 });
 
@@ -674,7 +674,7 @@ test("amend mode (D-10 phase 2): inspect shows the deferred item and its answer;
   ok(cp(fx, "start", ID, "plan-review"));
   await planReview(fx, { planHash: runJson(fx).pins.plan, blocking: false });
   ok(cp(fx, "gate", ID, "plan-review"));
-  ok(cp(fx, "approve", ID, "plan", "--approver", "Pat"));
+  ok(cp(fx, "approve", ID, "plan"));
   assert.equal(runJson(fx).stage, "implementing");
   const approved = runJson(fx).pins.plan;
 
@@ -693,7 +693,7 @@ test("amend mode (D-10 phase 2): inspect shows the deferred item and its answer;
   const started = amend.startAmendment(ctx, { returnTo: "verifying", gate: "I5", why: "test" });
   assert.equal(started.code, "amendment-needed");
   const q = JSON.parse(readFileSync(join(fx.dir, "discovery/questions.json"), "utf8")).questions.find((x) => x.status === "open");
-  ok(cp(fx, "answer", ID, q.id, "--answer", "Show a notice instead of an error.", "--by", "Pat"));
+  ok(cp(fx, "answer", ID, q.id, "--answer", "Show a notice instead of an error."));
   ok(cp(fx, "start", ID, "plan", "--amend"));
 
   const ins = tool(fx, "inspect", "--id", ID);

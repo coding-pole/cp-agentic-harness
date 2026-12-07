@@ -89,7 +89,7 @@ test("proposed then approved: cp-plan proposes, a human approves with the questi
   assert.equal(run(fx).blocker.code, "research-proposed");
   // A direct start cannot jump the proposal.
   assert.equal(cp(fx, ["start", ID, "research"]).code, 13);
-  ok(cp(fx, ["approve", ID, "research", "--approver", "Pat", "--note", "yes, investigate"]));
+  ok(cp(fx, ["approve", ID, "research", "--note", "yes, investigate"]));
   const rec = JSON.parse(readFileSync(join(fx.dir, "approvals", readdirSync(join(fx.dir, "approvals")).find((f) => /research/.test(f))), "utf8"));
   assert.equal(rec.subject, "research");
   assert.deepEqual(rec.questions, ["Q-1", "Q-2"], "the approval cites the questions it covers");
@@ -118,7 +118,7 @@ test("decline (AS-18): declining the proposal keeps the run in planning with the
   ok(cp(fx, ["start", ID, "plan"]));
   skillPlan(fx, { handoff: { status: "needs-input", questions: ["Q-1"], extra: { proposal: "research" } } });
   assert.equal(cp(fx, ["gate", ID, "plan"]).code, 10);
-  ok(cp(fx, ["approve", ID, "research", "--reject", "--approver", "Pat", "--note", "plan from the code"]));
+  ok(cp(fx, ["approve", ID, "research", "--reject", "--note", "plan from the code"]));
   assert.equal(run(fx).stage, "planning");
   assert.equal(run(fx).status, "active");
   assert.equal(run(fx).pins.research ?? null, null);
@@ -233,7 +233,7 @@ test("stale research: a research.md that changes after its gate (or exists unpin
   ok(cp(fx, ["gate", ID, "plan-review"]));
   // The research changes while the plan waits for approval: the approval is refused and the run returns to planning.
   writeFileSync(RS(fx), readFileSync(RS(fx), "utf8") + "\nanother late note\n");
-  const a = ok(cp(fx, ["approve", ID, "plan", "--approver", "Pat"]), 11);
+  const a = ok(cp(fx, ["approve", ID, "plan"]), 11);
   assert.equal(a.out.code, "stale-research");
   assert.equal(run(fx).stage, "planning");
   assert.equal(run(fx).pins.plan, null);
@@ -279,7 +279,7 @@ test("needs-input: a blocking question waits in stage research; cp answer clears
   const g = ok(cp(fx, ["gate", ID, "research"]), 10);
   assert.equal(g.out.code, "question-open");
   assert.equal(run(fx).stage, "research");
-  const ans = ok(cp(fx, ["answer", ID, "Q-2", "--answer", "the gateway", "--by", "Pat"]));
+  const ans = ok(cp(fx, ["answer", ID, "Q-2", "--answer", "the gateway"]));
   assert.match(ans.out.next, /cp start order-cancel research/);
   assert.equal(run(fx).status, "active");
   ok(cp(fx, ["start", ID, "research"]));
@@ -330,8 +330,8 @@ test("blocked: no-research-question blocks in stage research; the operator aband
   skillResearch(fx, { entries: [], write: false, status: "blocked", blockers: [{ code: "source-unavailable", detail: "private submodule" }] });
   ok(cp(fx, ["gate", ID, "research"]), 12);
   // abandon
-  assert.equal(cp(fx, ["approve", ID, "research", "--approver", "Pat"]).code, 13, "only a rejection leaves research that is under way");
-  ok(cp(fx, ["approve", ID, "research", "--reject", "--approver", "Pat", "--note", "give up"]));
+  assert.equal(cp(fx, ["approve", ID, "research"]).code, 13, "only a rejection leaves research that is under way");
+  ok(cp(fx, ["approve", ID, "research", "--reject", "--note", "give up"]));
   assert.equal(run(fx).stage, "planning");
   assert.equal(run(fx).status, "active");
   ok(cp(fx, ["start", ID, "plan"]));
@@ -345,7 +345,7 @@ test("start rules: research starts in planning (active) or research only; a prop
   ok(cp(fx, ["start", ID, "ticket"]));
   skillTicket(fx);
   ok(cp(fx, ["gate", ID, "ticket"]));
-  ok(cp(fx, ["approve", ID, "requirements", "--approver", "Pat"]));
+  ok(cp(fx, ["approve", ID, "requirements"]));
   ok(cp(fx, ["gate", ID, "entry"]));
   ok(cp(fx, ["disable", ID, "--reason", "test"]));
   assert.notEqual(cp(fx, ["start", ID, "research"]).code, 0);
@@ -438,8 +438,8 @@ test("cp approve requirements --reject --ticket-only keeps the PRD revision and 
   ok(cp(fx, ["start", ID, "ticket"]));
   skillTicket(fx, { attempt: cur(fx) });
   ok(cp(fx, ["gate", ID, "ticket"]));
-  assert.equal(cp(fx, ["approve", ID, "requirements", "--approver", "Pat", "--ticket-only"]).code, 2, "--ticket-only belongs to a rejection");
-  const r = ok(cp(fx, ["approve", ID, "requirements", "--reject", "--ticket-only", "--approver", "Pat", "--note", "only the ticket is wrong: AC-2 is vague"]), 11);
+  assert.equal(cp(fx, ["approve", ID, "requirements", "--ticket-only"]).code, 2, "--ticket-only belongs to a rejection");
+  const r = ok(cp(fx, ["approve", ID, "requirements", "--reject", "--ticket-only", "--note", "only the ticket is wrong: AC-2 is vague"]), 11);
   assert.match(r.out.next, /cp start order-cancel ticket/);
   assert.doesNotMatch(r.out.next, /cp start order-cancel prd/);
   assert.equal(prdPin(fx), v2, "the PRD pin stays on the revision");
@@ -453,7 +453,7 @@ test("cp approve requirements --reject --ticket-only keeps the PRD revision and 
   ok(cp(fx, ["start", ID, "ticket"]));
   skillTicket(fx, { attempt: cur(fx) });
   ok(cp(fx, ["gate", ID, "ticket"]));
-  ok(cp(fx, ["approve", ID, "requirements", "--approver", "Pat"]));
+  ok(cp(fx, ["approve", ID, "requirements"]));
   assert.equal(run(fx).stage, "entry");
   const hj = JSON.parse(readFileSync(join(fx.dir, "handoff/handoff.json"), "utf8"));
   assert.equal(hj.prd.sha256, v2);
@@ -469,7 +469,7 @@ test("without --ticket-only a pair rejection still rolls the PRD back and sets t
   ok(cp(fx, ["start", ID, "ticket"]));
   skillTicket(fx, { attempt: cur(fx) });
   ok(cp(fx, ["gate", ID, "ticket"]));
-  const r = ok(cp(fx, ["approve", ID, "requirements", "--reject", "--approver", "Pat"]), 11);
+  const r = ok(cp(fx, ["approve", ID, "requirements", "--reject"]), 11);
   assert.match(r.out.next, /cp start order-cancel prd/);
   assert.equal(prdPin(fx), v1);
   assert.ok(readdirSync(join(fx.dir, "discovery")).some((f) => f.startsWith("prd-change.rejected-")));
@@ -524,7 +524,7 @@ const proposeAndApprove = (fx, qs) => {
   ok(cp(fx, ["start", ID, "plan"]));
   skillPlan(fx, { attempt: cur(fx), handoff: { status: "needs-input", questions: qs.map((q) => q.id), extra: { proposal: "research" } } });
   assert.equal(cp(fx, ["gate", ID, "plan"]).code, 10);
-  ok(cp(fx, ["approve", ID, "research", "--approver", "Pat"]));
+  ok(cp(fx, ["approve", ID, "research"]));
   ok(cp(fx, ["start", ID, "research"]));
 };
 
@@ -557,7 +557,7 @@ test("required questions come from the start set and the approval; an appended c
   skillResearch(fx, { entries: [{ id: "Q-1" }, { id: "Q-2" }] });
   assert.match(gateR(fx).out.reasons.join("\n"), /Q-3 has no "## Q-3/, "the appended question is required");
   assert.match(cp(fx, ["start", ID, "research"]).out.code, /research-scope-changed/, "the approval does not cover Q-3, so the approved route cannot restart");
-  ok(cp(fx, ["approve", ID, "research", "--reject", "--approver", "Pat"]));
+  ok(cp(fx, ["approve", ID, "research", "--reject"]));
   ok(cp(fx, ["start", ID, "research"])); // direct
   skillResearch(fx, { entries: [{ id: "Q-1" }, { id: "Q-2" }, { id: "Q-3" }] });
   ok(gateR(fx));
@@ -584,7 +584,7 @@ test("abandoning or declining research sets an unpinned draft aside and restores
   skillResearch(fx, { entries: [{ id: "Q-1", sources: ["src/nope.js:1"] }] });
   assert.equal(gateR(fx).code, 11);
   const bad = hashOf(fx, "research.md");
-  const a = ok(cp(fx, ["approve", ID, "research", "--reject", "--approver", "Pat"]));
+  const a = ok(cp(fx, ["approve", ID, "research", "--reject"]));
   assert.match(a.out.reasons.join("\n"), /set aside as research\.rejected-/);
   assert.equal(existsSync(RS(fx)), false);
   assert.ok(readdirSync(fx.dir).includes(`research.rejected-${bad.slice(7, 15)}.md`));
@@ -599,7 +599,7 @@ test("abandoning or declining research sets an unpinned draft aside and restores
   ok(cp(fx, ["start", ID, "research"]));
   skillResearch(fx, { entries: [{ id: "Q-1", sources: ["src/nope.js:1"] }] });
   assert.equal(gateR(fx).code, 11);
-  const r = ok(cp(fx, ["approve", ID, "research", "--reject", "--approver", "Pat"]));
+  const r = ok(cp(fx, ["approve", ID, "research", "--reject"]));
   assert.match(r.out.reasons.join("\n"), /pinned research\.md was restored/);
   assert.equal(hashOf(fx, "research.md"), pinned);
   assert.equal(run(fx).pins.research, pinned);
@@ -698,7 +698,7 @@ test("cp start plan-review and cp start implement refuse research that is not th
   writeFileSync(RS(fx), orig);
   ok(cp(fx, ["start", ID, "plan-review"]));
   skillPlanReview(fx); ok(gateR(fx, "plan-review"));
-  ok(cp(fx, ["approve", ID, "plan", "--approver", "Pat"]));
+  ok(cp(fx, ["approve", ID, "plan"]));
   appendFileSync(RS(fx), "\nedited after plan approval\n");
   const s2 = cp(fx, ["start", ID, "implement"]);
   assert.equal(s2.out.code, "stale-research");
@@ -722,7 +722,7 @@ test("--ticket-only without --note is a usage error and changes nothing", withFi
   ok(cp(fx, ["start", ID, "prd"])); revisePrd(fx); ok(cp(fx, ["gate", ID, "prd"]));
   ok(cp(fx, ["start", ID, "ticket"])); skillTicket(fx, { attempt: cur(fx) }); ok(cp(fx, ["gate", ID, "ticket"]));
   const before = run(fx).stage;
-  const r = cp(fx, ["approve", ID, "requirements", "--reject", "--ticket-only", "--approver", "Pat"]);
+  const r = cp(fx, ["approve", ID, "requirements", "--reject", "--ticket-only"]);
   assert.equal(r.code, 2);
   assert.match(r.out.message, /--ticket-only needs --note/);
   assert.equal(run(fx).stage, before);
@@ -794,7 +794,7 @@ test("cp answer is refused while a cp-research attempt is open; ledger entries a
   toPlanning(fx);
   writeLedger(fx, [Q("Q-1", "a"), Q("Q-2", "b", "approver", true)]);
   ok(cp(fx, ["start", ID, "research"]));
-  const a = cp(fx, ["answer", ID, "Q-2", "--answer", "yes", "--by", "Pat"]);
+  const a = cp(fx, ["answer", ID, "Q-2", "--answer", "yes"]);
   assert.equal(a.code, 13);
   assert.equal(a.out.code, "research-attempt-open");
   assert.match(a.out.message, /finish or abandon the research attempt first/);
@@ -834,7 +834,7 @@ test("a missing or altered research-baseline.md is reported when research is rej
   ok(cp(fx, ["start", ID, "research"]));
   skillResearch(fx, { entries: [{ id: "Q-1", sources: ["src/nope.js:1"] }] });
   assert.equal(gateR(fx).code, 11);
-  const r = ok(cp(fx, ["approve", ID, "research", "--reject", "--approver", "Pat"]));
+  const r = ok(cp(fx, ["approve", ID, "research", "--reject"]));
   assert.match(r.out.reasons.join("\n"), /missing or altered, so research\.md could not be restored: run cp-research again/);
   assert.equal(existsSync(RS(fx)), false);
 }));
@@ -861,14 +861,14 @@ test("on the approved route cp start research refuses (research-scope-changed) w
   ok(cp(fx, ["start", ID, "plan"]));
   skillPlan(fx, { attempt: cur(fx), handoff: { status: "needs-input", questions: ["Q-1"], extra: { proposal: "research" } } });
   assert.equal(cp(fx, ["gate", ID, "plan"]).code, 10);
-  ok(cp(fx, ["approve", ID, "research", "--approver", "Pat"]));
+  ok(cp(fx, ["approve", ID, "research"]));
   writeLedger(fx, [Q("Q-1", "a"), Q("Q-2", "b")]); // added after the approval, before the start
   const s = cp(fx, ["start", ID, "research"]);
   assert.equal(s.code, 13);
   assert.equal(s.out.code, "research-scope-changed");
   assert.match(s.out.next, /cp approve order-cancel research --reject/);
   assert.equal(run(fx).attempt === null || run(fx).attempt.finishedAt !== null, true, "no attempt was started");
-  ok(cp(fx, ["approve", ID, "research", "--reject", "--approver", "Pat"]));
+  ok(cp(fx, ["approve", ID, "research", "--reject"]));
   ok(cp(fx, ["start", ID, "research"]));
   assert.equal(run(fx).attempt.details.route, "direct");
 }));

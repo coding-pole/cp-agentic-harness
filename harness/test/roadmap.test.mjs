@@ -70,7 +70,7 @@ function toPlanningWithRoadmap(fx, { slice = "M-1/S-1", milestone = "M-1", statu
   toSequencing(fx);
   ok(sequence(fx, { text: roadmapText({ prd: prdPin(fx), statuses }), selection: { milestone, slice } }));
   ok(ticket(fx, { slice, milestone, deps }));
-  ok(cp(fx, ["approve", ID, "requirements", "--approver", "Pat"]));
+  ok(cp(fx, ["approve", ID, "requirements"]));
   ok(cp(fx, ["gate", ID, "entry"]));
 }
 
@@ -170,7 +170,7 @@ test("needs-sequencing reaches cp-roadmap; the selection is pinned at D3; the ti
   ok(t);
   assert.equal(run(fx).stage, "requirements-approval");
   // The dependency is not done: the approval waits and nothing is frozen.
-  const a = cp(fx, ["approve", ID, "requirements", "--approver", "Pat"]);
+  const a = cp(fx, ["approve", ID, "requirements"]);
   assert.equal(a.code, 10);
   assert.equal(a.out.code, "dependency-unmet");
   assert.match(run(fx).blocker.detail, /M-1\/S-1 \(roadmap: planned\)/);
@@ -188,7 +188,7 @@ test("with the blocking dependency done in the roadmap, one approval freezes the
   assert.match(readFileSync(RMP(fx), "utf8"), /^version: 1$/m);
   assert.notEqual(run(fx).pins.roadmap, before, "the selected slice moved to in-progress before the pin");
   ok(ticket(fx, { deps: DEP_S1(false, null) })); // the ticket says unsatisfied; the pinned roadmap says done
-  const a = ok(cp(fx, ["approve", ID, "requirements", "--approver", "Pat"]));
+  const a = ok(cp(fx, ["approve", ID, "requirements"]));
   assert.match(a.out.next, /cp gate order-cancel entry/);
   const r = run(fx);
   assert.equal(r.stage, "entry");
@@ -258,7 +258,7 @@ test("AS-02: an idea that needs a PRD revision and a roadmap update: cp-prd revi
   ok(sequence(fx, { text: roadmapText({ prd: prdPin(fx) }), selection: { milestone: "M-1", slice: "M-1/S-1" } }));
   assert.equal(run(fx).stage, "requirements");
   ok(ticket(fx, { slice: "M-1/S-1", deps: [] }));
-  ok(cp(fx, ["approve", ID, "requirements", "--approver", "Pat"]));
+  ok(cp(fx, ["approve", ID, "requirements"]));
   assert.equal(run(fx).stage, "entry");
   const recs = readdirSync(join(fx.dir, "approvals")).map((f) => JSON.parse(readFileSync(join(fx.dir, "approvals", f), "utf8"))).filter((a) => a.subject === "requirements");
   assert.equal(recs.length, 1, "one approval covers the pair");
@@ -415,7 +415,7 @@ test("freeze: a roadmap edited after the ticket was checked is refused at the ap
   ok(sequence(fx, { text: roadmapText({ prd: prdPin(fx) }), selection: { milestone: "M-1", slice: "M-1/S-1" } }));
   ok(ticket(fx, { slice: "M-1/S-1", deps: [] }));
   writeFileSync(RMP(fx), rmText(fx) + "\n<!-- edited after D4 -->\n");
-  const a = cp(fx, ["approve", ID, "requirements", "--approver", "Pat"]);
+  const a = cp(fx, ["approve", ID, "requirements"]);
   assert.equal(a.code, 11);
   assert.equal(a.out.code, "handoff-invalid");
   assert.match(a.out.reasons.join("\n"), /does not resolve to the current roadmap\.md/);
@@ -426,7 +426,7 @@ test("freeze: a roadmap edited after the ticket was checked is refused at the ap
     toSequencing(fx2);
     ok(sequence(fx2, { text: roadmapText({ prd: prdPin(fx2) }), selection: { milestone: "M-1", slice: "M-1/S-1" } }));
     ok(ticket(fx2, { slice: "M-1/S-1", deps: [] }));
-    ok(cp(fx2, ["approve", ID, "requirements", "--approver", "Pat"]));
+    ok(cp(fx2, ["approve", ID, "requirements"]));
     writeFileSync(join(fx2.dir, "handoff/roadmap.md"), readFileSync(join(fx2.dir, "handoff/roadmap.md"), "utf8") + "x");
     const e = cp(fx2, ["gate", ID, "entry"]);
     assert.equal(e.code, 11);
@@ -439,7 +439,7 @@ test("resync: while the approval waits for a dependency and another change moves
   toSequencing(fx);
   ok(sequence(fx, { text: roadmapText({ prd: prdPin(fx) }), selection: { milestone: "M-1", slice: "M-1/S-2" } }));
   ok(ticket(fx));
-  assert.equal(cp(fx, ["approve", ID, "requirements", "--approver", "Pat"]).out.code, "dependency-unmet");
+  assert.equal(cp(fx, ["approve", ID, "requirements"]).out.code, "dependency-unmet");
   // Nothing moved: there is nothing to re-pin.
   const b = runBytes(fx);
   assert.equal(cp(fx, ["start", ID, "roadmap"]).out.code, "out-of-order");
@@ -455,7 +455,7 @@ test("resync: while the approval waits for a dependency and another change moves
   assert.equal(evs(fx, "SLICE_SELECTED").length, 2);
   assert.ok(g.out.reasons.join().includes("M-1/S-1 (done)"));
   ok(ticket(fx, { deps: DEP_S1(false, null) }));
-  ok(cp(fx, ["approve", ID, "requirements", "--approver", "Pat"]));
+  ok(cp(fx, ["approve", ID, "requirements"]));
   assert.equal(run(fx).stage, "entry");
   assert.equal(cp(fx, ["start", ID, "roadmap"]).out.code, "out-of-order", "after the freeze there is no resync");
 }));
@@ -470,7 +470,7 @@ test("§6: a planning → sequencing return invalidates per §6.1, records the r
   ok(cp(fx, ["start", ID, "plan-review"]));
   skillPlanReview(fx);
   ok(cp(fx, ["gate", ID, "plan-review"]));
-  ok(cp(fx, ["approve", ID, "plan", "--approver", "Pat"]));
+  ok(cp(fx, ["approve", ID, "plan"]));
   assert.equal(run(fx).stage, "implementing");
   // The plan is left; planning asks for a roadmap change.
   const planHash = run(fx).pins.plan;
@@ -495,7 +495,7 @@ test("§6: a planning → sequencing return invalidates per §6.1, records the r
   assert.ok(existsSync(join(fx.dir, "handoff/roadmap.md")), "the old snapshot stays as history");
   assert.equal(latestSelectionNull(fx), true);
   // The ledger question is answered, then cp-roadmap revises the roadmap (a new slice) and selects it.
-  ok(cp(fx, ["answer", ID, "Q-1", "--answer", "split", "--by", "Pat"]));
+  ok(cp(fx, ["answer", ID, "Q-1", "--answer", "split"]));
   const prd = prdPin(fx);
   const extra = "\n### M-2/S-2: Cancellation reason\n- Status: planned\n- Outcome: A customer says why they cancel.\n- Dependencies: relates M-1/S-1\n";
   ok(cp(fx, ["start", ID, "roadmap"]));
@@ -503,7 +503,7 @@ test("§6: a planning → sequencing return invalidates per §6.1, records the r
   ok(cp(fx, ["gate", ID, "roadmap"]));
   assert.equal(run(fx).stage, "requirements");
   ok(ticket(fx, { slice: "M-2/S-2", milestone: "M-2", deps: [] }));
-  ok(cp(fx, ["approve", ID, "requirements", "--approver", "Pat"]));
+  ok(cp(fx, ["approve", ID, "requirements"]));
   assert.equal(run(fx).handoffRevision, 2);
   assert.equal(run(fx).stage, "entry");
   assert.equal(hashOf(fx, "handoff-r2/roadmap.md"), run(fx).pins.roadmap);
@@ -519,7 +519,7 @@ test("§6.1: a planning → sequencing return after implementation started needs
   ok(cp(fx, ["start", ID, "plan-review"]));
   skillPlanReview(fx);
   ok(cp(fx, ["gate", ID, "plan-review"]));
-  ok(cp(fx, ["approve", ID, "plan", "--approver", "Pat"]));
+  ok(cp(fx, ["approve", ID, "plan"]));
   ok(cp(fx, ["start", ID, "implement", "P1"]));
   skillImplement(fx, "P1");
   ok(cp(fx, ["gate", ID, "implement"]));
@@ -533,19 +533,19 @@ test("§6.1: a planning → sequencing return after implementation started needs
   planBlocked(fx, [{ code: "roadmap-change", detail: "reorder" }]);
   const g = ok(cp(fx, ["gate", ID, "plan"]), 11);
   assert.match(g.out.next, /cp retire order-cancel/, "the hint says the old worktree is retired first");
-  ok(cp(fx, ["answer", ID, "Q-1", "--answer", "reorder", "--by", "Pat"]));
+  ok(cp(fx, ["answer", ID, "Q-1", "--answer", "reorder"]));
   ok(cp(fx, ["start", ID, "roadmap"]));
   skillRoadmap(fx, { attempt: cur(fx), selection: { milestone: "M-1", slice: "M-1/S-1" } });
   ok(cp(fx, ["gate", ID, "roadmap"]));
   ok(ticket(fx, { slice: "M-1/S-1", deps: [] }));
-  const a = cp(fx, ["approve", ID, "requirements", "--approver", "Pat"]);
+  const a = cp(fx, ["approve", ID, "requirements"]);
   assert.equal(a.code, 13);
   assert.equal(a.out.code, "retire-required");
   assert.equal(run(fx).handoffRevision, 1, "nothing was frozen");
   ok(cp(fx, ["retire", ID, "--reason", "roadmap change"]));
   assert.ok(evs(fx, "WORKTREE_RETIRED").length === 1);
   assert.equal(existsSync(oldWt), false);
-  ok(cp(fx, ["approve", ID, "requirements", "--approver", "Pat"]));
+  ok(cp(fx, ["approve", ID, "requirements"]));
   assert.equal(run(fx).handoffRevision, 2);
   assert.ok(existsSync(join(fx.dir, "evidence/history-r1/checkpoints/P1.json")));
 }));
@@ -581,9 +581,9 @@ test("questions: an open question makes the run wait; cp answer names cp-roadmap
   assert.equal(run(fx).blocker.code, "question-open");
   assert.equal(run(fx).stage, "sequencing");
   assert.match(run(fx).blocker.clearedBy, /cp answer order-cancel Q-1.*then cp start order-cancel roadmap/);
-  const a1 = ok(cp(fx, ["answer", ID, "Q-1", "--answer", "apart", "--by", "Pat"]));
+  const a1 = ok(cp(fx, ["answer", ID, "Q-1", "--answer", "apart"]));
   assert.match(a1.out.next, /cp answer order-cancel Q-2/, "the first open blocking question is named next");
-  const a2 = ok(cp(fx, ["answer", ID, "Q-2", "--answer", "cancel", "--by", "Pat"]));
+  const a2 = ok(cp(fx, ["answer", ID, "Q-2", "--answer", "cancel"]));
   assert.match(a2.out.next, /cp start order-cancel roadmap/);
   assert.equal(run(fx).status, "active");
   ok(cp(fx, ["start", ID, "roadmap"]));
@@ -669,7 +669,7 @@ test("status sync: D3 moves the selected slice to in-progress, cp close of a mer
   ok(cp(fx, ["start", ID, "plan-review"]));
   skillPlanReview(fx);
   ok(cp(fx, ["gate", ID, "plan-review"]));
-  ok(cp(fx, ["approve", ID, "plan", "--approver", "Pat"]));
+  ok(cp(fx, ["approve", ID, "plan"]));
   for (const n of [1, 2]) { ok(cp(fx, ["start", ID, "implement", `P${n}`])); skillImplement(fx, `P${n}`); ok(cp(fx, ["gate", ID, "implement"])); }
   ok(cp(fx, ["verify", ID]));
   ok(cp(fx, ["publish", ID]));
@@ -679,7 +679,7 @@ test("status sync: D3 moves the selected slice to in-progress, cp close of a mer
   ok(cp(fx, ["start", ID, "impl-review"]));
   skillImplReview(fx);
   ok(cp(fx, ["gate", ID, "impl-review"]));
-  ok(cp(fx, ["qa", ID, "--manual", "--ac", "AC-2", "--result", "pass", "--by", "Pat"]));
+  ok(cp(fx, ["qa", ID, "--manual", "--ac", "AC-2", "--result", "pass"]));
   assert.equal(cp(fx, ["ready", ID]).code, 10);
   ciGreen(fx, run(fx).pr.headSha);
   ok(cp(fx, ["ready", ID]));
@@ -762,14 +762,14 @@ test("after a pair rejection prdChangeFor skips the rolled-back revision, and a 
   ok(cp(fx, ["start", ID, "ticket"]));
   skillTicket(fx, { attempt: cur(fx) });
   ok(cp(fx, ["gate", ID, "ticket"]));
-  const r1 = ok(cp(fx, ["approve", ID, "requirements", "--reject", "--approver", "Pat"]), 11);
+  const r1 = ok(cp(fx, ["approve", ID, "requirements", "--reject"]), 11);
   assert.match(r1.out.next, /cp start order-cancel prd/, "a pair rejection goes back to cp-prd");
   assert.equal(prdChangeFor(events(fx), notes), null, "the rolled-back revision no longer answers to the notes");
   writeFileSync(PRDP(fx), v1);
   ok(cp(fx, ["start", ID, "ticket"]));
   skillTicket(fx, { attempt: cur(fx) });
   ok(cp(fx, ["gate", ID, "ticket"]));
-  const r2 = ok(cp(fx, ["approve", ID, "requirements", "--reject", "--approver", "Pat"]), 11);
+  const r2 = ok(cp(fx, ["approve", ID, "requirements", "--reject"]), 11);
   assert.match(r2.out.next, /cp start order-cancel ticket/, "a ticket-only rejection goes back to cp-ticket");
   assert.doesNotMatch(r2.out.next, /cp start order-cancel prd/);
 }));
@@ -785,7 +785,7 @@ test("cp approve prd on a non-draft status tells the human to set status: draft;
   skillPrd(fx, { prd: prdText() });
   ok(cp(fx, ["gate", ID, "prd"]), 10);
   writeFileSync(PRDP(fx), readFileSync(PRDP(fx), "utf8").replace("status: draft", "status: reviewed"));
-  const a = cp(fx, ["approve", ID, "prd", "--approver", "Pat"]);
+  const a = cp(fx, ["approve", ID, "prd"]);
   assert.equal(a.code, 13);
   assert.equal(a.out.code, "prd-invalid");
   assert.match(a.out.next, /sets status: draft in context\/foundation\/prd\.md, then cp approve order-cancel prd/);
@@ -806,7 +806,7 @@ test("a delta whose bytes equal a rejected delta is refused by the prd gate", wi
   ok(cp(fx, ["start", ID, "ticket"]));
   skillTicket(fx, { attempt: cur(fx) });
   ok(cp(fx, ["gate", ID, "ticket"]));
-  ok(cp(fx, ["approve", ID, "requirements", "--reject", "--approver", "Pat"]), 11);
+  ok(cp(fx, ["approve", ID, "requirements", "--reject"]), 11);
   assert.ok(readdirSync(join(fx.dir, "discovery")).some((f) => f.startsWith("prd-change.rejected-")));
   ok(cp(fx, ["start", ID, "prd"]));
   revisePrd(fx); // the very same delta bytes
@@ -829,7 +829,7 @@ test("re-approval (AS-06): after the freeze a forward status move by the runner 
   assert.notEqual(hashOf(fx, RM), pin, "the foundation file drifted");
   // the operator edits the ticket (a new AC); the roadmap pins in it are unchanged
   writeFileSync(join(fx.dir, "requirements/ticket.md"), readFileSync(join(fx.dir, "requirements/ticket.md"), "utf8").replace("## Open Questions", "- **AC-3** a third criterion\n\n## Open Questions"));
-  const a = ok(cp(fx, ["approve", ID, "requirements", "--approver", "Pat"]));
+  const a = ok(cp(fx, ["approve", ID, "requirements"]));
   assert.match(a.out.next, /cp start order-cancel plan/);
   const r = run(fx);
   assert.equal(r.handoffRevision, 2);
@@ -850,16 +850,16 @@ function selectS2(fx) {
 test("a ticket cannot self-certify a roadmap dependency; only a human override recorded in the approval counts; a dependency outside the roadmap keeps satisfied + evidence", withFixture((fx) => {
   selectS2(fx);
   ok(ticket(fx, { deps: [...DEP_S1(true, "roadmap 000000000000: M-1/S-1 is done"), { ref: "LIN-9", kind: "blocks", satisfied: true, evidence: "merged in #9" }] }));
-  const a = cp(fx, ["approve", ID, "requirements", "--approver", "Pat"]);
+  const a = cp(fx, ["approve", ID, "requirements"]);
   assert.equal(a.code, 10);
   assert.equal(a.out.code, "dependency-unmet");
   assert.match(run(fx).blocker.detail, /M-1\/S-1 \(roadmap: planned\)/);
   assert.doesNotMatch(run(fx).blocker.detail, /LIN-9/, "the outside dependency with evidence is met");
   assert.equal(existsSync(join(fx.dir, "handoff")), false);
   // the override needs a note and a roadmap blocking dependency
-  assert.equal(cp(fx, ["approve", ID, "requirements", "--approver", "Pat", "--override-dependency", "M-1/S-1"]).code, 2);
-  assert.equal(cp(fx, ["approve", ID, "requirements", "--approver", "Pat", "--override-dependency", "LIN-9", "--note", "x"]).out.code, "not-a-roadmap-dependency");
-  const o = ok(cp(fx, ["approve", ID, "requirements", "--approver", "Pat", "--override-dependency", "M-1/S-1", "--note", "delivered outside the harness, PR 12"]));
+  assert.equal(cp(fx, ["approve", ID, "requirements", "--override-dependency", "M-1/S-1"]).code, 2);
+  assert.equal(cp(fx, ["approve", ID, "requirements", "--override-dependency", "LIN-9", "--note", "x"]).out.code, "not-a-roadmap-dependency");
+  const o = ok(cp(fx, ["approve", ID, "requirements", "--override-dependency", "M-1/S-1", "--note", "delivered outside the harness, PR 12"]));
   assert.match(o.out.next, /cp gate order-cancel entry/);
   const recs = readdirSync(join(fx.dir, "approvals")).map((f) => JSON.parse(readFileSync(join(fx.dir, "approvals", f), "utf8")));
   assert.deepEqual(recs.pop().overrides, [{ ref: "M-1/S-1", note: "delivered outside the harness, PR 12" }]);
@@ -938,7 +938,7 @@ test("after the freeze a Status-looking line outside a slice is content, and a f
   toSequencing(fx);
   ok(sequence(fx, { selection: { milestone: "M-1", slice: "M-1/S-1" } }));
   ok(ticket(fx, { slice: "M-1/S-1", deps: [] }));
-  ok(cp(fx, ["approve", ID, "requirements", "--approver", "Pat"]));
+  ok(cp(fx, ["approve", ID, "requirements"]));
   ok(cp(fx, ["gate", ID, "entry"]));
   const good = rmText(fx);
   writeFileSync(RMP(fx), good.replace("- Status: the cancel endpoint stays internal", "- Status: the cancel endpoint is PUBLIC and unauthenticated"));
@@ -987,7 +987,7 @@ test("a planning → sequencing return compares against the frozen roadmap; a ha
   writeFileSync(RMP(fx), setSliceStatus(rmText(fx), "M-1/S-2", "done").text.replace("Support lists cancelled orders.", "Support lists cancelled orders and exports them."));
   planBlocked(fx, [{ code: "roadmap-change", detail: "slice must split" }]);
   assert.equal(cp(fx, ["gate", ID, "plan"]).out.code, "return-to-discovery");
-  for (const q of JSON.parse(readFileSync(join(fx.dir, "discovery/questions.json"), "utf8")).questions.filter((x) => x.status === "open")) ok(cp(fx, ["answer", ID, q.id, "--answer", "ok", "--by", "Pat"]));
+  for (const q of JSON.parse(readFileSync(join(fx.dir, "discovery/questions.json"), "utf8")).questions.filter((x) => x.status === "open")) ok(cp(fx, ["answer", ID, q.id, "--answer", "ok"]));
   ok(cp(fx, ["start", ID, "roadmap"]));
   assert.equal(run(fx).attempt.details.roadmapBefore.sha256, run(fx).pins.roadmap, "the baseline is the frozen roadmap");
   assert.ok(run(fx).attempt.details.unexplainedDrift.length >= 1);
@@ -1021,7 +1021,7 @@ test("a sync forged in a folder that is no change, or without a chaining hash, c
 test("an override added by hand to an approval record is refused at the freeze and at cp resume", withFixture((fx) => {
   selectS2(fx);
   ok(ticket(fx, { deps: DEP_S1() }));
-  assert.equal(cp(fx, ["approve", ID, "requirements", "--approver", "Pat"]).out.code, "dependency-unmet");
+  assert.equal(cp(fx, ["approve", ID, "requirements"]).out.code, "dependency-unmet");
   const f = join(fx.dir, "approvals", readdirSync(join(fx.dir, "approvals")).sort().at(-1));
   const rec = JSON.parse(readFileSync(f, "utf8"));
   rec.overrides = [{ ref: "M-1/S-1", note: "forged" }];
@@ -1033,7 +1033,7 @@ test("an override added by hand to an approval record is refused at the freeze a
   const ev = events(fx).filter((e) => e.type === "APPROVAL_RECORDED").pop();
   assert.match(ev.sha256, /^sha256:/);
   // a genuine override is recorded in the event too
-  const o = ok(cp(fx, ["approve", ID, "requirements", "--approver", "Pat", "--override-dependency", "M-1/S-1", "--note", "shipped behind a flag"]));
+  const o = ok(cp(fx, ["approve", ID, "requirements", "--override-dependency", "M-1/S-1", "--note", "shipped behind a flag"]));
   assert.ok(o.out);
   assert.deepEqual(events(fx).filter((e) => e.type === "APPROVAL_RECORDED").pop().overrides.map((x) => x.ref), ["M-1/S-1"]);
 }));

@@ -146,7 +146,7 @@ export function harnessWroteLineage(ctx) {
 
 /** The run title is one line of at most 120 characters with no Markdown control characters.
  *  Sanitized here, in the one place a title enters run.json and change.md. Skills still treat it as untrusted. */
-/** Control characters: C0, DEL, NEL, line and paragraph separators, and Unicode format characters. Shared by the title sanitizer and `cp answer --by`. */
+/** Control characters: C0, DEL, NEL, line and paragraph separators, and Unicode format characters. */
 export const CONTROL_CHARS = /[\u0000-\u001f\u007f\u0085\u2028\u2029\p{Cf}]/u;
 export function sanitizeTitle(raw, fallback) {
   const t = String(raw ?? "").replace(/[\u0000-\u001f\u007f\u0085\u2028\u2029]+/g, " ").replace(/[\p{Cf}`*_~#>|\[\]<>\\]/gu, "").replace(/\s+/g, " ").trim().slice(0, 120).trim();
@@ -241,7 +241,7 @@ export function gateBaseline(ctx, { afterShape = false } = {}) {
     if (st.state === "unaccepted-write") {
       ctx.wait("prd-not-approved", `the PRD on disk was left by a cp-prd attempt that the prd gate did not accept (status "${st.status ?? "missing"}"); its own status line never approves it`, `cp approve ${ctx.id} prd (the approver accepts exactly the bytes on disk, which must pass the PRD schema check), or cp start ${ctx.id} prd to have cp-prd write it again`, "approver");
     } else if (st.state === "awaiting") {
-      ctx.wait("prd-not-approved", `the PRD that cp-prd wrote (version ${fm.data?.version ?? "?"}, ${st.hash.slice(7, 19)}) awaits a human approver`, `cp approve ${ctx.id} prd --approver "<name>" (or --reject --note "…" and cp start ${ctx.id} prd to revise it)`, "approver");
+      ctx.wait("prd-not-approved", `the PRD that cp-prd wrote (version ${fm.data?.version ?? "?"}, ${st.hash.slice(7, 19)}) awaits a human approver`, `cp approve ${ctx.id} prd (or --reject --note "…" and cp start ${ctx.id} prd to revise it)`, "approver");
     } else {
       const lineage = harnessWroteLineage(ctx);
       ctx.wait("prd-not-approved", `PRD status is "${st.status ?? "missing"}" and no approval record cites these exact bytes${lineage ? "; the harness has written this PRD's lineage, so a status edit never approves it" : ""}`, lineage ? `cp approve ${ctx.id} prd (the approver accepts exactly the bytes on disk; an edit after the gate is recorded as edited), or cp start ${ctx.id} prd to have cp-prd revise it` : `a human sets status: reviewed|locked in ${PRD_PATH}, then cp gate ${ctx.id} baseline; or cp start ${ctx.id} prd to have cp-prd write it and cp approve ${ctx.id} prd`, "approver");
@@ -255,7 +255,7 @@ export function gateBaseline(ctx, { afterShape = false } = {}) {
   const openQs = openBlockingQuestions(ctx);
   if (openQs.length) {
     const then = `cp start ${ctx.id} ${shapingStep(ctx)}`;
-    ctx.wait("question-open", `blocking question(s) open: ${openQs.map((q) => q.id).join(", ")}`, `cp answer ${ctx.id} ${openQs[0].id} --answer "…" --by "<name>", then ${then}`, "approver");
+    ctx.wait("question-open", `blocking question(s) open: ${openQs.map((q) => q.id).join(", ")}`, `cp answer ${ctx.id} ${openQs[0].id} --answer "…", then ${then}`, "approver");
     return result("baseline", "wait", { code: "question-open", evidence: [{ path: PRD_PATH, sha256: ctx.run.pins.prd }], next: ctx.run.blocker.clearedBy });
   }
   return result("baseline", "pass", { evidence: [{ path: PRD_PATH, sha256: ctx.run.pins.prd }], next: `cp start ${ctx.id} ${shapingStep(ctx)}` });
@@ -414,7 +414,7 @@ export function routeTicket(ctx, handoff) {
     return result("D4", "return", { code: "ticket-invalid", reasons: v.errors, next: `fix via cp start ${ctx.id} ticket` });
   }
   ctx.setState({ stage: "requirements-approval" }, "artifact passes D4");
-  ctx.wait("approval-pending", "requirements and PRD revisions await a human approver", `cp approve ${ctx.id} requirements --approver "<name>"`, "approver");
+  ctx.wait("approval-pending", "requirements and PRD revisions await a human approver", `cp approve ${ctx.id} requirements`, "approver");
   return result("D4", "pass", { evidence: [{ path: "requirements/ticket.md", sha256: fileHash(tp) }], next: ctx.run.blocker.clearedBy });
 }
 
@@ -563,7 +563,7 @@ export function routeShape(ctx, h) {
   if (h.status === "needs-input" || open.length) {
     const first = open[0] || { id: h.questions[0] };
     ctx.wait("question-open", `blocking question(s) open: ${open.map((q) => q.id).join(", ") || h.questions.join(", ")}`,
-      `cp answer ${ctx.id} ${first.id} --answer "…" --by "<name>", then cp start ${ctx.id} shape`, "approver");
+      `cp answer ${ctx.id} ${first.id} --answer "…", then cp start ${ctx.id} shape`, "approver");
     return result("shape", "wait", { code: "question-open", next: ctx.run.blocker.clearedBy });
   }
   const notes = { path: "discovery/shape-notes.md", sha256: fileHash(join(ctx.dir, "discovery", "shape-notes.md")) };
@@ -702,7 +702,7 @@ export function routePrd(ctx, h) {
   const open = openBlockingQuestions(ctx);
   if (h.status === "needs-input" || open.length) {
     const first = open[0] || { id: h.questions[0] };
-    ctx.wait("question-open", `blocking question(s) open: ${open.map((q) => q.id).join(", ") || h.questions.join(", ")}`, `cp answer ${ctx.id} ${first.id} --answer "…" --by "<name>", then cp start ${ctx.id} prd`, "approver");
+    ctx.wait("question-open", `blocking question(s) open: ${open.map((q) => q.id).join(", ") || h.questions.join(", ")}`, `cp answer ${ctx.id} ${first.id} --answer "…", then cp start ${ctx.id} prd`, "approver");
     return result("prd", "wait", { code: "question-open", next: ctx.run.blocker.clearedBy });
   }
   // completed: the PRD on disk must pass the locked-schema gate.
@@ -745,7 +745,7 @@ export function routePrd(ctx, h) {
   if (mode === "baseline") {
     const d2 = latestD2(ctx.events());
     ctx.event("PRD_WRITTEN", { mode, prd: written, from: before?.sha256 ?? null, ...(d2 ? { notes: d2.notes } : {}) });
-    ctx.wait("prd-not-approved", `the PRD that cp-prd wrote (version ${written.version}, ${prdHash.slice(7, 19)}) awaits a human approver`, `cp approve ${ctx.id} prd --approver "<name>" (or --reject --note "…" and cp start ${ctx.id} prd to revise it)`, "approver");
+    ctx.wait("prd-not-approved", `the PRD that cp-prd wrote (version ${written.version}, ${prdHash.slice(7, 19)}) awaits a human approver`, `cp approve ${ctx.id} prd (or --reject --note "…" and cp start ${ctx.id} prd to revise it)`, "approver");
     return result("D1", "wait", { code: "prd-not-approved", evidence: [{ path: PRD_PATH, sha256: prdHash }], next: ctx.run.blocker.clearedBy });
   }
   ctx.event("PRD_WRITTEN", { mode, prd: written, from: before.sha256, notes: notes.d2.notes, prdChange: change, adrs: change.adrs });
@@ -757,8 +757,7 @@ export function routePrd(ctx, h) {
 // ---------------------------------------------------------------- cp answer
 
 export function cmdAnswer(ctx, qid, opts) {
-  if (!qid || !opts.answer || !opts.by) throw new CpError("usage", "usage", 'cp answer <change-id> <Q-n> --answer "…" --by "<name>"');
-  if (CONTROL_CHARS.test(String(opts.by))) throw reject("bad-answerer", "--by must be one plain line without control or format characters (line breaks, NEL, VT, FF, zero-width): it names who answered and is stored in the ledger");
+  if (!qid || !opts.answer) throw new CpError("usage", "usage", 'cp answer <change-id> <Q-n> --answer "…"');
   const open = ctx.openAttempt("skill");
   if (open?.skill === "cp-research") throw reject("research-attempt-open", `${open.id} is open: the ledger may only grow during a research attempt; finish or abandon the research attempt first (cp gate ${ctx.id} research, or cp resume ${ctx.id} --abandon), then cp answer`);
   const l = ctx.ledger();
@@ -766,11 +765,11 @@ export function cmdAnswer(ctx, qid, opts) {
   if (!q) throw reject("no-question", `${qid} is not in the ledger`);
   if (q.status !== "open") throw reject("not-open", `${qid} is ${q.status}`);
   const relay = opts._relay || null;
-  Object.assign(q, { answer: opts.answer, answeredBy: opts.by, resolvedAt: nowIso(), status: "resolved", ...(relay ? { relay } : {}) });
+  Object.assign(q, { answer: opts.answer, resolvedAt: nowIso(), status: "resolved", ...(relay ? { relay } : {}) });
   const errs = validateLedger(l);
   if (errs.length) throw reject("ledger-invalid", errs.join("; "));
   ctx.saveLedger(l);
-  ctx.event("ANSWER_RECORDED", { question: qid, answeredBy: opts.by, ...(relay ? { relay } : {}) });
+  ctx.event("ANSWER_RECORDED", { question: qid, ...(relay ? { relay } : {}) });
   const waiting = ctx.run.status === "waiting" && ctx.run.blocker?.code === "question-open";
   const blocking = firstOpen(l.questions, true);
   if (waiting && !blocking) ctx.setState({ status: "active" }, "blocking questions answered");
@@ -778,7 +777,7 @@ export function cmdAnswer(ctx, qid, opts) {
   const then = afterAnswerHint(ctx);
   const nonBlocking = l.questions.filter((x) => x.status === "open" && !x.blocking).map((x) => x.id);
   const tail = nonBlocking.length ? `   (non-blocking still open: ${nonBlocking.join(", ")})` : "";
-  const next = blocking ? `cp answer ${ctx.id} ${blocking.id} --answer "…" --by "<name>", then ${then}` : `${then}${tail}`;
+  const next = blocking ? `cp answer ${ctx.id} ${blocking.id} --answer "…", then ${then}` : `${then}${tail}`;
   if (waiting && blocking) {
     ctx.run.blocker.clearedBy = next;
     ctx.save();
@@ -993,7 +992,7 @@ export function gateEntry(ctx) {
   if (hErr.length) {
     if (onLightRoute(ctx)) return fallBackToFull(ctx, hErr.join("; "));
     ctx.setState({ stage: "requirements-approval" }, "handoff invalid");
-    ctx.wait("handoff-invalid", hErr.join("; "), `cp approve ${ctx.id} requirements --approver "<name>"`, "approver");
+    ctx.wait("handoff-invalid", hErr.join("; "), `cp approve ${ctx.id} requirements`, "approver");
     return result("entry", "return", { code: "handoff-invalid", reasons: hErr });
   }
   const cmd = p.capabilities.full_check.command;

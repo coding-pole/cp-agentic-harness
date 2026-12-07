@@ -102,7 +102,7 @@ Run `references/readiness-check.md` (R1–R10) on the source against the PRD on 
    node <skill-dir>/scripts/cp-ticket.mjs ask --id <id> --text "<question>" --recommended "<answer>" [--blocking true|false --owner cp-plan] [--gap]
    ```
    `--blocking` is exactly `true` or `false`; anything else is refused. It appends the next `Q-<n>` with status `open` and prints `answerCommand`. Re-asking the same open text returns the existing entry, so the command is safe to repeat after an interruption.
-2. **Ask.** Show the question ID, the question, the options with their consequences, and the recommended answer. Ask the human in the conversation: use AskUserQuestion with your recommended answer first, the other options, and **"Stop here — answer later"**. On a clear answer, relay it: run `node .cp/harness/bin/cp.mjs decision <id> --json`, check that `decision.question.id` is this `Q-<n>`, then run `node .cp/harness/bin/cp.mjs decide <id> --key <decision.key> --response answer --text "<the answer, as the human gave it>" --by "<their name>"` (ask their name once if you don't know it). If the reply is ambiguous, ask once more instead of guessing.
+2. **Ask.** Show the question ID, the question, the options with their consequences, and the recommended answer. Ask the human in the conversation: use AskUserQuestion with your recommended answer first, the other options, and **"Stop here — answer later"**. On a clear answer, relay it: run `node .cp/harness/bin/cp.mjs decision <id> --json`, check that `decision.question.id` is this `Q-<n>`, then run `node .cp/harness/bin/cp.mjs decide <id> --key <decision.key> --response answer --text "<the answer, as the human gave it>"`. If the reply is ambiguous, ask once more instead of guessing.
 3. **Confirm from disk.** After relaying, run `inspect` again. Continue only when the question shows as resolved in `ledger.resolved`. Use the recorded `answer`, not the chat text. If it's still open (`cp decide` refused it), show the refusal and ask once more. If it's still open after that, treat it as "Stop".
 4. **Stop.** On "Stop", or when the operator is away, add every remaining blocking question with `ask`. That way, a fresh session sees all of them. Then write the `needs-input` handoff (§7) and stop.
 
@@ -201,7 +201,7 @@ Split:     <NN-slug (selected), NN-slug, …> | not split
 Handoff:   handoffs/ticket-a<n>.json
 Operator runs next:
   node .cp/harness/bin/cp.mjs gate <id> ticket
-  then, as the runner says: answer the open questions | cp start <id> shape (after a product-gap) | cp approve <id> requirements --approver "<name>"
+  then, as the runner says: answer the open questions | cp start <id> shape (after a product-gap) | cp approve <id> requirements
 Expect:    <D4 pass → requirements-approval (waiting on approver) | wait question-open | return to shaping (product-gap) | block <code>>
            <if unmet blocks: "the approval will wait on dependency-unmet until evidence is recorded">
 Untrusted instructions: <none | list>

@@ -217,7 +217,7 @@ function preflight(command) {
 function ledgerFacts() {
   const l = ctx.ledger();
   const openBlocking = l.questions.filter((q) => q.status === "open" && q.blocking).map((q) => ({ id: q.id, text: q.text, owner: q.owner }));
-  const resolved = l.questions.filter((q) => q.status === "resolved").map((q) => ({ id: q.id, text: q.text, answer: q.answer, answeredBy: q.answeredBy }));
+  const resolved = l.questions.filter((q) => q.status === "resolved").map((q) => ({ id: q.id, text: q.text, answer: q.answer }));
   return { openBlocking, resolved };
 }
 
@@ -597,12 +597,12 @@ function ask() {
   const dup = l.questions.find((q) => q.status === "open" && q.text === text);
   if (dup) out({ case: "exists", question: dup });
   const n = Math.max(0, ...l.questions.map((q) => Number(q.id.slice(2)))) + 1;
-  const q = { id: `Q-${n}`, text, recommendedAnswer: recommended, blocking: true, status: "open", owner: "approver", askedAt: util.nowIso(), answer: null, answeredBy: null, resolvedAt: null };
+  const q = { id: `Q-${n}`, text, recommendedAnswer: recommended, blocking: true, status: "open", owner: "approver", askedAt: util.nowIso(), answer: null, resolvedAt: null };
   l.questions.push(q);
   const errs = validators.validateLedger(l);
   if (errs.length) stop("ledger-invalid", errs.join("; "), "repair discovery/questions.json by hand");
   util.atomicWriteJson(abs(LEDGER), l);
-  out({ case: "appended", question: q, answerCommand: `node .cp/harness/bin/cp.mjs answer ${id} ${q.id} --answer "<answer>" --by "<name>"` });
+  out({ case: "appended", question: q, answerCommand: `node .cp/harness/bin/cp.mjs answer ${id} ${q.id} --answer "<answer>"` });
 }
 
 // ---------------------------------------------------------------- handoff
