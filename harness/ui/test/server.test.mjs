@@ -48,7 +48,7 @@ test('normal launch reads all six operator workflows without changing either che
   const page = await fetch(url);
   assert.equal(page.status, 200);
   assert.match(page.headers.get('content-security-policy'), /frame-ancestors 'none'/);
-  assert.match(await page.text(), /Harness workspace/);
+  assert.match(await page.text(), /Harness UI/);
   assert.equal((await fetch(url, { method: 'POST' })).status, 405);
   const foreignHostStatus = await new Promise((resolve, reject) => {
     get(url, { headers: { Host: 'external.invalid' } }, response => {

@@ -2,6 +2,27 @@
 
 Release policy and upgrade steps: [docs/versioning.md](docs/versioning.md).
 
+## 0.5.0 — 2026-12-08
+
+Compatible feature. Existing runs resume unchanged; `runnerHash` excludes `ui/`. Reinstall with `setup.mjs --force` (runner and skills together).
+
+### Added
+
+- **`cp ui`** serves the read-only Harness UI (`--port <n>`, default 4317 with a free-port fallback; `--open`). It works from the primary checkout or a linked worktree, which it selects in the Git view.
+- **Auto-refresh.** The page updates itself every 2 s, with a Live indicator and a Pause toggle. `GET /api/version` returns a stat-only fingerprint of the displayed data.
+- **`cp ui --sample`** serves the temporary Order Desk sample project and removes it on exit.
+
+### Changed
+
+- The UI moved from `workspace/` to `harness/ui/` and installs into `.cp/harness/ui/`.
+- `VERSION.json` records `uiHash`, so a UI-only change reinstalls without `--force`.
+- The Git page's Refresh button is replaced by the Live indicator.
+- User-facing naming is "Harness UI" instead of "workspace".
+
+### Removed
+
+- `npm run workspace` and `npm run test:workspace`, and the README's inline demo recipe. `test:ui` is now part of `npm test`.
+
 ## 0.4.0 — 2026-12-07
 
 Compatible change (decision D-11). Existing runs resume unchanged. Reinstall with `setup.mjs --force` (runner and skills together).

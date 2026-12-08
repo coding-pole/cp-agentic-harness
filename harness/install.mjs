@@ -76,4 +76,5 @@ try {
 process.stdout.write(`installed cp ${RUNNER_VERSION} (${hash.slice(7, 19)}) into ${dest}${profileNote}${guardNote}
   run from the primary checkout:  node .cp/harness/bin/cp.mjs <command>
   optional alias:                 alias cpr='node .cp/harness/bin/cp.mjs'
+  harness UI:                     cpr ui   (read-only, http://127.0.0.1:4317)
   review and commit .cp/ — it is a protected path${legacyNote}\n`);

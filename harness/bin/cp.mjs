@@ -53,7 +53,7 @@ const USAGE = `cp ${RUNNER_VERSION} — gate runner for cp-workflow@1
                                          feedback on an open PR (pr-checks, ready-for-human-approval): same run, same PR, no budget used
   cp revise <id> --drop FB1.2[,…] --reason "<why>" [--dry-run]   a human drops a feedback item that will not be acted on
   cp retire <id> [--reason "…"]   (after a return to discovery that followed implementation, §6.1)
-  cp ui [--port N] [--open] [--sample]   serve the read-only workspace UI (default port 4317; --sample serves a demo project)
+  cp ui [--port N] [--open] [--sample]   serve the read-only Harness UI (default port 4317; --sample serves a demo project)
   cp close <id> [--abandon --reason "…"] cp disable [<id>] [--reason …]   cp enable [<id>]
 
 Exit codes: 0 pass · 10 wait · 11 return · 12 block · 13 reject · 2 usage · 1 error. Add --json for machine output.`;

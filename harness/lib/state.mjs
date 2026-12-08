@@ -10,7 +10,7 @@ import {
 import { toplevel, isPrimaryCheckout, commonDir, git as gitRun } from "./git.mjs";
 import { setFrontmatterScalars } from "./markdown.mjs";
 
-export const RUNNER_VERSION = "0.4.0";
+export const RUNNER_VERSION = "0.5.0";
 const HARNESS_DIR = join(dirname(fileURLToPath(import.meta.url)), "..");
 
 let runnerHashCache = null;

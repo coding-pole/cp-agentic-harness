@@ -18,7 +18,7 @@ test('operator walkthrough in Chromium', { skip: !playwrightModule, timeout: 60_
   const page = await browser.newPage();
   page.setDefaultTimeout(5000);
   const view = page.locator('main');
-  const nav = page.getByRole('navigation', { name: 'Workspace', exact: true });
+  const nav = page.getByRole('navigation', { name: 'Harness UI', exact: true });
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   const visible = locator => locator.first().waitFor({ state: 'visible', timeout: 5000 });

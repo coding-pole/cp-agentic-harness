@@ -17,12 +17,12 @@ const maxJsonBytes = 8 * 1024 * 1024;
 function json(res, value, status = 200) {
   const body = JSON.stringify(value);
   if (Buffer.byteLength(body) > maxJsonBytes) {
-    return json(res, { error: 'Workspace response exceeds the size limit.' }, 413);
+    return json(res, { error: 'The response exceeds the size limit.' }, 413);
   }
   res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' }).end(body);
 }
 
-const notFound = res => json(res, { error: 'Workspace item was not found.' }, 404);
+const notFound = res => json(res, { error: 'Item not found.' }, 404);
 const publicDocument = ({ changeId, ...entry }) => entry;
 
 function routes(root, initialWorktreeId) {
@@ -79,7 +79,7 @@ export async function startServer({ root, port = 0, initialWorktreeId = null }) 
     }
     if (req.method !== 'GET') {
       res.setHeader('Allow', 'GET');
-      return json(res, { error: 'The workspace accepts GET requests only.' }, 405);
+      return json(res, { error: 'The Harness UI accepts GET requests only.' }, 405);
     }
     try {
       const { pathname } = new URL(req.url, `http://${host}`);
@@ -97,8 +97,8 @@ export async function startServer({ root, port = 0, initialWorktreeId = null }) 
       }
       return await route(segments, res);
     } catch (error) {
-      console.error('Workspace read failed:', error.message);
-      return json(res, { error: 'Unable to read this workspace item.' }, 500);
+      console.error('Harness UI read failed:', error.message);
+      return json(res, { error: 'Unable to read this item.' }, 500);
     }
   });
   await new Promise((resolveListen, rejectListen) => {

@@ -10,29 +10,25 @@
 
 **Quick start:** `node setup.mjs /path/to/your-repo --agent claude,codex` sets up the harness in a repository for Claude Code, Codex, Cursor, Gemini CLI, OpenCode or GitHub Copilot. See [Setup](#setup).
 
-## Local workspace
+## Harness UI (`cp ui`)
 
-From the harness checkout, run:
-
-```sh
-npm run workspace -- --root /path/to/primary-checkout
-```
-
-Open the loopback URL printed in your terminal. The workspace reads the selected project's changes, roadmap, documentation, and registered Git worktrees. It shows recorded decisions and evidence without advancing runs or changing files. Stop the server with Ctrl+C.
-
-Run `npm run test:ui` for the workspace checks. To include the Chromium walkthrough, set `WORKSPACE_PLAYWRIGHT_MODULE` to an installed Playwright module and optionally set `WORKSPACE_CHROME` to a Chrome executable.
-
-### Workspace demo
-
-The screenshots use the temporary Order Desk test fixture. To reproduce the demo from the harness checkout:
+From the target repository, where the runner is installed, run:
 
 ```sh
-demo_root=$(mktemp -d)
-node --input-type=module -e 'import { createFixture } from "./harness/ui/test/fixture.mjs"; await createFixture(process.argv[1])' "$demo_root"
-npm run workspace -- --root "$demo_root/project"
+node .cp/harness/bin/cp.mjs ui      # or: cpr ui, with the installer's alias
 ```
 
-Open the printed URL. In **Changes**, find the receipt-format decision under **Needs attention** and open the `delivery` change. The change shows who owns the decision, what clears it, and which work depends on it.
+It serves a read-only view of the project's changes, roadmap, documentation, and Git worktrees on 127.0.0.1:4317 (if that port is taken it picks a free one and prints it). `--open` opens the browser and `--port <n>` sets the port. It also works from a linked worktree: it shows the primary checkout's data with that worktree selected in Git status. It records decisions and evidence without advancing runs or changing files, updates itself every 2 s (a Live indicator with a Pause toggle), and stops with Ctrl+C.
+
+`npm test` includes the UI checks; `npm run test:ui` runs them alone. To include the Chromium walkthrough, set `WORKSPACE_PLAYWRIGHT_MODULE` to an installed Playwright module and optionally set `WORKSPACE_CHROME` to a Chrome executable.
+
+### Try it with sample data
+
+```sh
+node .cp/harness/bin/cp.mjs ui --sample    # from the harness checkout: node harness/bin/cp.mjs ui --sample
+```
+
+The screenshots use the temporary Order Desk sample project. It is built in a temporary directory and removed on exit. Open the printed URL. In **Changes**, find the receipt-format decision under **Needs attention** and open the `delivery` change. The change shows who owns the decision, what clears it, and which work depends on it.
 
 ![Changes view showing the operator decision and a separate CI wait](docs/workspace-screenshots/changes.png)
 

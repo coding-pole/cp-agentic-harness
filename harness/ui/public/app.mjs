@@ -62,7 +62,7 @@ export function renderRoadmap(data, readyOnly=false) {
 
 export function renderDocuments(data) {
   const docs=asArray(data?.documents);
-  return `<h1>Documentation</h1><p class="muted">Project documents and run evidence available through the workspace catalog.</p>${docs.length ? docs.map(d=>`<article class="row"><strong class="row-title">${docLink(d)}</strong><span class="mono">${esc(d.path || d.id)}</span>${status(d.role)}<span class="subtle">${esc(d.revision || '')}</span>${d.counterpartId ? ` · <a href="#document/${enc(d.id)}/compare">Compare revisions</a>`:''}</article>`).join('') : '<div class="empty">No supported documents found in this project.</div>'}${diagnostics(data?.diagnostics)}`;
+  return `<h1>Documentation</h1><p class="muted">Project documents and run evidence available through the document catalog.</p>${docs.length ? docs.map(d=>`<article class="row"><strong class="row-title">${docLink(d)}</strong><span class="mono">${esc(d.path || d.id)}</span>${status(d.role)}<span class="subtle">${esc(d.revision || '')}</span>${d.counterpartId ? ` · <a href="#document/${enc(d.id)}/compare">Compare revisions</a>`:''}</article>`).join('') : '<div class="empty">No supported documents found in this project.</div>'}${diagnostics(data?.diagnostics)}`;
 }
 function lineDiff(left, right) {
   const before = String(left ?? '').split('\n');
@@ -94,7 +94,7 @@ function lineDiff(left, right) {
 export function renderDocument(doc, counterpart=null, compare=false) {
   if(!doc) return `<h1>Document not found</h1><p>This document is unavailable from the project catalog.</p><a href="#docs">Back to Documentation</a>`;
   const body=`<p class="breadcrumb"><a href="#docs">← Documentation</a></p><div class="section-head"><div><h1>${esc(doc.title || doc.path || doc.id)}</h1><p class="meta">${esc(doc.path || doc.id)} · ${esc(doc.role || 'document')} · ${esc(doc.revision || 'revision unknown')}</p></div>${status(doc.role)}</div>
-    ${doc.truncated ? '<p class="notice">Content is truncated to the workspace display limit.</p>':''}
+    ${doc.truncated ? '<p class="notice">Content is truncated to the display limit.</p>':''}
     ${doc.mediaType?.startsWith('image/') && doc.content ? `<img alt="${esc(doc.title || 'Evidence image')}" src="data:${esc(['image/png','image/jpeg','image/gif','image/webp'].includes(doc.mediaType)?doc.mediaType:'image/png')};base64,${esc(doc.content)}">` : doc.content !== undefined ? `<pre class="pre">${esc(doc.content)}</pre>` : '<p class="notice">Content is unavailable.</p>'}
     ${doc.counterpartId ? `<p><a href="#document/${enc(doc.id)}/compare">${compare?'Showing comparison':'Compare with counterpart'}</a></p>`:''}
     ${compare ? counterpart ? `<section><h2>${esc(doc.role==='approved'?'Approved revision':'Selected revision')} compared with ${esc(counterpart.role || 'counterpart')} · ${esc(counterpart.title || counterpart.path || counterpart.id)}</h2>${lineDiff(doc.content,counterpart.content)}</section>` : doc.role==='draft' ? '<p class="notice">Approved copy unavailable. This document is a draft.</p>' : '<p class="notice">The counterpart revision is unavailable.</p>' : ''}`;
@@ -238,7 +238,7 @@ function loading(title) {
 function fail(error, routePath) {
   const missing = error.status === 404;
   $('#view').innerHTML = `<h1>${missing ? 'Not found' : 'Unable to load this view'}</h1>
-    <p class="notice error">${esc(error.message || 'The workspace request failed.')}</p>
+    <p class="notice error">${esc(error.message || 'The request failed.')}</p>
     ${missing ? '' : '<button id="retry" type="button">Retry</button>'} <a href="#changes">Back to changes</a>`;
   $('#retry')?.addEventListener('click', () => renderRoute(routePath));
 }
@@ -255,7 +255,7 @@ let renderSerial=0;let initialWorktreeId=null;
 async function renderRoute(routePath = route(), moveFocus = false, live = false) {
   const serial=++renderSerial;if(!live){setBusy(true);setNav(routePath.page);}
   const saved=live?captureViewState($('#view')):null;
-  if(!live)loading(({changes:'Changes',change:'Change',roadmap:'Roadmap',docs:'Documentation',document:'Document',git:'Git status'})[routePath.page]||'Workspace');
+  if(!live)loading(({changes:'Changes',change:'Change',roadmap:'Roadmap',docs:'Documentation',document:'Document',git:'Git status'})[routePath.page]||'Harness UI');
   try {
     let markup='';
     switch(routePath.page){
@@ -280,7 +280,7 @@ async function renderRoute(routePath = route(), moveFocus = false, live = false)
         break;
       }
       default: {
-        const error = new Error('The requested workspace view is unavailable.');
+        const error = new Error('The requested view is unavailable.');
         error.status = 404;
         throw error;
       }

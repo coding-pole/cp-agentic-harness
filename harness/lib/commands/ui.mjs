@@ -1,4 +1,4 @@
-// cp ui — serve the read-only local workspace UI. Long-running: the caller must not exit after it returns.
+// cp ui — serve the read-only local Harness UI. Long-running: the caller must not exit after it returns.
 import { spawn } from "node:child_process";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
