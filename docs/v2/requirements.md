@@ -1,0 +1,80 @@
+# Harness v2 requirements
+
+**Status:** agreed with the maintainer in a Q&A on 2026-12-08 · Every stage cites these IDs. A change to a requirement goes through the [decisions log](#decisions-log).
+
+## Source observations
+
+These are the maintainer's observations that started v2 (translated from Polish):
+
+1. **No clear split between product planning and building.** Without tickets or a roadmap after setup, the work keeps going back to the PRD, which should not contain implementation details.
+2. **The documentation is mostly the PRD.** There should be a clear split: broad product requirements (PRD), tech stack, technical requirements (architecture and so on), and the product requirements for the next phases (MVP, post-MVP), tickets, non-functional requirements, and so on.
+3. **Initial documentation should be separate from building.** The first phase should produce documentation and tickets for a specific product version (MVP, PoC, or whatever was agreed). Building should work 90% on tickets: groom them until they are ready to develop, with minimal PRD changes when needed. The PRD should not be detailed, because detail makes it change all the time.
+4. **Ticket management.** Plain files in the repository are fine when there is no tracker, but a tracker should be possible. Start with adapters for Linear and GitHub Issues.
+5. **Scripts.** While working with the harness, the agent keeps pushing the user to call scripts with awkward syntax by hand. A confirmation in the conversation should be enough, without going into which script or command to run.
+
+## Requirements
+
+### Phases
+
+| ID | Requirement |
+| --- | --- |
+| R-1 | The harness has two modes. **Product planning** works per release and produces documents plus a backlog. **Delivery** works per ticket and produces a PR ready for human approval. |
+| R-2 | Product planning is a **lightweight conversational mode** with no runner gates. It is **resumable across sessions** through a small planning state file (stage, open questions, accepted documents with hashes). |
+| R-3 | In planning, the user **accepts each document in the conversation** before the next one starts (vision → release → NFR → tech → backlog). At the end, **one package freeze** publishes the tickets to the tracker or to the file backlog. |
+| R-5 | The required document set **depends on the release kind**. A `poc` needs a short PRD, the release document and the stack. An `mvp` needs the full set. A later release needs a new release document, plus tech document updates only when needed. |
+| R-6 | **Brownfield planning** reverse-engineers `stack.md`, `architecture.md`, `nfr.md` and a PRD draft from the code, the existing docs and the tracker. Gaps go through a questionnaire, then normal release planning follows. |
+
+### Documents
+
+| ID | Requirement |
+| --- | --- |
+| R-4 | The documentation is split as follows:<br>• `context/product/prd.md`: short and stable. Vision, problem, personas, goals, non-goals.<br>• `context/product/releases/<release>.md`: scope, capabilities, epics, release success criteria.<br>• `context/product/nfr.md`<br>• `context/tech/stack.md`<br>• `context/tech/architecture.md`<br>• `context/tech/adr/`<br>• `context/backlog/`: only without a tracker. |
+| R-7 | The **roadmap is removed**. The hierarchy is **Release → Epic → Ticket**, and today's roadmap milestone becomes an epic. Epic order and dependencies live in the release document. |
+| R-12 | A product change found during grooming or delivery lands **at the lowest proper level**:<br>• A detail stays in the ticket.<br>• A release scope change goes to the release document.<br>• A change to vision, goals or non-goals goes to the PRD.<br>• A technical decision goes to `architecture.md` or an ADR.<br>Only the changed document is approved, in the conversation. |
+
+### Backlog and tracker
+
+| ID | Requirement |
+| --- | --- |
+| R-8 | **Grooming is a separate step** and works on one ticket or a batch. A delivery run started on a ticket that isn't ready grooms it as the run's first stage. |
+| R-9 | **Definition of ready:**<br>• Required: outcome, scope, exclusions, and acceptance criteria with stable `AC-n` IDs.<br>• Optional: dependencies and technical notes. |
+| R-10 | **Confirming a ticket as ready is the requirements approval** for delivery. The approval is bound to a hash of the ticket's content. A run doesn't ask again when the content is unchanged. When someone edited the ticket after it became ready, the run shows the diff and asks. |
+| R-11 | **Every run starts from a ticket.** Work from outside the backlog (a bug, an idea, a small fix) first becomes a ticket that the agent creates from the conversation. It gets a quick grooming, then the run starts. |
+| R-13 | When a tracker is configured, **the tracker is the source of truth** for tickets. A run works from a frozen snapshot. Without a tracker, the file backlog in the repository plays that role. |
+| R-14 | The runner holds the tracker adapters:<br>• **GitHub Issues** through the `gh` CLI<br>• **Linear** through the [`schpet/linear-cli`](https://github.com/schpet/linear-cli) CLI<br>• a **file** adapter<br>Each adapter has a fake for tests. |
+| R-15 | **Automatic status sync** moves a ticket Ready → In Progress (run start) → In Review (PR ready) → Done (merge or close). It also adds the PR link and short stage comments. The profile maps the statuses. |
+
+### Delivery
+
+| ID | Requirement |
+| --- | --- |
+| R-16 | **Delivery rigor stays.** Gates, sha pins, repair budgets and fresh-context review are unchanged. The light route stays: a small ready ticket gets one plan approval and no separate plan review. |
+| R-20 | **Parallel runs** are allowed for independent tickets. Each run has its own git worktree. Document changes travel in the ticket's PR and are merged normally. Tickets that depend on each other never run in parallel. |
+
+### Interface
+
+| ID | Requirement |
+| --- | --- |
+| R-17 | **The agent never asks the user to run a command and never shows command syntax.** The user confirms decisions in the conversation, and the agent calls the runner itself. |
+| R-18 | **Stage skills work standalone.** Invoking one (grooming, planning, implementation) needs no manual `cp start`. The attempt opens itself, and the runner still validates the step. |
+| R-19 | **Setup is one command.** Onboarding, tracker connection, upgrades and starting the UI then happen in the conversation. |
+| R-21 | The **Harness UI** shows the documents, releases, epics and backlog, read from the file backlog or from the tracker cache, instead of the roadmap. |
+
+### Delivery of v2 itself
+
+| ID | Requirement |
+| --- | --- |
+| R-22 | `cp-workflow@2` is a **breaking** change with an **agent-led migrator**. The migrator splits the PRD into the new documents and turns the roadmap into a release with epics and a backlog. Runs still on `cp-workflow@1` are finished before migrating, and the migrator refuses while any are open. |
+| R-23 | v2 ships as **one release**. |
+
+## Decisions log
+
+| ID | Date | Decision | Why |
+| --- | --- | --- | --- |
+| V2-D1 | 2026-12-08 | Planning is conversational without runner gates (R-2). Delivery keeps the runner. | The maintainer chose a light planning mode, and the runner's value lies in delivery evidence. |
+| V2-D2 | 2026-12-08 | The tracker is the source of truth for tickets. Readiness approvals and planning state stay in the repository. | A tracker can't hold a tamper-evident approval, and the repository can. |
+| V2-D3 | 2026-12-08 | In file mode, ticket status is **derived** (from readiness records plus run state) rather than written by runs. | Parallel runs in worktrees would otherwise fight over one status file on the primary checkout. |
+| V2-D4 | 2026-12-08 | Version `0.6.0`, `cp-workflow@2`. Runs on `cp-workflow@1` are not resumable by the v2 runner. | Pre-1.0 policy allows breaking minors ([versioning.md](../versioning.md)), and the maintainer chose breaking plus migration. |
+| V2-D5 | 2026-12-08 | Freezing a planning package and confirming a ticket as ready make a **local commit** of the documents and readiness records. They never push. A push happens only on the user's explicit request. | Readiness hashes must reach the worktrees of later runs, and committing keeps the user away from manual git steps. **Open for confirmation in S00.** |
+
+Add new decisions below, with the stage that raised them.
