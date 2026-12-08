@@ -1,5 +1,5 @@
 // Canonical run state (run.json), the event trace, attempts, and the kill switch.
-import { existsSync, readFileSync, writeFileSync, readdirSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync, readdirSync, realpathSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { validate } from "./schema.mjs";
@@ -7,7 +7,7 @@ import {
   CpError, reject, atomicWriteJson, atomicWrite, appendLine, nowIso, readJson, readText, revisionHash,
   sha256Hex, listFiles, KEBAB, mkdirp, today,
 } from "./util.mjs";
-import { toplevel, isPrimaryCheckout, commonDir } from "./git.mjs";
+import { toplevel, isPrimaryCheckout, commonDir, git as gitRun } from "./git.mjs";
 import { setFrontmatterScalars } from "./markdown.mjs";
 
 export const RUNNER_VERSION = "0.4.0";
@@ -44,6 +44,13 @@ export function primaryRoot(cwd = process.cwd()) {
   if (!root) throw reject("not-a-repo", "run cp inside the target repository's primary checkout");
   if (!isPrimaryCheckout(cwd)) throw reject("not-primary", "run cp from the primary checkout, not from a linked worktree (§3)");
   return root;
+}
+
+/** The primary checkout's absolute real path, from the primary checkout or any linked worktree. */
+export function primaryCheckoutOf(cwd = process.cwd()) {
+  const common = gitRun(cwd, ["rev-parse", "--path-format=absolute", "--git-common-dir"], { allowFail: true });
+  if (!common) throw reject("not-a-repo", "run cp inside the target repository's primary checkout");
+  return realpathSync(dirname(common));
 }
 
 export const changeDir = (root, id) => join(root, "context", "changes", id);

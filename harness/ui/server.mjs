@@ -1,7 +1,6 @@
 import { createServer } from 'node:http';
-import { readFile, realpath, stat } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import { basename, resolve } from 'node:path';
-import { pathToFileURL } from 'node:url';
 import { listChanges, readChange, readRoadmap } from './data/index.mjs';
 import { fingerprint } from './fingerprint.mjs';
 import { listDocuments, readDocument, listWorktrees, readWorktree, worktreeId } from './adapters/index.mjs';
@@ -116,22 +115,4 @@ export async function startServer({ root, port = 0, initialWorktreeId = null }) 
       server.closeIdleConnections?.();
     }),
   };
-}
-
-async function main() {
-  const args = process.argv.slice(2);
-  if (args.length !== 2 || args[0] !== '--root' || !args[1]) {
-    throw new Error('Usage: npm run workspace -- --root <primary-checkout>');
-  }
-  const root = await realpath(args[1]);
-  if (!(await stat(root)).isDirectory()) throw new Error('Workspace root must be a directory.');
-  const { url } = await startServer({ root, port: 0, initialWorktreeId: null });
-  console.log(url);
-}
-
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  main().catch(error => {
-    console.error(error.message);
-    process.exitCode = 1;
-  });
 }

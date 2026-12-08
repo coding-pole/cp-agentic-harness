@@ -1,13 +1,19 @@
 import { spawn } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { mkdtemp, readdir, readFile, realpath, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { git } from './fixture.mjs';
 
+const CP = fileURLToPath(new URL('../../bin/cp.mjs', import.meta.url));
+
 export async function launch(t, root) {
-  const child = spawn('npm', ['run', 'workspace', '--', '--root', root], {
-    detached: true, stdio: ['ignore', 'pipe', 'pipe'],
+  // `cp ui` resolves a repository; make a plain directory one so the server can start there.
+  if (!existsSync(join(root, '.git'))) git(root, 'init', '-q');
+  const child = spawn(process.execPath, [CP, 'ui', '--port', '0'], {
+    cwd: root, detached: true, stdio: ['ignore', 'pipe', 'pipe'],
   });
   const exited = new Promise(resolve => child.once('close', resolve));
   t.after(async () => {

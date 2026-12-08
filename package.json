@@ -11,7 +11,6 @@
     "test:harness": "cd harness && node --test test/*.test.mjs",
     "test:skills": "for s in skills/*/; do (cd \"$s\" && node --test test/*.test.mjs) || exit 1; done",
     "test:setup": "node --test test/*.test.mjs",
-    "workspace": "node harness/ui/server.mjs",
     "test:ui": "cd harness && node --test ui/test/*.test.mjs ui/data/test/*.test.mjs ui/adapters/test/*.test.mjs ui/public/test/*.test.mjs"
   }
 }

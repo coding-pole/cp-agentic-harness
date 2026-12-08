@@ -12,8 +12,9 @@ import { cmdLight } from "../lib/commands/light.mjs";
 import { cmdDecision, cmdDecide } from "../lib/commands/decision.mjs";
 import { revisionLines } from "../lib/revision-summary.mjs";
 import { cmdRevise } from "../lib/commands/revise.mjs";
+import { cmdUi } from "../lib/commands/ui.mjs";
 
-const BOOLEAN = new Set(["reject", "ticket-only", "manual", "abandon", "clear", "json", "help", "amend", "dry-run", "agent"]);
+const BOOLEAN = new Set(["reject", "ticket-only", "manual", "abandon", "clear", "json", "help", "amend", "dry-run", "agent", "open", "sample"]);
 
 function parseArgs(argv) {
   const pos = [], opts = {};
@@ -52,6 +53,7 @@ const USAGE = `cp ${RUNNER_VERSION} — gate runner for cp-workflow@1
                                          feedback on an open PR (pr-checks, ready-for-human-approval): same run, same PR, no budget used
   cp revise <id> --drop FB1.2[,…] --reason "<why>" [--dry-run]   a human drops a feedback item that will not be acted on
   cp retire <id> [--reason "…"]   (after a return to discovery that followed implementation, §6.1)
+  cp ui [--port N] [--open] [--sample]   serve the read-only workspace UI (default port 4317; --sample serves a demo project)
   cp close <id> [--abandon --reason "…"] cp disable [<id>] [--reason …]   cp enable [<id>]
 
 Exit codes: 0 pass · 10 wait · 11 return · 12 block · 13 reject · 2 usage · 1 error. Add --json for machine output.`;
@@ -126,6 +128,7 @@ async function main() {
   }
   let out;
   try {
+    if (cmd === "ui") { await cmdUi(opts); return; }
     out = await dispatch(cmd, pos, opts);
   } catch (e) {
     if (!(e instanceof CpError)) {
@@ -136,7 +139,7 @@ async function main() {
   }
   let state = {};
   try {
-    if (pos[0] && cmd !== "new" || cmd === "new") {
+    if (cmd !== "ui" && pos[0] && cmd !== "new" || cmd === "new") {
       const ctx = new RunCtx(primaryRoot(), pos[0]);
       if (pos[0] && ctx.exists()) { ctx.load(); state = { stage: ctx.run.stage, status: ctx.run.status }; }
     }
