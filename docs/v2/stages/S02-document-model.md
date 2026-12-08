@@ -1,7 +1,7 @@
 ---
 id: S02
 title: Document model, templates and validators
-status: todo
+status: done
 depends_on: [S00]
 requirements: [R-4, R-5, R-7, R-12]
 size: M
@@ -73,4 +73,37 @@ Give the v2 documents (`prd`, `release`, `nfr`, `stack`, `architecture`, `adr`) 
 
 ## Completion record
 
-_To be filled by the agent._
+**Proof**
+
+- S02-AC-1: pass. `docs.test.mjs`: "every template validates as written", "filled fixtures validate with no errors", one test per invalid fixture in `fixtures/v2/docs/invalid/` asserting exactly the expected code.
+- S02-AC-2: pass. "forbidden PRD headings name the target document".
+- S02-AC-3: pass. "epic parsing returns IDs, order and dependencies", "cycle, unknown reference and renumbered ID are detected".
+- S02-AC-4: pass. "requiredSet follows the table", "a poc without architecture passes, an mvp without it fails", CLI test for `cp docs check --release rel --json`.
+- S02-AC-5: pass. "editing an accepted document flips changedSinceAccepted; editing status does not".
+- S02-AC-6: pass. "resolveDocRef resolves slugs and IDs and reports misses".
+- The S00 note is enforced: `status: accepted` without a valid `accepted_revision` gives `accepted-revision-missing` (fixture `prd-accepted-no-revision.md`).
+
+**Deviations:** `doc-frontmatter.schema.json` gained the §4.5 stack fields (`starter_id`, `project_name`, `package_manager`, `custom_starter`, `hints`, `prd_revision`, `release_revision`; both revisions match `sha256:<64 hex>`) as optional top-level properties, not an if/then branch, because the harness validator (`lib/schema.mjs`) has no if/then. `validateDoc` rejects them outside `doc: stack`. Contracts §4.3 and §4.5 name the fields.
+
+**Decisions (implementation choices)**
+
+- Exact section headings (architecture lists contents, not headings). PRD: Vision, Problem, Users and Personas, Goals, [Product Principles], Non-Goals, [Releases], [Open Questions]; `prd-poc.md` and `releaseKind: poc` require only Vision, Problem, Users and Personas, Goals, Non-Goals. Release: Goal, Success Criteria, Epics, Out of Scope, [Constraints and Assumptions], Exit Criteria, [Related Documents]. NFR: Requirements (with `### NFR-n · title` blocks holding `Category:`, `Target:`, `Scope:`). Stack: Stack, Why this stack, Alternatives Considered. Architecture: Context, Components, Data Model, Integrations, Cross-Cutting Concerns, [Conventions], Risks. ADR: Context, Options, Decision, Consequences, Status. Brackets mean optional. Extra headings are allowed (except forbidden PRD ones).
+- `requiredSet` returns `required | optional | reuse` per document. `reuse` (kind `release`) is validated when present and never reported missing, because a project that began with a poc may lack an nfr. The backlog row is not checked here (S03).
+- `cp docs check`: `ok` depends on errors and missing documents only. `notAccepted` (draft or changed-since-accepted, required documents and release docs) is informational for the freeze (S04). Without `--release` it validates every document present.
+- The release kind comes from the release document's `kind`, else the release ID when it is `poc`/`mvp`, else `release`.
+- A renumbered epic is one whose title now appears under a different ID than in `ctx.previous` (text of the last accepted revision). Dropping an epic is not flagged.
+- `docRevision` masks `status` and `accepted_revision` in the frontmatter, then applies the v1 `revisionHash`. `docRevisionOfText` and `changedSinceAccepted(text)` are exported too.
+- `resolveDocRef(ref, root)` tries `context/product/<path>` then `context/<path>`. The anchor matches a GitHub slug or the leading ID of a heading (`#e-2`, `#nfr-4`). `..` and absolute paths are refused.
+- `validateDoc` validates frontmatter with `doc-frontmatter.schema.json` (history shape, date pattern, `superseded_by`, revision patterns) and keeps the semantic checks in code (accepted needs `accepted_revision`, kind rules, stack-only fields). A literal `release: <release-id>` template placeholder is a warning (`release-placeholder`), not an error. ADR numbering is checked in `cmdDocsCheck` (across files).
+- Epic cycle detection reuses `blocksCycle` from `roadmap.mjs`.
+
+- Stack `## Why this stack` must be nonempty with comments stripped and at most 250 words (`why-empty`, `why-too-long`); the stack template carries `# TODO` there, like the NFR template, so it validates as written.
+- A `.md` file in the ADR directory that does not match `ADR-nnnn-<slug>.md` is reported as `adr-numbering` (reused, no new code) via `strayAdrFiles`.
+- "reuse" documents (`requiredSet`) are validated only when present and are never reported missing.
+
+**Notes for later stages**
+
+- S03: `parseRelease(text).epics` gives `{id, title, outcome, capabilities, dependsOn, order}`; use `resolveDocRef(ref, root)` for `doc_refs`. Ticket refs like `releases/mvp.md#e-2` resolve.
+- S04: skills copy `harness/templates/docs/*.md`; the release template's `release:` placeholder must be replaced. At acceptance write `accepted_revision = docRevisionOfText(text)`. Freeze should refuse while `notAccepted` is non-empty.
+- S06: pin documents with `docRevision(path)`.
+- `cp docs check` exits 13 (reject) on problems; with `--json` the result object is always on stdout.

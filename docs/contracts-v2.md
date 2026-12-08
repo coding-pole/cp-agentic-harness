@@ -172,7 +172,7 @@ history:                         # newest last, at least one entry
   - { version: 3, date: 2026-12-08, change: "…", by_change: "<change-id or planning:<release>>", adrs: [] }
 ```
 
-Extra fields: `release` and `kind` (`poc | mvp | release`) on a release document; `adr_status` (`proposed | accepted | superseded-by`) and `superseded_by` (`ADR-nnnn`) on an ADR. The `status` field is the acceptance status. An ADR's own lifecycle is `adr_status`. A document edited after acceptance (its bytes differ from `accepted_revision`) is **changed since accepted** and needs acceptance again before the freeze. A rule the schema can't express, `status: accepted` needs a non-null `accepted_revision`, is enforced by the document validator (S02).
+Extra fields: `release` and `kind` (`poc | mvp | release`) on a release document; `adr_status` (`proposed | accepted | superseded-by`) and `superseded_by` (`ADR-nnnn`) on an ADR; on a stack document the §4.5 fields (`starter_id`, `project_name`, `package_manager`, `custom_starter`, `hints`, `prd_revision`, `release_revision`). The `status` field is the acceptance status. An ADR's own lifecycle is `adr_status`. A document edited after acceptance (its bytes differ from `accepted_revision`) is **changed since accepted** and needs acceptance again before the freeze. A rule the schema can't express, `status: accepted` needs a non-null `accepted_revision`, is enforced by the document validator (S02), which also validates the frontmatter through the schema and allows the stack fields only in a stack document.
 
 **Content rules (R-4, R-7, R-12).**
 
@@ -214,7 +214,7 @@ Unchanged from [v1 §4.4](contracts.md#44--plan-progress). The plan also cites t
 
 ### 4.5 · Tech stack document
 
-`context/tech/stack.md` replaces `context/foundation/tech-stack.md`. Its frontmatter is the §4.3 frontmatter plus the v1 §4.5 fields (`starter_id`, `project_name`, `package_manager`, `hints`, and the rest), except `prd_sha256`, which is now `prd_revision` and `release_revision`: the sha256 of the accepted `prd.md` and release document it was chosen against. The nonempty `## Why this stack` section of at most 250 words stays. The rest of v1 §4.5 applies.
+`context/tech/stack.md` replaces `context/foundation/tech-stack.md`. Its frontmatter is the §4.3 frontmatter plus the v1 §4.5 fields (`starter_id`, `project_name`, `package_manager`, `custom_starter`, `hints`), except `prd_sha256`, which is now `prd_revision` and `release_revision`: the sha256 (pattern `sha256:<64 hex>`) of the accepted `prd.md` and release document it was chosen against. The nonempty `## Why this stack` section of at most 250 words stays. The rest of v1 §4.5 applies.
 
 ### 4.6 · Ticket v2
 

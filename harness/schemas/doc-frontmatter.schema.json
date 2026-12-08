@@ -1,6 +1,6 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
-  "title": "Document frontmatter for product and tech documents (Contracts v2 §4.3)",
+  "title": "Document frontmatter for product and tech documents (Contracts v2 \u00a74.3)",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -101,6 +101,45 @@
     "superseded_by": {
       "type": "string",
       "pattern": "^ADR-[0-9]{4}$"
+    },
+    "starter_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "project_name": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$"
+    },
+    "package_manager": {
+      "type": "string",
+      "minLength": 1
+    },
+    "custom_starter": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "docs_url"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "docs_url": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "hints": {
+      "type": "object"
+    },
+    "prd_revision": {
+      "$ref": "#/definitions/sha256"
+    },
+    "release_revision": {
+      "$ref": "#/definitions/sha256"
     }
   },
   "definitions": {
@@ -112,5 +151,6 @@
       "type": "string",
       "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$"
     }
-  }
+  },
+  "$comment": "The stack fields (starter_id, project_name, package_manager, custom_starter, hints, prd_revision, release_revision) are valid only for doc: stack; validateDoc enforces that, because the harness validator has no if/then."
 }

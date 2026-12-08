@@ -39,7 +39,7 @@ const CASES = {
     "invalid-stage": /stage: must be one of/, "invalid-doc-status": /status: must be one of/, "invalid-question-id": /openQuestions\[0\]: must match/ } },
   "doc-frontmatter": { dir: "doc-frontmatter", invalid: {
     "invalid-doc-kind": /doc: must be one of/, "invalid-version-zero": /version: must be >= 1/,
-    "invalid-no-history": /missing required field "history"/, "invalid-bad-revision": /accepted_revision: does not match any allowed shape/ } },
+    "invalid-no-history": /missing required field "history"/, "invalid-bad-prd-revision": /prd_revision: must match/, "invalid-bad-revision": /accepted_revision: does not match any allowed shape/ } },
   "doc-change": { dir: "doc-change", invalid: {
     "invalid-id": /id: must match/, "invalid-target-outside-docs": /target: must match/, "invalid-no-justification": /missing required field "level_justification"/ } },
   action: { dir: "action", invalid: {
