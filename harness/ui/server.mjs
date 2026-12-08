@@ -1,6 +1,7 @@
 import { createServer } from 'node:http';
 import { readFile, realpath, stat } from 'node:fs/promises';
 import { basename, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { listChanges, readChange, readRoadmap } from './data/index.mjs';
 import { listDocuments, readDocument, listWorktrees, readWorktree, worktreeId } from './adapters/index.mjs';
 
@@ -24,12 +25,12 @@ function json(res, value, status = 200) {
 const notFound = res => json(res, { error: 'Workspace item was not found.' }, 404);
 const publicDocument = ({ changeId, ...entry }) => entry;
 
-function routes(root) {
+function routes(root, initialWorktreeId) {
   return async (segments, res) => {
     const [api, resource, id, mode] = segments;
     if (api !== 'api' || segments.length > 4 || segments.some(segment => !segment)) return notFound(res);
     if (resource === 'roadmap' && !id && !mode) return json(res, await readRoadmap(root));
-    if (resource === 'project' && !id && !mode) return json(res, { name: basename(root), root });
+    if (resource === 'project' && !id && !mode) return json(res, { name: basename(root), root, initialWorktreeId });
     if (!['changes', 'documents', 'worktrees'].includes(resource)) return notFound(res);
 
     if (resource === 'changes' && !mode && id) {
@@ -65,14 +66,8 @@ function routes(root) {
   };
 }
 
-async function main() {
-  const args = process.argv.slice(2);
-  if (args.length !== 2 || args[0] !== '--root' || !args[1]) {
-    throw new Error('Usage: npm run workspace -- --root <primary-checkout>');
-  }
-  const root = await realpath(args[1]);
-  if (!(await stat(root)).isDirectory()) throw new Error('Workspace root must be a directory.');
-  const route = routes(root);
+export async function startServer({ root, port = 0, initialWorktreeId = null }) {
+  const route = routes(root, initialWorktreeId ?? null);
   const server = createServer(async (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -105,12 +100,36 @@ async function main() {
       return json(res, { error: 'Unable to read this workspace item.' }, 500);
     }
   });
-  server.listen(0, host, () => {
-    console.log(`http://${host}:${server.address().port}`);
+  await new Promise((resolveListen, rejectListen) => {
+    server.once('error', rejectListen);
+    server.listen(port, host, () => {
+      server.off('error', rejectListen);
+      resolveListen();
+    });
   });
+  return {
+    url: `http://${host}:${server.address().port}`,
+    close: () => new Promise(done => {
+      server.close(() => done());
+      server.closeIdleConnections?.();
+    }),
+  };
 }
 
-main().catch(error => {
-  console.error(error.message);
-  process.exitCode = 1;
-});
+async function main() {
+  const args = process.argv.slice(2);
+  if (args.length !== 2 || args[0] !== '--root' || !args[1]) {
+    throw new Error('Usage: npm run workspace -- --root <primary-checkout>');
+  }
+  const root = await realpath(args[1]);
+  if (!(await stat(root)).isDirectory()) throw new Error('Workspace root must be a directory.');
+  const { url } = await startServer({ root, port: 0, initialWorktreeId: null });
+  console.log(url);
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  main().catch(error => {
+    console.error(error.message);
+    process.exitCode = 1;
+  });
+}

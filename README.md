@@ -20,7 +20,7 @@ npm run workspace -- --root /path/to/primary-checkout
 
 Open the loopback URL printed in your terminal. The workspace reads the selected project's changes, roadmap, documentation, and registered Git worktrees. It shows recorded decisions and evidence without advancing runs or changing files. Stop the server with Ctrl+C.
 
-Run `npm run test:workspace` for the workspace checks. To include the Chromium walkthrough, set `WORKSPACE_PLAYWRIGHT_MODULE` to an installed Playwright module and optionally set `WORKSPACE_CHROME` to a Chrome executable.
+Run `npm run test:ui` for the workspace checks. To include the Chromium walkthrough, set `WORKSPACE_PLAYWRIGHT_MODULE` to an installed Playwright module and optionally set `WORKSPACE_CHROME` to a Chrome executable.
 
 ### Workspace demo
 
@@ -28,7 +28,7 @@ The screenshots use the temporary Order Desk test fixture. To reproduce the demo
 
 ```sh
 demo_root=$(mktemp -d)
-node --input-type=module -e 'import { createFixture } from "./workspace/test/fixture.mjs"; await createFixture(process.argv[1])' "$demo_root"
+node --input-type=module -e 'import { createFixture } from "./harness/ui/test/fixture.mjs"; await createFixture(process.argv[1])' "$demo_root"
 npm run workspace -- --root "$demo_root/project"
 ```
 

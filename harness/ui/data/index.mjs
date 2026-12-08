@@ -2,13 +2,13 @@ import { realpath } from "node:fs/promises";
 import { isAbsolute, relative, resolve, sep } from "node:path";
 import { parseAcceptance, parseDependencies, parseFrontmatter, parsePlanMapping, section, text, json, exists } from "./parse.mjs";
 import { worktreeId as makeWorktreeId } from "../adapters/index.mjs";
-import { parseRoadmap, roadmapSnapshot, validateRoadmapText } from "../../harness/lib/roadmap.mjs";
-import { chooseRun, evaluateRoadmapCandidates } from "../../skills/cp-queue/scripts/roadmap-candidates.mjs";
+import { parseRoadmap, roadmapSnapshot, validateRoadmapText } from "../../lib/roadmap.mjs";
+import { chooseRun, evaluateRoadmapCandidates } from "./roadmap-candidates.mjs";
 import { readProjectFile, listProjectDirectory } from "../files.mjs";
 import { execFileSync } from "node:child_process";
-import { revisionHash } from "../../harness/lib/util.mjs";
-import { planRevisionHash, parseReview } from "../../harness/lib/markdown.mjs";
-import { parseYaml } from "../../harness/lib/yaml.mjs";
+import { revisionHash } from "../../lib/util.mjs";
+import { planRevisionHash, parseReview } from "../../lib/markdown.mjs";
+import { parseYaml } from "../../lib/yaml.mjs";
 
 const CHANGES = "context/changes";
 const ROADMAP = "context/foundation/roadmap.md";

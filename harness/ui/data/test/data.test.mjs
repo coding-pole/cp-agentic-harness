@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { revisionHash } from "../../../harness/lib/util.mjs";
+import { revisionHash } from "../../../lib/util.mjs";
 import { createFixture, git, write } from "../../test/fixture.mjs";
 import { listChanges, readChange, readRoadmap } from "../index.mjs";
 

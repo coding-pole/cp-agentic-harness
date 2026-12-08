@@ -1,10 +1,10 @@
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, realpathSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { profileYaml, roadmapText } from '../../harness/test/helpers.mjs';
-import { revisionHash } from '../../harness/lib/util.mjs';
-import { planRevisionHash } from '../../harness/lib/markdown.mjs';
-import { codeTreeHash } from '../../harness/lib/git.mjs';
+import { profileYaml, roadmapText } from '../../test/helpers.mjs';
+import { revisionHash } from '../../lib/util.mjs';
+import { planRevisionHash } from '../../lib/markdown.mjs';
+import { codeTreeHash } from '../../lib/git.mjs';
 
 export const git = (root, ...args) => execFileSync('git', ['--no-optional-locks', ...args], {
   cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'],

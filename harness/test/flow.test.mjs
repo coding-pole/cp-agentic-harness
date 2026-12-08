@@ -893,6 +893,36 @@ test("install.mjs vendors the runner into .cp/harness and the vendored copy runs
   assert.equal(execFileSync(process.execPath, [src, fx.repo], { encoding: "utf8" }).includes("already installed"), true);
 }));
 
+test("install.mjs copies ui without tests, records uiHash, and reinstalls on a UI-only change", withFixture(async (fx) => {
+  const { execFileSync } = await import("node:child_process");
+  const { fileURLToPath } = await import("node:url");
+  const { runnerHash, uiHash } = await import("../lib/state.mjs");
+  const src = fileURLToPath(new URL("../install.mjs", import.meta.url));
+  execFileSync(process.execPath, [src, fx.repo], { encoding: "utf8" });
+  assert.ok(existsSync(join(fx.repo, ".cp/harness/ui/server.mjs")));
+  assert.equal(existsSync(join(fx.repo, ".cp/harness/ui/test")), false);
+  assert.equal(existsSync(join(fx.repo, ".cp/harness/ui/data/test")), false);
+  const vf = join(fx.repo, ".cp/harness/VERSION.json");
+  const v = JSON.parse(readFileSync(vf, "utf8"));
+  assert.equal(v.uiHash, uiHash());
+  assert.equal(v.hash, runnerHash(), "runner hash is independent of ui/");
+  // simulate an older/different UI install: same runner hash, other uiHash
+  writeFileSync(vf, JSON.stringify({ ...v, uiHash: "sha256:stale" }));
+  const out = execFileSync(process.execPath, [src, fx.repo], { encoding: "utf8" });
+  assert.match(out, /installed cp/);
+  assert.equal(JSON.parse(readFileSync(vf, "utf8")).uiHash, uiHash());
+  // a VERSION.json without uiHash (older install) also reinstalls without --force
+  const { uiHash: _drop, ...old } = JSON.parse(readFileSync(vf, "utf8"));
+  writeFileSync(vf, JSON.stringify(old));
+  execFileSync(process.execPath, [src, fx.repo], { encoding: "utf8" });
+  assert.equal(JSON.parse(readFileSync(vf, "utf8")).uiHash, uiHash());
+}));
+
+test("runnerHash covers only bin, lib and schemas", () => {
+  const body = readFileSync(new URL("../lib/state.mjs", import.meta.url), "utf8");
+  assert.match(body, /for \(const sub of \["bin", "lib", "schemas"\]\)/);
+});
+
 test("research starts only in planning or research", withFixture((fx) => {
   ok(cp(fx, ["new", ID, "--source", "ticket:LIN-123"]));
   for (const s of ["research"]) {

@@ -4,11 +4,11 @@
 // can never change it. Usage: node install.mjs <target-repo> [--force]
 // (--agent-guard is retired and ignored: the agent relays human decisions with cp decide, so no agent guard is set.)
 import { existsSync, readFileSync, readdirSync, cpSync, rmSync, mkdirSync, copyFileSync } from "node:fs";
-import { join, dirname, resolve } from "node:path";
+import { join, dirname, resolve, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { execFileSync } from "node:child_process";
 import { atomicWriteJson, nowIso } from "./lib/util.mjs";
-import { runnerHash, RUNNER_VERSION } from "./lib/state.mjs";
+import { runnerHash, uiHash as computeUiHash, RUNNER_VERSION } from "./lib/state.mjs";
 
 const SRC = dirname(fileURLToPath(import.meta.url));
 const args = process.argv.slice(2);
@@ -32,20 +32,22 @@ try {
 const dest = join(top, ".cp", "harness");
 const versionFile = join(dest, "VERSION.json");
 const hash = runnerHash();
+const uiHash = computeUiHash();
 const guardNote = agentGuard ? "\n  --agent-guard is retired and ignored: the agent relays human decisions with cp decide (no CP_AGENT_SESSION guard)" : "";
 
 if (existsSync(versionFile)) {
   const cur = JSON.parse(readFileSync(versionFile, "utf8"));
-  if (cur.hash === hash) {
+  if (cur.hash === hash && cur.uiHash === uiHash) {
     process.stdout.write(`cp ${RUNNER_VERSION} already installed at ${dest} (${hash.slice(7, 19)})${guardNote}\n`);
     process.exit(0);
   }
-  if (!force) fail(`a different runner is installed (${cur.version} ${String(cur.hash).slice(7, 19)} → ${RUNNER_VERSION} ${hash.slice(7, 19)}). Re-run with --force to replace it; runs keep the runner hash they started with in run.json.`);
+  if (cur.hash !== hash && !force) fail(`a different runner is installed (${cur.version} ${String(cur.hash).slice(7, 19)} → ${RUNNER_VERSION} ${hash.slice(7, 19)}). Re-run with --force to replace it; runs keep the runner hash they started with in run.json.`);
 }
 rmSync(dest, { recursive: true, force: true });
 mkdirSync(dest, { recursive: true });
 for (const sub of ["bin", "lib", "schemas", "templates"]) cpSync(join(SRC, sub), join(dest, sub), { recursive: true });
-atomicWriteJson(versionFile, { version: RUNNER_VERSION, hash, installedAt: nowIso(), workflow: "cp-workflow@1" });
+cpSync(join(SRC, "ui"), join(dest, "ui"), { recursive: true, filter: (p) => !relative(join(SRC, "ui"), p).split(sep).includes("test") });
+atomicWriteJson(versionFile, { version: RUNNER_VERSION, hash, uiHash, installedAt: nowIso(), workflow: "cp-workflow@1" });
 const profile = join(top, ".cp", "repository-profile.yaml");
 let profileNote = "";
 if (!existsSync(profile)) {

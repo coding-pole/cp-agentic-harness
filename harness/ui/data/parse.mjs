@@ -1,5 +1,5 @@
 import { relative, resolve, sep } from "node:path";
-import { AC_LINE, parseAcceptanceMapping, parseFrontmatter as frontmatter, parseTicket } from "../../harness/lib/markdown.mjs";
+import { AC_LINE, parseAcceptanceMapping, parseFrontmatter as frontmatter, parseTicket } from "../../lib/markdown.mjs";
 import { readProjectFile } from "../files.mjs";
 
 export const relPath = (root, path) => relative(root, path).split(sep).join("/");

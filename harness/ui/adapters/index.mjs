@@ -4,7 +4,7 @@ import { lstat, realpath } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { readProjectFile, listProjectDirectory } from '../files.mjs';
-import { revisionHash } from '../../harness/lib/util.mjs';
+import { revisionHash } from '../../lib/util.mjs';
 
 const execFileAsync = promisify(execFile);
 const TEXT_LIMIT = 256 * 1024;
