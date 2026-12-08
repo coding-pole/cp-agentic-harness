@@ -30,12 +30,12 @@ node .cp/harness/bin/cp.mjs ui --sample    # from the harness checkout: node har
 
 The screenshots use the temporary Order Desk sample project. It is built in a temporary directory and removed on exit. Open the printed URL. In **Changes**, find the receipt-format decision under **Needs attention** and open the `delivery` change. The change shows who owns the decision, what clears it, and which work depends on it.
 
-![Changes view showing the operator decision and a separate CI wait](docs/workspace-screenshots/changes.png)
+![Changes view showing the operator decision and a separate CI wait](docs/ui-screenshots/changes.png)
 
-1. Open the **delivery** change to inspect its blocker and dependencies. Under **Acceptance**, follow the approved requirements, plan, and evidence links. Expand the failed attempt and retry under **Run history**. [Change detail](docs/workspace-screenshots/change-detail.png) · [Acceptance evidence](docs/workspace-screenshots/acceptance.png) · [Run history](docs/workspace-screenshots/run-history.png)
-2. Go to **Roadmap → Ready to start**. The eligible **Cancelled orders list** slice has no ticket, and overall progress still shows one of four slices complete. [Filtered roadmap](docs/workspace-screenshots/roadmap.png)
-3. From **delivery**, open the approved PRD and choose **Compare with counterpart** to see how the shared requirements changed. [PRD comparison](docs/workspace-screenshots/requirements-comparison.png)
-4. Follow **View file changes** from **delivery** to its linked worktree. Check **File status**, **Staged diff**, and **Unstaged diff**. Switch to the primary checkout to see how its state differs. [Worktree status](docs/workspace-screenshots/git-status.png) · [Staged diff](docs/workspace-screenshots/staged-diff.png)
+1. Open the **delivery** change to inspect its blocker and dependencies. Under **Acceptance**, follow the approved requirements, plan, and evidence links. Expand the failed attempt and retry under **Run history**. [Change detail](docs/ui-screenshots/change-detail.png) · [Acceptance evidence](docs/ui-screenshots/acceptance.png) · [Run history](docs/ui-screenshots/run-history.png)
+2. Go to **Roadmap → Ready to start**. The eligible **Cancelled orders list** slice has no ticket, and overall progress still shows one of four slices complete. [Filtered roadmap](docs/ui-screenshots/roadmap.png)
+3. From **delivery**, open the approved PRD and choose **Compare with counterpart** to see how the shared requirements changed. [PRD comparison](docs/ui-screenshots/requirements-comparison.png)
+4. Follow **View file changes** from **delivery** to its linked worktree. Check **File status**, **Staged diff**, and **Unstaged diff**. Switch to the primary checkout to see how its state differs. [Worktree status](docs/ui-screenshots/git-status.png) · [Staged diff](docs/ui-screenshots/staged-diff.png)
 
 ## Why
 

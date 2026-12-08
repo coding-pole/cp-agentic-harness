@@ -20,7 +20,7 @@ const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR
 
 export async function createFixture(directory) {
   const base = realpathSync(directory);
-  const root = join(base, 'project');
+  const root = join(base, 'order-desk');
   const worktree = join(base, 'delivery-tree');
   const missingWorktree = join(base, 'ci-tree');
   mkdirSync(root);
