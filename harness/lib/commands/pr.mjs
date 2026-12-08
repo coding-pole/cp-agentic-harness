@@ -224,6 +224,22 @@ function prStep(ctx, ad, profile, { repo, branch, base, head }) {
   return { number, url, adopted };
 }
 
+/** The first-push target the human authorizes: repository, base branch and run branch. Null when the profile cannot name it yet. */
+export function publishTarget(ctx) {
+  try {
+    const repository = loadProfile(ctx, { requirePinned: false }).profile?.repository?.id;
+    const base = ctx.run.repository.baseBranch, branch = ctx.run.worktree.branch;
+    return repository && base && branch ? { repository, base, branch } : null;
+  } catch {
+    return null;
+  }
+}
+
+/** True when an approved `publish` record names exactly this repository, base and branch (S01-AC-4). */
+export function publishApproved(ctx, target = publishTarget(ctx)) {
+  return Boolean(target) && ctx.approvals().some((a) => a.subject === "publish" && a.decision === "approved" && a.repository === target.repository && a.base === target.base && a.branch === target.branch);
+}
+
 export function cmdPublish(ctx) {
   assertEnabled(ctx.root, ctx.id);
   const r = ctx.run;
@@ -232,6 +248,17 @@ export function cmdPublish(ctx) {
   if (open && !["push", "pr"].includes(open.kind)) throw reject("attempt-open", `attempt ${open.id} is unfinished`);
   if (r.status === "blocked") throw reject("blocked", `${r.blocker.code}: ${r.blocker.clearedBy}`);
   const profile = loadProfile(ctx).profile;
+  // The first push needs the human's recorded authorization for this repository, base and branch. Later pushes of the same PR need none.
+  if (!open && !r.pr.number) {
+    const target = { repository: profile.repository.id, base: r.repository.baseBranch, branch: r.worktree.branch };
+    if (!publishApproved(ctx, target)) {
+      throw reject("publish-authorization-required", `the first push of ${target.branch} to ${target.repository} (base ${target.base}) needs the user's recorded authorization`, {
+        next: `ask the user, then record the answer: cp decision ${ctx.id}`,
+        say: "The first push has not been authorized yet. The change stays local until the user says yes.",
+        fix: "Ask the user to authorize publishing, naming the repository, the base branch and the branch, then record the answer.",
+      });
+    }
+  }
   const wt = worktreePath(ctx);
   const head = G.headSha(wt);
   // Decision G4: the pushed head carries the verified code tree, with only CP-Context commits after it.

@@ -85,7 +85,15 @@ const tool = (fx, ...args) => run(SCRIPT, fx, args);
 const impl = (fx, ...args) => run(IMPLEMENT, fx, args);
 
 /** The operator's (human) runner commands, each in a fresh process, with the fake GitHub adapter. */
+/** The first `publish` needs the human's recorded authorization (S01); record it as the conversation would, then publish. */
 function cp(fx, args, env = {}) {
+  if (args[0] === "publish") {
+    const d = cpRaw(fx, ["decision", args[1]], env).out?.decision;
+    if (d?.subject === "publish") cpRaw(fx, ["decide", args[1], "--key", d.key, "--response", "approve"], env);
+  }
+  return cpRaw(fx, args, env);
+}
+function cpRaw(fx, args, env = {}) {
   const r = spawnSync("node", [".cp/harness/bin/cp.mjs", ...args, "--json"], {
     cwd: fx.repo, encoding: "utf8", env: { ...CHILD_ENV, CP_APPROVAL_NONINTERACTIVE: "1", CP_AGENT_SESSION: "", CP_ADAPTER: "fake", CP_FAKE_STATE: fx.fake, ...env },
   });

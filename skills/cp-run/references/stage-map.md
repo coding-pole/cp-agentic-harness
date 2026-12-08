@@ -1,8 +1,8 @@
 # cp-run stage map (cp-workflow@1)
 
-Read the run with `cp status <id> --json` and `cp decision <id> --json` first. A pending decision always comes first (SKILL.md §5). An open attempt comes next (SKILL.md §4.3). This table covers the rest.
+`cp advance <id>` does the work this table describes: it runs every runner-owned step (gates, checkpoint, verify, publish, CI, QA environment, ready) and returns the one action the run waits on (SKILL.md §4). Use this table to understand what a stage and a blocker mean, and what the commands in the Action column stand for. A pending decision always comes first (SKILL.md §5). The first push is the `publish` decision.
 
-When the table and the runner's `next` disagree, follow the runner's `next`. It knows about routes this table summarizes (product gaps, PRD changes, re-shaping).
+When the table and the action disagree, follow the action. It knows about routes this table summarizes (product gaps, PRD changes, re-shaping).
 
 | Stage | Status / blocker | Action | Continue on your own? |
 | --- | --- | --- | --- |

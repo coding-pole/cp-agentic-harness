@@ -13,6 +13,7 @@ import { cmdDecision, cmdDecide } from "../lib/commands/decision.mjs";
 import { revisionLines } from "../lib/revision-summary.mjs";
 import { cmdRevise } from "../lib/commands/revise.mjs";
 import { cmdUi } from "../lib/commands/ui.mjs";
+import { cmdNext, cmdAdvance, cmdAttempt, decorate } from "../lib/commands/advance.mjs";
 
 const BOOLEAN = new Set(["reject", "ticket-only", "manual", "abandon", "clear", "json", "help", "amend", "dry-run", "agent", "open", "sample"]);
 
@@ -35,6 +36,9 @@ const USAGE = `cp ${RUNNER_VERSION} — gate runner for cp-workflow@1
 
   cp new <id> --source ticket:<ref>|spec:<path>|idea:<text> [--title T] [--repo owner/repo]
   cp light <id> --kind tweak|rename|ui|test --reason "<why the scope and verification are clear>"
+  cp next <id>                           the one action the run waits on (skill, decision, wait, operator, done)
+  cp advance <id>                        run every runner-owned step allowed now, then return the action it stopped at
+  cp attempt <id> <step> [P<N>|R<n>]     a stage skill opens its own attempt (idempotent; same checks as cp start)
   cp status <id>                         cp hash <id> <path>
   cp start <id> plan --amend             draft a plan amendment for deferred feedback items (D-10)
   cp start <id> <step> [P<N>]            steps: shape prd roadmap ticket research plan plan-review implement tdd impl-review qa
@@ -65,6 +69,9 @@ async function dispatch(cmd, pos, opts) {
   switch (cmd) {
     case "new": return cmdNew(root, id, opts);
     case "light": { const ctx = load(); assertEnabled(root, id); return cmdLight(ctx, opts); }
+    case "next": return cmdNext(load());
+    case "advance": return cmdAdvance(load());
+    case "attempt": return cmdAttempt(load(), pos[1], pos[2], opts);
     case "status": return cmdStatus(load());
     case "hash": return cmdHash(load(), pos[1]);
     case "start": return cmdStart(load(), pos[1], pos[2], opts);
@@ -103,8 +110,14 @@ import { assertEnabled } from "../lib/state.mjs";
 import { qaStatesLine } from "../lib/markdown.mjs";
 
 function print(out, opts, ctxState) {
+  // cp next and cp advance return the action object itself (schemas/action.schema.json).
+  if (out.action) {
+    if (opts.json || process.env.CP_JSON === "1") process.stdout.write(JSON.stringify(out.action) + "\n");
+    else process.stdout.write([out.action.say, ...(out.action.did || []).map((l) => `  - ${l}`), `  kind: ${out.action.kind}`].join("\n") + "\n");
+    return;
+  }
   if (opts.json || process.env.CP_JSON === "1") {
-    process.stdout.write(JSON.stringify({ ...out, ...ctxState }) + "\n");
+    process.stdout.write(JSON.stringify({ ...decorate(out, ctxState), ...ctxState }) + "\n");
     return;
   }
   const icon = { pass: "✔", wait: "…", return: "↩", block: "✖", reject: "⛔", usage: "?", error: "!" }[out.result] || "·";
@@ -134,7 +147,7 @@ async function main() {
     if (!(e instanceof CpError)) {
       out = { gate: cmd, result: "error", code: "internal", message: e.stack || String(e), reasons: [] };
     } else {
-      out = { gate: cmd, result: e.result, code: e.code, message: e.message, reasons: e.extra.reasons || [], next: e.extra.next || null };
+      out = { gate: cmd, result: e.result, code: e.code, message: e.message, reasons: e.extra.reasons || [], next: e.extra.next || null, ...(e.extra.say ? { say: e.extra.say } : {}), ...(e.extra.fix ? { fix: e.extra.fix } : {}) };
     }
   }
   let state = {};
@@ -145,7 +158,7 @@ async function main() {
     }
   } catch {}
   print(out, opts, state);
-  process.exit(EXIT[out.result] ?? 1);
+  process.exit(out.action ? 0 : (EXIT[out.result] ?? 1));
 }
 
 main();

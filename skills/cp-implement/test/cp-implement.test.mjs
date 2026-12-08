@@ -70,7 +70,15 @@ function tool(fx, ...args) {
 }
 
 /** The operator's (human) runner commands, each in a fresh process. */
+/** The first `publish` needs the human's recorded authorization (S01); record it as the conversation would, then publish. */
 function cp(fx, ...args) {
+  if (args[0] === "publish") {
+    const d = cpRaw(fx, "decision", args[1]).out?.decision;
+    if (d?.subject === "publish") cpRaw(fx, "decide", args[1], "--key", d.key, "--response", "approve");
+  }
+  return cpRaw(fx, ...args);
+}
+function cpRaw(fx, ...args) {
   const r = spawnSync("node", [".cp/harness/bin/cp.mjs", ...args, "--json"], {
     cwd: fx.repo, encoding: "utf8", env: { ...CHILD_ENV, CP_APPROVAL_NONINTERACTIVE: "1", CP_AGENT_SESSION: "", CP_ADAPTER: "fake", CP_FAKE_STATE: join(fx.base, "fake-remote.json") },
   });

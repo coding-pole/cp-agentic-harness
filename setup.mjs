@@ -84,20 +84,61 @@ function resolveAgents(requested, top) {
   return Object.keys(AGENTS).filter((k) => AGENTS[k].detect.some((p) => existsSync(join(top, p))));
 }
 
-/** A content hash of a skill directory as setup installs it (the test/ folder excluded). */
-function treeHash(dir) {
-  const h = createHash("sha256");
+/** Skill-independent references every installed skill carries (skills/_shared/references/*, e.g. runner.md). */
+const SHARED_REFS = join(SKILLS_SRC, "_shared", "references");
+
+/** Every file of one installed skill as [relative path, source file]: the skill's own files (test/ excluded) plus the shared references. */
+function skillFiles(dir) {
+  const files = new Map();
   const walk = (d, rel) => {
     for (const name of readdirSync(d).sort()) {
       const p = join(d, name);
       if (skipped(dir, p)) continue;
       const r = rel ? `${rel}/${name}` : name;
       if (statSync(p).isDirectory()) walk(p, r);
-      else h.update(`${r}\0`).update(readFileSync(p)).update("\0");
+      else files.set(r, p);
     }
   };
   walk(dir, "");
+  if (existsSync(SHARED_REFS)) {
+    for (const name of readdirSync(SHARED_REFS).sort()) {
+      const p = join(SHARED_REFS, name);
+      if (name !== ".DS_Store" && statSync(p).isFile()) files.set(`references/${name}`, p);
+    }
+  }
+  return files;
+}
+
+/** A content hash of a skill as setup installs it (the test/ folder excluded, shared references included). */
+function treeHash(dir, installed = false) {
+  const h = createHash("sha256");
+  const files = installed ? installedFiles(dir) : skillFiles(dir);
+  for (const r of [...files.keys()].sort()) h.update(`${r}\0`).update(readFileSync(files.get(r))).update("\0");
   return h.digest("hex");
+}
+
+/** The files of an already installed skill directory (nothing is skipped or added). */
+function installedFiles(dir) {
+  const files = new Map();
+  const walk = (d, rel) => {
+    for (const name of readdirSync(d).sort()) {
+      const p = join(d, name);
+      const r = rel ? `${rel}/${name}` : name;
+      if (statSync(p).isDirectory()) walk(p, r);
+      else files.set(r, p);
+    }
+  };
+  walk(dir, "");
+  return files;
+}
+
+/** Copy one skill: its own files plus the shared references, as real files. */
+function placeSkill(from, to) {
+  for (const [rel, src] of skillFiles(from)) {
+    const dest = join(to, rel);
+    mkdirSync(dirname(dest), { recursive: true });
+    cpSync(src, dest);
+  }
 }
 
 const isLink = (p) => { try { return lstatSync(p).isSymbolicLink(); } catch { return false; } };
@@ -124,14 +165,14 @@ function installSkills(top, skillsDir, { link, force }) {
     if (exists(to)) {
       const same = link
         ? isLink(to) && resolve(dirname(to), readlinkSync(to)) === from
-        : !isLink(to) && statSync(to).isDirectory() && treeHash(to) === treeHash(from);
+        : !isLink(to) && statSync(to).isDirectory() && treeHash(to, true) === treeHash(from);
       if (same) { result.unchanged.push(name); continue; }
       if (!force) { result.conflicts.push(name); continue; }
       rmSync(to, { recursive: true, force: true });
       result.updated.push(name);
     } else result.installed.push(name);
-    if (link) symlinkSync(from, to, "dir");
-    else cpSync(from, to, { recursive: true, filter: (s) => !skipped(from, s) });
+    if (link) symlinkSync(from, to, "dir"); // each skill's references/runner.md is a relative symlink to _shared, so it resolves through the link
+    else placeSkill(from, to);
   }
   return { dir: rel.split(sep).join("/"), ...result };
 }

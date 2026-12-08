@@ -34,7 +34,8 @@
         "research",
         "budget-override",
         "scope-extension",
-        "amendment"
+        "amendment",
+        "publish"
       ]
     },
     "decision": {
@@ -92,6 +93,18 @@
       }
     },
     "stage": {
+      "type": "string",
+      "minLength": 1
+    },
+    "repository": {
+      "type": "string",
+      "minLength": 1
+    },
+    "base": {
+      "type": "string",
+      "minLength": 1
+    },
+    "branch": {
       "type": "string",
       "minLength": 1
     },

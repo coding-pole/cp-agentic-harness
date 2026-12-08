@@ -54,7 +54,7 @@ test("every blocker code in the stage map is one the runner writes", () => {
 });
 
 test("decisions are only relayed through cp decide, never cp approve or cp answer", () => {
-  assert.match(SKILL, /cp\.mjs decide <id> --key <key> --response/);
+  assert.match(SKILL, /`cp decide <id> --key <key> --response/);
   assert.doesNotMatch(SKILL.replace(/You never run `cp approve`, `cp answer` or `cp qa --manual`/, ""), /run `cp (approve|answer)/);
 });
 

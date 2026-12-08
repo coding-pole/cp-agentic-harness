@@ -92,8 +92,20 @@ spawn(process.execPath, ["scripts/qa-server.mjs", process.argv[2]], { detached: 
   return fx;
 }
 
-/** Run the runner in a fresh process (every call restores state from disk). */
+/**
+ * Run the runner in a fresh process (every call restores state from disk). The first `cp publish` of a run needs the human's
+ * recorded `publish` authorization (S01); the helper records it first, as the conversation would, so v1-style tests keep working.
+ * cpRaw never does that.
+ */
 export function cp(fx, args, env = {}) {
+  if (args[0] === "publish") {
+    const d = cpRaw(fx, ["decision", args[1]], env).out?.decision;
+    if (d?.subject === "publish") cpRaw(fx, ["decide", args[1], "--key", d.key, "--response", "approve"], env);
+  }
+  return cpRaw(fx, args, env);
+}
+
+export function cpRaw(fx, args, env = {}) {
   const res = spawnSync(process.execPath, [CP, ...args, "--json"], {
     cwd: fx.repo, encoding: "utf8",
     env: { ...process.env, CP_ADAPTER: "fake", CP_FAKE_STATE: fx.fake, CP_APPROVAL_NONINTERACTIVE: "1", CP_CHECK_CONTROL: fx.checkControl, CP_AGENT_SESSION: "", ...env },

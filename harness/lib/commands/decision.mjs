@@ -12,13 +12,13 @@
 // persistence stay in one place; the records carry `relay: { via: "agent", key, kind }`.
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { CpError, reject, readText, fileHash, sha256Hex, sha7 } from "../util.mjs";
+import { CpError, reject, readText, fileHash, sha256Hex, sha7, nowIso } from "../util.mjs";
 import { assertEnabled } from "../state.mjs";
 import { parseReview } from "../markdown.mjs";
 import { result, revisionOf, currentPlanHash, codeTree, acceptanceRows } from "./common.mjs";
 import { cmdAnswer, openBlockingQuestions, needsRetire, PRD_PATH } from "./discovery.mjs";
 import { cmdApprove, nextHint, latestPlanReview, returnStaleLightPlan, requirementsRefs, ticketEditedSinceApproval, prdEditedSinceApproval } from "./steps.mjs";
-import { cmdQaManual, acceptedQaEvents } from "./pr.mjs";
+import { cmdQaManual, acceptedQaEvents, publishTarget, publishApproved } from "./pr.mjs";
 import { researchQuestions, researchStale } from "./research.mjs";
 
 import { onLightRoute, lightApprovalFacts } from "./light.mjs";
@@ -34,7 +34,7 @@ function epoch(ctx) {
 }
 
 function keyOf(ctx, d) {
-  const basis = { kind: d.kind, subject: d.subject ?? null, refs: d.refs || [], question: d.question ? { id: d.question.id, text: d.question.text } : null, ac: d.ac ?? null, head: d.prHead ?? null, tree: d.codeTree ?? null, counter: d.counter ?? null, scope: d.scope ?? null, epoch: epoch(ctx) };
+  const basis = { kind: d.kind, subject: d.subject ?? null, refs: d.refs || [], question: d.question ? { id: d.question.id, text: d.question.text } : null, ac: d.ac ?? null, head: d.prHead ?? null, tree: d.codeTree ?? null, counter: d.counter ?? null, scope: d.scope ?? null, ...(d.publish ? { publish: d.publish } : {}), epoch: epoch(ctx) };
   return sha256Hex(JSON.stringify(basis)).slice(0, 16);
 }
 
@@ -108,6 +108,17 @@ function derive(ctx, r, b, a) {
   }
   if (a && !(b?.code === "scope-extension-required" && a.kind === "skill")) return null;
 
+  // The first push is a decision of its own: the human authorizes this repository, base and branch (S01).
+  if (r.stage === "publishing" && r.status !== "blocked" && !r.pr.number) {
+    const t = publishTarget(ctx);
+    if (t && !publishApproved(ctx, t)) {
+      return {
+        kind: "approval", subject: "publish", publish: t, refs: [],
+        prompt: `Push the branch ${t.branch} to ${t.repository} and open a draft pull request against ${t.base}? Nothing has been pushed yet.`,
+        responses: ["approve", "reject"],
+      };
+    }
+  }
   if (b?.code === "budget-exhausted") {
     const f = b.facts?.[0] || {};
     return {
@@ -237,6 +248,8 @@ export async function cmdDecide(ctx, opts) {
     out = cmdAnswer(ctx, d.question.id, { answer: text, _relay: relay });
   } else if (d.kind === "manual-qa") {
     out = cmdQaManual(ctx, { manual: true, ac: d.ac, result: response, note: text, _relay: relay });
+  } else if (d.subject === "publish") {
+    out = recordPublish(ctx, d, response, text, relay);
   } else if (APPROVAL_KINDS.includes(d.subject)) {
     const o = { reject: response === "reject", note: text, _relay: relay };
     if (opts["ticket-only"]) o["ticket-only"] = true;
@@ -246,4 +259,19 @@ export async function cmdDecide(ctx, opts) {
   } else throw new CpError("error", "runner-bug", `unknown decision kind ${d.kind}`);
   ctx.event("DECISION_RELAYED", { key: d.key, subject: d.subject, response, outcome: out?.result ?? null });
   return { ...out, decision: d };
+}
+
+/** Record the first-push authorization (`approvals/<seq>-publish.json`). A refusal blocks the run until the user asks again. */
+function recordPublish(ctx, d, response, text, relay) {
+  const decision = response === "approve" ? "approved" : "rejected";
+  const seq = ctx.approvals().length + 1;
+  const file = `approvals/${String(seq).padStart(3, "0")}-publish.json`;
+  const rec = { schemaVersion: 1, changeId: ctx.id, seq, subject: "publish", decision, ...d.publish, refs: [], note: text, at: nowIso(), source: "cp decide", stage: ctx.run.stage, relay };
+  ctx.writeJson(file, rec, "approval");
+  ctx.event("APPROVAL_RECORDED", { file, subject: "publish", decision, refs: [], sha256: fileHash(join(ctx.dir, file)), relay });
+  if (decision === "rejected") {
+    ctx.block("publish-declined", "the user declined the first push", "the user asks to publish later; then resume with clear");
+    return result("decide", "block", { code: "publish-declined", reasons: ["the first push was declined; nothing was pushed"] });
+  }
+  return result("decide", "pass", { code: "publish-authorized", reasons: [`the first push of ${d.publish.branch} to ${d.publish.repository} (base ${d.publish.base}) is authorized`], next: nextHint(ctx) });
 }
