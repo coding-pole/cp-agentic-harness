@@ -1,6 +1,6 @@
 import { execFile, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
-import { lstat, realpath } from 'node:fs/promises';
+import { lstat, readFile, realpath } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { readProjectFile, listProjectDirectory } from '../files.mjs';
@@ -357,4 +357,39 @@ export async function readWorktree(root, records = [], id, mode = 'status') {
   } catch (error) {
     return { available: false, entries: [], text: '', truncated: false, message: `Unable to read this worktree: ${error.message}` };
   }
+}
+
+// Cheap change marker for GET /api/version: stat of the files buildCatalog lists
+// plus HEAD and index of every registered worktree. Mirrors buildCatalog/registeredWorktrees.
+async function statLine(label, target) {
+  try { const s = await lstat(target); return `${label}:${s.mtimeMs}:${s.size}`; }
+  catch { return `${label}:missing`; }
+}
+async function gitDirOf(worktreePath) {
+  const dotGit = path.join(worktreePath, '.git');
+  try {
+    const info = await lstat(dotGit);
+    if (info.isDirectory()) return dotGit;
+    const match = (await readFile(dotGit, 'utf8')).match(/^gitdir:\s*(.+)$/m);
+    return match ? path.resolve(worktreePath, match[1].trim()) : null;
+  } catch { return null; }
+}
+export async function adaptersFingerprint(rootArg) {
+  const root = await canonicalRoot(rootArg);
+  const lines = [];
+  const paths = [];
+  await collectFiles(root, 'docs', paths, []);
+  await collectFiles(root, 'context/foundation', paths, []);
+  paths.push('README.md', '.cp/repository-profile.yaml');
+  for (const rel of [...new Set(paths)].sort()) lines.push(await statLine(rel, path.resolve(root, rel)));
+  let listed = [];
+  try { listed = parseWorktrees(await git(root, ['worktree', 'list', '--porcelain', '-z'])); } catch { /* marker below */ }
+  for (const item of listed.sort((a, b) => a.path.localeCompare(b.path))) {
+    const gitDir = await gitDirOf(item.path);
+    lines.push(`wt:${item.path}:${item.branch}`);
+    if (!gitDir) { lines.push('gitdir:missing'); continue; }
+    lines.push(await statLine(`${item.path}#HEAD`, path.join(gitDir, 'HEAD')));
+    lines.push(await statLine(`${item.path}#index`, path.join(gitDir, 'index')));
+  }
+  return lines.join('\n');
 }

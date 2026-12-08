@@ -3,6 +3,7 @@ import { readFile, realpath, stat } from 'node:fs/promises';
 import { basename, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { listChanges, readChange, readRoadmap } from './data/index.mjs';
+import { fingerprint } from './fingerprint.mjs';
 import { listDocuments, readDocument, listWorktrees, readWorktree, worktreeId } from './adapters/index.mjs';
 
 const host = '127.0.0.1';
@@ -30,6 +31,7 @@ function routes(root, initialWorktreeId) {
     const [api, resource, id, mode] = segments;
     if (api !== 'api' || segments.length > 4 || segments.some(segment => !segment)) return notFound(res);
     if (resource === 'roadmap' && !id && !mode) return json(res, await readRoadmap(root));
+    if (resource === 'version' && !id && !mode) return json(res, { version: await fingerprint(root) });
     if (resource === 'project' && !id && !mode) return json(res, { name: basename(root), root, initialWorktreeId });
     if (!['changes', 'documents', 'worktrees'].includes(resource)) return notFound(res);
 

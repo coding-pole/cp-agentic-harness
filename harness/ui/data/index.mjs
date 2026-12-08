@@ -1,4 +1,4 @@
-import { realpath } from "node:fs/promises";
+import { lstat, readdir, realpath } from "node:fs/promises";
 import { isAbsolute, relative, resolve, sep } from "node:path";
 import { parseAcceptance, parseDependencies, parseFrontmatter, parsePlanMapping, section, text, json, exists } from "./parse.mjs";
 import { worktreeId as makeWorktreeId } from "../adapters/index.mjs";
@@ -512,4 +512,37 @@ export async function readRoadmap(rootArg) {
   const milestones = parsed.milestones.map(m => ({ id: m.id, title: m.title, outcome: m.outcome,
     slices: m.slices.map(s => sliceById.get(s.id) ?? { id: s.id, title: s.title, outcome: s.outcome, status: s.status, changeIds: [], eligibility: { eligible: false, reasons: s.errors ?? [], evidence: [] } }) }));
   return { milestones, diagnostics };
+}
+
+// Cheap change marker for GET /api/version: stat (path, mtime, size) of exactly
+// what loadRuns/readRoadmap read. Keep next to those readers so they cannot drift.
+async function statLine(label, path) {
+  try { const s = await lstat(path); return `${label}:${s.mtimeMs}:${s.size}`; }
+  catch { return `${label}:missing`; }
+}
+async function walkLines(base, label, out, depth = 0) {
+  out.push(await statLine(label, base));
+  if (depth > 8) return;
+  let entries;
+  try { entries = await readdir(base, { withFileTypes: true }); } catch { return; }
+  entries.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+  for (const entry of entries) {
+    if (entry.isSymbolicLink()) continue;
+    const child = resolve(base, entry.name);
+    if (entry.isDirectory()) await walkLines(child, `${label}/${entry.name}`, out, depth + 1);
+    else out.push(await statLine(`${label}/${entry.name}`, child));
+  }
+}
+export async function dataFingerprint(rootArg) {
+  const root = await canonical(rootArg);
+  const lines = [];
+  const bases = [CHANGES];
+  const archive = archiveDirectory(root);
+  if (archive) bases.push(archive);
+  for (const base of bases) {
+    lines.push(await statLine(`dir:${base}`, abs(root, base)));
+    for (const name of await dirs(root, base)) await walkLines(abs(root, `${base}/${name}`), `${base}/${name}`, lines);
+  }
+  lines.push(await statLine(ROADMAP, abs(root, ROADMAP)));
+  return lines.join("\n");
 }

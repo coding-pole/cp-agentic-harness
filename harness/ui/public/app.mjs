@@ -40,7 +40,7 @@ export function renderChangeDetail(change) {
     <div class="split"><section><h2>Prerequisites</h2>${edgeList(change.prerequisites,'prerequisites')}</section><section><h2>Dependents</h2>${edgeList(change.dependents,'dependents')}</section></div>
     <h2>Acceptance</h2>${acceptanceLinks.length ? `<p>${acceptanceLinks.join(' · ')}</p>` : ''}${asArray(change.acceptance).length ? asArray(change.acceptance).map(a=>`<article class="card"><div class="section-head"><h3>${esc(a.id)} · ${esc(a.criterion)}</h3>${status(a.status)}</div>${a.plan ? `<p><strong>Plan mapping:</strong> ${esc(a.plan.step || '')}</p><p><strong>Planned check:</strong> ${esc(a.plan.check || 'Not specified')}${a.plan.expected ? ` · Expected: ${esc(a.plan.expected)}`:''}</p>` : '<p class="subtle">No approved plan mapping.</p>'}<h4>Evidence</h4>${evidenceList(a.evidence)}</article>`).join('') : '<div class="empty">No acceptance rows recorded.</div>'}
     ${asArray(change.verification).length ? `<h2>Run verification</h2>${evidenceList(change.verification)}` : ''}
-    <h2>Run history</h2>${asArray(change.attempts).length ? asArray(change.attempts).map(a=>`<details class="record"><summary>${esc(a.step || 'Attempt')} · ${status(a.status)} <code>${esc(a.id)}</code> <span class="subtle">${esc(a.timestamp || '')}</span></summary><p>${esc(a.summary || '')}</p></details>`).join('') : '<p class="subtle">No attempts recorded.</p>'}
+    <h2>Run history</h2>${asArray(change.attempts).length ? asArray(change.attempts).map(a=>`<details class="record" data-key="attempt:${esc(a.id)}"><summary>${esc(a.step || 'Attempt')} · ${status(a.status)} <code>${esc(a.id)}</code> <span class="subtle">${esc(a.timestamp || '')}</span></summary><p>${esc(a.summary || '')}</p></details>`).join('') : '<p class="subtle">No attempts recorded.</p>'}
     <p><strong>Last successful checkpoint:</strong> ${change.checkpoint ? `<code>${esc(change.checkpoint)}</code>` : 'None recorded'}</p>
     <h2>Documents</h2>${asArray(change.documents).length ? `<ul>${asArray(change.documents).map(d=>`<li>${docLink(d)} <span class="subtle">${esc(d.role)} · ${esc(d.revision || '')}</span></li>`).join('')}</ul>` : '<p class="subtle">No linked documents.</p>'}
     ${approved.length ? `<p>${approved.map(d=>docLink(d,`Open approved ${d.title || 'PRD'} and compare with current`)).join(' · ')}</p>` : '<p class="subtle">Approved copy unavailable; any linked requirement is a draft.</p>'}
@@ -52,7 +52,7 @@ export function roadmapProgress(slices) {
   const active=all.filter(s=>String(s.status).toLowerCase()==='in-progress').length;
   return {total:all.length,done,active,percent:all.length ? Math.round(done/all.length*100) : null};
 }
-function sliceCard(s) { return `<article class="row"><div class="row-title"><strong>${esc(s.title || s.id)}</strong>${s.outcome?`<p>${esc(s.outcome)}</p>`:''}</div>${status(s.status)}${asArray(s.changeIds).map(id=>`<a href="#change/${enc(id)}">${esc(id)}</a>`).join(' ')}${s.eligibility?.eligible ? '<span class="status passing">Ready to start</span>' : ''}${asArray(s.eligibility?.reasons).length ? `<details><summary>Eligibility reasons</summary><ul>${s.eligibility.reasons.map(x=>`<li>${esc(typeof x==='string'?x:JSON.stringify(x))}</li>`).join('')}</ul></details>`:''}${asArray(s.eligibility?.evidence).length ? `<p class="subtle">Evidence: ${s.eligibility.evidence.map(x=>esc(typeof x==='string'?x:JSON.stringify(x))).join(' · ')}</p>`:''}</article>`; }
+function sliceCard(s) { return `<article class="row"><div class="row-title"><strong>${esc(s.title || s.id)}</strong>${s.outcome?`<p>${esc(s.outcome)}</p>`:''}</div>${status(s.status)}${asArray(s.changeIds).map(id=>`<a href="#change/${enc(id)}">${esc(id)}</a>`).join(' ')}${s.eligibility?.eligible ? '<span class="status passing">Ready to start</span>' : ''}${asArray(s.eligibility?.reasons).length ? `<details data-key="slice:${esc(s.id)}:reasons"><summary>Eligibility reasons</summary><ul>${s.eligibility.reasons.map(x=>`<li>${esc(typeof x==='string'?x:JSON.stringify(x))}</li>`).join('')}</ul></details>`:''}${asArray(s.eligibility?.evidence).length ? `<p class="subtle">Evidence: ${s.eligibility.evidence.map(x=>esc(typeof x==='string'?x:JSON.stringify(x))).join(' · ')}</p>`:''}</article>`; }
 export function renderRoadmap(data, readyOnly=false) {
   const milestones=asArray(data?.milestones), slices=milestones.flatMap(m=>asArray(m.slices)), progress=roadmapProgress(slices);
   return `<div class="section-head"><div><h1>Product roadmap</h1><p class="muted">Progress is calculated across every slice, including filtered views.</p></div><nav class="tabs"><a href="#roadmap" ${!readyOnly?'aria-current="page"':''}>All slices</a><a href="#roadmap/ready" ${readyOnly?'aria-current="page"':''}>Ready to start</a></nav></div>
@@ -105,7 +105,7 @@ export function renderGitList(data, selectedId, mode, result) {
   const trees=asArray(data?.worktrees), found=trees.find(t=>t.id===selectedId);
   const selector=`<label>Worktree <select id="worktree-select" aria-label="Select worktree">${trees.map(t=>`<option value="${esc(t.id)}" ${t.id===selectedId?'selected':''}>${esc(t.primary?'Primary checkout · ':'')}${esc(t.branch || (t.detached?'Detached HEAD':'Unknown branch'))} · ${esc(t.path)}${t.available?'':' · unavailable'}</option>`).join('')}</select></label>`;
   const modes=['status','staged','unstaged'];
-  return `<h1>Git status</h1><div class="toolbar">${selector}<span class="tabs">${modes.map(m=>`<a href="#git/${enc(selectedId)}/${m}" ${m===mode?'aria-current="page"':''}>${m==='status'?'File status':m==='staged'?'Staged diff':'Unstaged diff'}</a>`).join('')}</span><button id="refresh-git" type="button">Refresh</button></div>
+  return `<h1>Git status</h1><div class="toolbar">${selector}<span class="tabs">${modes.map(m=>`<a href="#git/${enc(selectedId)}/${m}" ${m===mode?'aria-current="page"':''}>${m==='status'?'File status':m==='staged'?'Staged diff':'Unstaged diff'}</a>`).join('')}</span></div>
     ${!trees.length ? '<p class="empty">No worktrees are registered in this project.</p>' : !found ? '<p class="notice">This worktree is no longer registered. Its selection is preserved in the URL.</p>' : `<p class="subtle">${esc(found.path)} · ${esc(found.branch || (found.detached?'Detached HEAD':'Branch unavailable'))}${found.primary?' · Primary checkout':''}</p>`}
     ${result ? gitResultMarkup(result,mode) : '<div class="empty" role="status">Loading worktree…</div>'}${diagnostics(data?.diagnostics)}`;
 }
@@ -113,6 +113,98 @@ function gitResultMarkup(result,mode) {
   if(!result.available) return `<p class="notice error">${esc(result.message || 'This worktree is unavailable. Its registration is preserved.')}</p>`;
   if(mode==='status') return asArray(result.entries).length ? `<div class="card"><p class="subtle">Index column shows staged state; worktree column shows unstaged state. ?? marks untracked files.</p>${result.entries.map(e=>`<article class="row"><code>${esc(e.index || ' ')}${esc(e.worktree || ' ')}</code><strong class="row-title">${esc(e.path || e.originalPath)}</strong>${e.originalPath ? `<span class="subtle">from ${esc(e.originalPath)}</span>`:''}</article>`).join('')}</div>` : '<div class="empty">Working tree is clean.</div>';
   return `${result.truncated?'<p class="notice">Diff output is truncated.</p>':''}${result.text ? `<pre class="pre">${esc(result.text)}</pre>` : `<div class="empty">No ${mode} changes.</div>`}`;
+}
+
+
+// ---- View state kept across automatic re-renders (pure; testable without a DOM) ----
+const FILTER_ID = 'change-filter';
+export function applyViewState(markup, state = {}) {
+  const open = new Set(asArray(state.open).map(key => esc(key)));
+  let out = String(markup ?? '');
+  if (typeof state.filter === 'string' && state.filter) {
+    out = out.replace(new RegExp(`(<input\\b[^>]*\\bid="${FILTER_ID}")`), `$1 value="${esc(state.filter)}"`);
+  }
+  if (open.size) {
+    out = out.replace(/<details\b([^>]*?)\sdata-key="([^"]*)"([^>]*)>/g, (tag, before, key, after) =>
+      open.has(key) && !/\sopen(?=[\s=>]|$)/.test(`${before}${after}`) ? tag.replace(/>$/, ' open>') : tag);
+  }
+  return out;
+}
+export function captureViewState(view, doc = document, win = window) {
+  const active = doc.activeElement;
+  let focus = null;
+  if (active && view.contains(active)) {
+    if (active.id) focus = { id: active.id, start: active.selectionStart ?? null, end: active.selectionEnd ?? null };
+    else if (active.tagName === 'SUMMARY' && active.parentElement?.dataset?.key) focus = { summaryOf: active.parentElement.dataset.key };
+  }
+  return {
+    filter: $(`#${FILTER_ID}`, view)?.value ?? '',
+    open: [...view.querySelectorAll('details[data-key][open]')].map(node => node.dataset.key),
+    scrollX: win.scrollX, scrollY: win.scrollY, focus,
+  };
+}
+export function filterChanges(query, doc = document) {
+  const q = String(query ?? '').toLowerCase();
+  doc.querySelectorAll('.change-item').forEach(item => { item.hidden = !item.dataset.search.includes(q); });
+}
+function restoreViewState(view, state, win = window) {
+  if (state.filter) filterChanges(state.filter);
+  win.scrollTo(state.scrollX, state.scrollY);
+  const f = state.focus;
+  if (!f) return;
+  let target = null;
+  if (f.id) target = document.getElementById(f.id);
+  else if (f.summaryOf) target = [...view.querySelectorAll('details[data-key]')].find(d => d.dataset.key === f.summaryOf)?.querySelector('summary');
+  if (!target) return;
+  target.focus({ preventScroll: true });
+  if (f.start != null && target.setSelectionRange) { try { target.setSelectionRange(f.start, f.end); } catch { /* not a text input */ } }
+}
+
+// Should an automatic re-render wait? True while the user is typing or has a selection in the view.
+export function shouldHold({ activeTag = '', lastInputAt = 0, composing = false, hasSelection = false, now = Date.now(), idleMs = 1500 }) {
+  const editing = ['INPUT', 'TEXTAREA', 'SELECT'].includes(String(activeTag).toUpperCase());
+  return Boolean(composing || hasSelection || (editing && now - lastInputAt < idleMs));
+}
+
+// Polling hook. SSE can replace this function later with the same contract.
+export function startLive({ intervalMs = 2000, fetchVersion, onChange, onStatus = () => {}, isHeld = () => false, isVisible = () => true, now = Date.now }) {
+  let baseline = null, pending = false, paused = false, timer = null, stopped = false, busy = false;
+  const schedule = () => { clearTimeout(timer); if (!paused && !stopped) timer = setTimeout(poll, intervalMs); };
+  async function flush() {
+    if (!pending || isHeld()) return;
+    pending = false;
+    try { await onChange(); } catch { /* the next poll reports problems */ }
+  }
+  async function poll() {
+    if (paused || stopped || busy) return;
+    if (!isVisible()) return schedule();
+    busy = true;
+    try {
+      const version = await fetchVersion();
+      if (baseline === null) baseline = version;
+      else if (version !== baseline) { baseline = version; pending = true; }
+      await flush();
+      onStatus({ state: 'live', okAt: now(), pending });
+    } catch (error) {
+      onStatus({ state: 'error', error });
+    } finally { busy = false; }
+    schedule();
+  }
+  return {
+    poll,
+    pause() { paused = true; clearTimeout(timer); onStatus({ state: 'paused' }); },
+    resume() { paused = false; poll(); },
+    isPaused: () => paused,
+    stop() { stopped = true; clearTimeout(timer); },
+  };
+}
+
+export function liveLabel(status, now = Date.now()) {
+  if (status.state === 'paused') return 'Paused';
+  if (status.state === 'error') return 'Offline · retrying';
+  if (status.okAt == null) return 'Live · connecting';
+  const seconds = Math.max(0, Math.round((now - status.okAt) / 1000));
+  return `Live · updated ${seconds} s ago${status.pending ? ' · refresh waiting' : ''}`;
 }
 
 async function getJSON(path) {
@@ -159,9 +251,11 @@ function setNav(page) {
   }
 }
 
-let renderSerial=0;
-async function renderRoute(routePath = route(), moveFocus = false) {
-  const serial=++renderSerial;setBusy(true);setNav(routePath.page);loading(({changes:'Changes',change:'Change',roadmap:'Roadmap',docs:'Documentation',document:'Document',git:'Git status'})[routePath.page]||'Workspace');
+let renderSerial=0;let initialWorktreeId=null;
+async function renderRoute(routePath = route(), moveFocus = false, live = false) {
+  const serial=++renderSerial;if(!live){setBusy(true);setNav(routePath.page);}
+  const saved=live?captureViewState($('#view')):null;
+  if(!live)loading(({changes:'Changes',change:'Change',roadmap:'Roadmap',docs:'Documentation',document:'Document',git:'Git status'})[routePath.page]||'Workspace');
   try {
     let markup='';
     switch(routePath.page){
@@ -178,7 +272,7 @@ async function renderRoute(routePath = route(), moveFocus = false) {
       case 'git': {
         const trees=await getJSON('/api/worktrees');
         let selected=routePath.id;
-        if(selected==='undefined'||!selected) selected=trees.worktrees?.find(t=>t.primary)?.id || trees.worktrees?.[0]?.id || '';
+        if(selected==='undefined'||!selected) selected=(initialWorktreeId&&trees.worktrees?.some(t=>t.id===initialWorktreeId)?initialWorktreeId:'') || trees.worktrees?.find(t=>t.primary)?.id || trees.worktrees?.[0]?.id || '';
         const mode=['status','staged','unstaged'].includes(routePath.mode)?routePath.mode:'status';
         let result=null;
         if(selected){try{result=await getJSON(`/api/worktrees/${enc(selected)}/${mode}`)}catch(e){if(e.status===404)result={available:false,message:'This worktree is unavailable.'};else throw e;}}
@@ -192,24 +286,62 @@ async function renderRoute(routePath = route(), moveFocus = false) {
       }
     }
     if(serial!==renderSerial)return;
-    $('#view').innerHTML=markup;
-    $('#change-filter')?.addEventListener('input',e=>{const query=e.target.value.toLowerCase();document.querySelectorAll('.change-item').forEach(item=>{item.hidden=!item.dataset.search.includes(query)})});
+    $('#view').innerHTML=saved?applyViewState(markup,saved):markup;
+    $('#change-filter')?.addEventListener('input',e=>filterChanges(e.target.value));
+    if(saved)restoreViewState($('#view'),saved);
     if(routePath.page==='git') {
       $('#worktree-select')?.addEventListener('change',e=>{location.hash=`#git/${enc(e.target.value)}/${routePath.mode||'status'}`});
-      $('#refresh-git')?.addEventListener('click',()=>renderRoute(routePath));
     }
-  } catch(error) { if(serial===renderSerial)fail(error,routePath); }
+  } catch(error) { if(live)throw error; if(serial===renderSerial)fail(error,routePath); }
   finally {
-    if (serial === renderSerial) {
+    if (serial === renderSerial && !live) {
       setBusy(false);
       if (moveFocus && document.activeElement === document.body) $('#view').focus();
     }
   }
 }
+function bootLive() {
+  const statusEl = $('#live-status'), toggle = $('#live-toggle');
+  let lastInputAt = 0, composing = false, status = { state: 'live', okAt: null };
+  const paint = () => { if (statusEl) statusEl.textContent = liveLabel(status); };
+  const held = () => $('#view').getAttribute('aria-busy') === 'true' || shouldHold({
+    activeTag: document.activeElement?.tagName, lastInputAt, composing, now: Date.now(),
+    hasSelection: (() => { const sel = getSelection(); return Boolean(sel && !sel.isCollapsed && $('#view').contains(sel.anchorNode)); })(),
+  });
+  addEventListener('input', () => { lastInputAt = Date.now(); }, true);
+  addEventListener('keydown', () => { lastInputAt = Date.now(); }, true);
+  addEventListener('compositionstart', () => { composing = true; }, true);
+  addEventListener('compositionend', () => { composing = false; lastInputAt = Date.now(); }, true);
+  const live = startLive({
+    intervalMs: 2000,
+    isVisible: () => document.visibilityState === 'visible',
+    isHeld: held,
+    fetchVersion: async () => (await getJSON('/api/version')).version,
+    onChange: async () => {
+      const view = $('#view');
+      view.setAttribute('aria-live', 'off');
+      try { await renderRoute(route(), false, true); } finally { setTimeout(() => view.setAttribute('aria-live', 'polite'), 0); }
+    },
+    onStatus: next => { status = next.state === 'live' ? next : next.state === 'paused' || next.state === 'error' ? { ...status, ...next } : next; paint(); },
+  });
+  setInterval(paint, 1000);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && !live.isPaused()) live.poll(); });
+  toggle?.addEventListener('click', () => {
+    if (live.isPaused()) { live.resume(); toggle.textContent = 'Pause'; toggle.setAttribute('aria-pressed', 'false'); }
+    else { live.pause(); toggle.textContent = 'Resume'; toggle.setAttribute('aria-pressed', 'true'); }
+    paint();
+  });
+  paint();
+  live.poll();
+}
 if (typeof document !== 'undefined') {
   addEventListener('hashchange', () => renderRoute(route(), true));
   addEventListener('keydown',event=>{if(event.key==='/'&&!['INPUT','TEXTAREA','SELECT'].includes(document.activeElement?.tagName)){const search=$('#change-filter');if(search){event.preventDefault();search.focus()}}});
-  getJSON('/api/project').then(project=>{const name=project.name||project.root||project.path;if(name)$('#project-label').textContent=`${name} · read-only`}).catch(()=>{});
-  if(!location.hash) location.hash='#changes';
-  else renderRoute();
+  getJSON('/api/project').catch(()=>null).then(project=>{
+    const name=project?.name||project?.root||project?.path;if(name)$('#project-label').textContent=`${name} · read-only`;
+    initialWorktreeId=typeof project?.initialWorktreeId==='string'&&project.initialWorktreeId?project.initialWorktreeId:null;
+    if(!location.hash) location.hash=initialWorktreeId?`#git/${enc(initialWorktreeId)}/status`:'#changes';
+    else renderRoute();
+    bootLive();
+  });
 }

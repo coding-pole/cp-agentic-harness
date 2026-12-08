@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { get } from 'node:http';
-import { mkdir, readFile, realpath, rename, symlink } from 'node:fs/promises';
+import { mkdir, readFile, realpath, rename, symlink, utimes } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { createFixture, git, write } from './fixture.mjs';
@@ -154,4 +154,17 @@ test('merged archive preserves a dependency identity beside a malformed run', as
   assert.equal(dependency.changeId, 'foundation');
   assert.equal((await api(url, 'changes/' + dependency.changeId)).status, 'closed');
   assert.ok((await api(url, 'roadmap')).milestones[0].slices[0].changeIds.includes('foundation'));
+});
+
+test('/api/version returns a fingerprint that changes after a run-file change', async t => {
+  const { root } = await createFixture(await temp(t));
+  const url = await launch(t, root);
+  const first = await api(url, 'version');
+  assert.equal(typeof first.version, 'string');
+  assert.deepEqual(await api(url, 'version'), first);
+  const runFile = join(root, 'context/changes/delivery/run.json');
+  write(runFile, { ...JSON.parse(await readFile(runFile, 'utf8')), updatedAt: '2027-01-01T00:00:00Z' });
+  const later = new Date(Date.now() + 5000);
+  await utimes(runFile, later, later);
+  assert.notEqual((await api(url, 'version')).version, first.version);
 });

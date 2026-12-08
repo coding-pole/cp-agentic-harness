@@ -8,3 +8,5 @@
 }
 .diff-old { color: var(--bad); }
 .diff-new { color: var(--good); }
+
+.topbar-end{display:flex;align-items:center;gap:12px;flex-wrap:wrap;justify-content:flex-end}.live{display:inline-flex;align-items:center;gap:8px;color:var(--muted)}.live button{padding:2px 8px;font-size:12px}

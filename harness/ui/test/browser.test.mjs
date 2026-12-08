@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
+import { readFile, utimes } from 'node:fs/promises';
 import { join } from 'node:path';
+import { write } from './fixture.mjs';
 import { test } from 'node:test';
 import { createFixture, git } from './fixture.mjs';
 import { launch, snapshot, temp } from './support.mjs';
@@ -121,6 +123,20 @@ test('operator walkthrough in Chromium', { skip: !playwrightModule, timeout: 60_
   await visible(view.getByRole('link', { name: 'Deliver cancellation notices' }));
   assert.deepEqual(errors, []);
   assert.deepEqual(await snapshot(fixture), before);
+
+  // Auto-refresh: change a run on disk and expect the page to update without navigation.
+  await page.goto(url + '/#change/delivery');
+  const record = view.locator('details.record').first();
+  await record.locator('summary').click();
+  assert.equal(await record.evaluate(node => node.open), true);
+  const runFile = join(fixture.root, 'context/changes/delivery/run.json');
+  const run = JSON.parse(await readFile(runFile, 'utf8'));
+  write(runFile, { ...run, title: 'Deliver cancellation notices (live)' });
+  const later = new Date(Date.now() + 5000);
+  await utimes(runFile, later, later);
+  await view.getByRole('heading', { name: 'Deliver cancellation notices (live)' }).waitFor({ state: 'visible', timeout: 8000 });
+  assert.equal(await view.locator('details.record').first().evaluate(node => node.open), true);
+  assert.match(await page.locator('#live-status').innerText(), /^Live · updated \d+ s ago/);
 
   const empty = await temp(t);
   const emptyUrl = await launch(t, empty);

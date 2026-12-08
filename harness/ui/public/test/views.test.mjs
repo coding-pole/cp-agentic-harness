@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
-import {renderChangeList,renderChangeDetail,renderRoadmap,renderDocuments,renderDocument,renderGitList,roadmapProgress} from '../app.mjs';
+import {renderChangeList,renderChangeDetail,renderRoadmap,renderDocuments,renderDocument,renderGitList,roadmapProgress,applyViewState,shouldHold,startLive,liveLabel} from '../app.mjs';
 
 test('change list groups blocker and CI wait by recorded owner and escapes untrusted content',()=>{
   const html=renderChangeList({changes:[
@@ -67,4 +67,44 @@ test('entry point uses external CSS and JavaScript with a restrictive CSP',async
   assert.match(html,/<script type="module" src="\/app\.mjs"><\/script>/);
   assert.match(html,/<link rel="stylesheet" href="\/styles\.css">/);
   assert.doesNotMatch(html,/<script[^>]*>[^<]/);
+});
+
+test('re-render keeps the filter value and the open details by key',()=>{
+  const list=renderChangeList({changes:[{id:'a',title:'Alpha',status:'active'}]});
+  const kept=applyViewState(list,{filter:'al"pha <x>'});
+  assert.match(kept,/id="change-filter" value="al&quot;pha &lt;x&gt;"/);
+  const detail=renderChangeDetail({id:'d',title:'D',attempts:[{id:'a1',step:'P1',status:'failed'},{id:'a2',step:'P2',status:'passed'}]});
+  const reopened=applyViewState(detail,{open:['attempt:a2']});
+  assert.equal((reopened.match(/<details[^>]* open>/g)||[]).length,1);
+  assert.match(reopened,/data-key="attempt:a2"[^>]* open>/);
+  assert.equal(applyViewState(reopened,{open:['attempt:a2']}),reopened); // never doubles the attribute
+  assert.equal(applyViewState(detail,{}),detail);
+});
+
+test('re-render is held while typing, composing or selecting',()=>{
+  assert.equal(shouldHold({activeTag:'INPUT',lastInputAt:1000,now:1500}),true);
+  assert.equal(shouldHold({activeTag:'INPUT',lastInputAt:1000,now:3000}),false);
+  assert.equal(shouldHold({activeTag:'BODY',lastInputAt:1000,now:1100}),false);
+  assert.equal(shouldHold({composing:true}),true);
+  assert.equal(shouldHold({hasSelection:true}),true);
+});
+
+test('live polling baselines silently, re-renders on change and keeps a held refresh pending',async()=>{
+  const versions=['v1','v1','v2','v2','v2'];let held=true,changes=0;
+  const live=startLive({fetchVersion:async()=>versions.shift(),onChange:()=>{changes++},isHeld:()=>held,intervalMs:1e9});
+  await live.poll();assert.equal(changes,0);
+  await live.poll();assert.equal(changes,0);
+  await live.poll();assert.equal(changes,0); // changed but held
+  held=false;await live.poll();assert.equal(changes,1); // applied once idle
+  await live.poll();assert.equal(changes,1);
+  live.stop();
+  assert.equal(liveLabel({state:'live',okAt:1000},4000),'Live · updated 3 s ago');
+  assert.equal(liveLabel({state:'paused'}),'Paused');
+});
+
+test('Git view has no Refresh button and the header has a live indicator with a pause toggle',async()=>{
+  assert.doesNotMatch(renderGitList({worktrees:[{id:'main',path:'/main',primary:true,available:true}]},'main','status',{available:true,entries:[]}),/Refresh|refresh-git/);
+  const html=await readFile(new URL('../index.html',import.meta.url),'utf8');
+  assert.match(html,/id="live-status"[^>]*aria-live="off"/);
+  assert.match(html,/id="live-toggle"[^>]*aria-pressed="false"/);
 });
