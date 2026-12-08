@@ -110,3 +110,4 @@ size: S | M | L | XL
 | [architecture.md](architecture.md) | The target design: modes, document model, backlog and tracker model, `cp-workflow@2`, runner surface, skill inventory |
 | [stages/](stages/) | One work order per stage |
 | [glossary.md](glossary.md) | Terms used across v2 (release, epic, ready, package, freeze…) |
+| [orchestrator-prompt.md](orchestrator-prompt.md) | The prompt that drives the whole rebuild with one subagent at a time |
