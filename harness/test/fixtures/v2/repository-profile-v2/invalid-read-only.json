@@ -1,0 +1,53 @@
+{
+  "schema_version": 2,
+  "repository": {
+    "id": "acme/order-desk",
+    "remote": "origin",
+    "base_branch": "main"
+  },
+  "capabilities": {
+    "full_check": {
+      "command": "npm test",
+      "timeout_seconds": 1800
+    }
+  },
+  "protected_paths": [
+    ".cp/**"
+  ],
+  "ci": {
+    "provider": "github-actions",
+    "required_checks": [
+      "check"
+    ]
+  },
+  "publication": {
+    "host": "github",
+    "branch_prefix": "cp/",
+    "draft": true,
+    "pr_marker": "<!-- cp-run: ${change_id} -->"
+  },
+  "tracker": {
+    "kind": "files",
+    "read_only": true
+  },
+  "backlog": {
+    "unplanned_release": "unplanned"
+  },
+  "parallel": {
+    "max_active_runs": 3
+  },
+  "qa": {
+    "start": {
+      "command": "npm start -- --port ${port}",
+      "ready_url": "http://localhost:${port}/health"
+    },
+    "base_url": "http://localhost:${port}",
+    "browser": {
+      "tool": "playwright-mcp"
+    },
+    "port_range": [
+      4300,
+      4399
+    ]
+  }
+}

@@ -1,0 +1,13 @@
+# Harness v2 rebuild: progress
+
+| Stage | Date | Commit | Tests | Fix rounds | Decisions | Follow-ups |
+| --- | --- | --- | --- | --- | --- | --- |
+| S00 | 2026-12-08 | (this commit) | harness 425 + schemas-v2 61, all pass | 0 | V2-D5 confirmed; V2-D6, V2-D7, V2-D8 added | S00-F1..F4 |
+
+## Follow-ups
+
+- **S00-F1 (S06):** `doc-change.schema.json` `target` pattern accepts `..` segments (e.g. `context/product/../../x.md`). Tighten the pattern and add a fixture; S06's path check must reject `..` too, since the target is untrusted input.
+- **S00-F2 (S08):** `docs-drifted` in contracts-v2 §4.2 doesn't name the actor that clears it. State that a fresh `cp-pr-review` clears it and that re-taking pins alone doesn't.
+- **S00-F3 (S01/S06):** `tracker-sync-pending` sits in the §4.2 blocker table but is informational. Move it to a separate note so it is never written into `blocker`.
+- **S00-F4:** contracts-v2 refines architecture (`dependency-active`, `docs-drifted`, run.json `schemaVersion: 2`). Optionally point architecture §6.1/§10 at contracts-v2.
+- **S00 notes:** `doc-frontmatter` schema can't enforce "accepted needs `accepted_revision`" (S02 validator must). `approval.schema.json` subject enum needs `doc-change` and `publish` (S06). The planning question ledger has no schema yet (S04).

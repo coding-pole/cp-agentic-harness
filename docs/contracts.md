@@ -1,5 +1,7 @@
 # Manual Harness Shared Contracts
 
+> **This document describes `cp-workflow@1`.** The v2 rebuild (`cp-workflow@2`, harness 0.6.0) is specified in [contracts-v2.md](contracts-v2.md), which supersedes it from 0.6.0 on. Where a section of the v2 contract says it is unchanged, this document stays authoritative for it.
+
 **Status:** approved · **Drafted:** 2026-11-24 · **Last amended:** 2026-11-27 (see D-8 in [§11](#11--decisions))
 
 This document fixes the contracts that every `cp-` skill and the gate runner share. It covers who owns each step, what each step reads and writes, how the guards decide, where state lives, and how a run recovers. The runner in [`harness/`](../harness/README.md) implements them as templates, schemas, and commands, and every skill implements against this document. [Manual Harness Overview](overview.md) · [Product Discovery](product-discovery.md) · [Implementation](implementation.md)

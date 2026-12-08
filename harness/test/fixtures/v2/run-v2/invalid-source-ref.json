@@ -1,0 +1,67 @@
+{
+  "schemaVersion": 2,
+  "changeId": "order-cancel",
+  "workflowVersion": "cp-workflow@2",
+  "title": "Cancel an order",
+  "source": {
+    "kind": "ticket",
+    "ref": "ENG-123",
+    "revision": null
+  },
+  "lightRoute": null,
+  "repository": {
+    "id": "acme/order-desk",
+    "profileHash": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+    "baseBranch": "main",
+    "baseSha": null
+  },
+  "stage": "intake",
+  "status": "waiting",
+  "currentStep": null,
+  "attempt": null,
+  "budgets": {
+    "checkRepairs": {
+      "used": 0,
+      "max": 2
+    },
+    "reviewRepairs": {
+      "used": 0,
+      "max": 2
+    },
+    "qaRepairs": {
+      "used": 0,
+      "max": 2
+    }
+  },
+  "repairCount": 0,
+  "lastApprovedPlan": null,
+  "pins": {
+    "requirements": null,
+    "docs": {},
+    "plan": null
+  },
+  "worktree": {
+    "path": null,
+    "branch": "cp/order-cancel",
+    "lastCheckpoint": null
+  },
+  "pr": {
+    "number": null,
+    "headSha": null
+  },
+  "repair": null,
+  "handoffRevision": 0,
+  "blocker": {
+    "code": "grooming-required",
+    "detail": "The ticket has no readiness record.",
+    "clearedBy": "cp-groom, then the readiness decision",
+    "owner": "approver"
+  },
+  "runner": {
+    "version": "0.6.0",
+    "hash": null
+  },
+  "skillHashes": {},
+  "createdAt": "2026-12-08T10:00:00Z",
+  "updatedAt": "2026-12-08T10:00:00Z"
+}

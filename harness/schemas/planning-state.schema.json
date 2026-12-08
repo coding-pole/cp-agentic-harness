@@ -1,0 +1,163 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "context/planning/<release>/state.json: planning state (Contracts v2 §4.8)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "release",
+    "kind",
+    "context",
+    "stage",
+    "documents",
+    "backlog",
+    "openQuestions",
+    "updatedAt"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": 1
+    },
+    "release": {
+      "$ref": "#/definitions/releaseId"
+    },
+    "kind": {
+      "enum": [
+        "poc",
+        "mvp",
+        "release"
+      ]
+    },
+    "context": {
+      "enum": [
+        "greenfield",
+        "brownfield"
+      ]
+    },
+    "stage": {
+      "enum": [
+        "vision",
+        "release",
+        "nfr",
+        "tech",
+        "backlog",
+        "freeze",
+        "frozen"
+      ]
+    },
+    "documents": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "path",
+          "status",
+          "revision"
+        ],
+        "properties": {
+          "path": {
+            "type": "string",
+            "minLength": 1
+          },
+          "status": {
+            "enum": [
+              "draft",
+              "accepted"
+            ]
+          },
+          "revision": {
+            "anyOf": [
+              {
+                "$ref": "#/definitions/sha256"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      }
+    },
+    "backlog": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "drafted",
+        "accepted",
+        "published"
+      ],
+      "properties": {
+        "drafted": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "accepted": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/sha256"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "published": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "clientId",
+              "ref"
+            ],
+            "properties": {
+              "clientId": {
+                "type": "string",
+                "minLength": 1
+              },
+              "ref": {
+                "$ref": "#/definitions/ticketRef"
+              }
+            }
+          }
+        }
+      }
+    },
+    "openQuestions": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^PQ-[1-9][0-9]*$"
+      }
+    },
+    "updatedAt": {
+      "$ref": "#/definitions/isoTime"
+    }
+  },
+  "definitions": {
+    "sha256": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "isoTime": {
+      "type": "string",
+      "minLength": 10
+    },
+    "releaseId": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$"
+    },
+    "ticketRef": {
+      "type": "string",
+      "pattern": "^(files|github|linear):(#?[1-9][0-9]*|[A-Z][A-Z0-9]*-[0-9]+)$"
+    }
+  }
+}

@@ -1,0 +1,89 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "doc-changes/D<n>.md frontmatter: document change proposal (Contracts v2 §4.9)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "id",
+    "change_id",
+    "doc",
+    "target",
+    "section",
+    "level",
+    "base_revision",
+    "patch",
+    "patch_sha256",
+    "reason",
+    "level_justification",
+    "status"
+  ],
+  "properties": {
+    "id": {
+      "type": "string",
+      "pattern": "^D[1-9][0-9]*$"
+    },
+    "change_id": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$"
+    },
+    "doc": {
+      "enum": [
+        "prd",
+        "release",
+        "nfr",
+        "stack",
+        "architecture",
+        "adr"
+      ]
+    },
+    "target": {
+      "type": "string",
+      "pattern": "^context/(product|tech)/.+\\.md$"
+    },
+    "section": {
+      "type": "string",
+      "minLength": 1
+    },
+    "level": {
+      "enum": [
+        "release",
+        "prd",
+        "adr",
+        "architecture",
+        "nfr",
+        "stack"
+      ]
+    },
+    "base_revision": {
+      "$ref": "#/definitions/sha256"
+    },
+    "patch": {
+      "type": "string",
+      "pattern": "^doc-changes/D[1-9][0-9]*\\.patch$"
+    },
+    "patch_sha256": {
+      "$ref": "#/definitions/sha256"
+    },
+    "reason": {
+      "type": "string",
+      "minLength": 1
+    },
+    "level_justification": {
+      "type": "string",
+      "minLength": 1
+    },
+    "status": {
+      "enum": [
+        "proposed",
+        "approved",
+        "rejected"
+      ]
+    }
+  },
+  "definitions": {
+    "sha256": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    }
+  }
+}

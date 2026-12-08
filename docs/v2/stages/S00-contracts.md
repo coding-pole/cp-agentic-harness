@@ -1,7 +1,7 @@
 ---
 id: S00
 title: Contracts v2 and branch scaffolding
-status: todo
+status: done
 depends_on: []
 requirements: [R-1, R-4, R-7, R-13, R-16, R-22, R-23]
 size: M
@@ -96,4 +96,41 @@ Any runner or skill behaviour change.
 
 ## Completion record
 
-_To be filled by the agent: commits, proof per AC, deviations, decisions, notes for S01–S03._
+**Commits.** None made by the agent. The orchestrator commits. The branch `v2` already existed (work breakdown step 1).
+
+**Proof per acceptance criterion.**
+
+| AC | Proof |
+| --- | --- |
+| S00-AC-1 | `docs/contracts-v2.md` §2 (skills, commands), §3 (layout, commits), §4 (formats, blocker codes in §4.2), §6, §9. Tests `S00-AC-1 the new blocker codes are defined in §4.2` and `S00-AC-1 the commands and formats named in architecture are defined in contracts-v2` in `harness/test/schemas-v2.test.mjs`. `architecture.md` was not changed: nothing in it contradicts the contract (see notes for two refinements it leaves open). |
+| S00-AC-2 | Tests `S00-AC-2 the v2 transition table lists every stage of architecture §6.1, one row per (stage, outcome)` and `S00-AC-2 every v1 row from entry onward is copied verbatim or carries a 'changed in v2' note`. The v1 rows were copied by script from `docs/contracts.md`. Two rows are marked "changed in v2". |
+| S00-AC-3 | 8 schemas in `harness/schemas/`, 46 fixtures in `harness/test/fixtures/v2/<schema>/`, each schema with at least 1 valid and 2 invalid fixtures. Test `S00-AC-3 <schema>: at least one valid and two invalid fixtures` and one test per fixture, each invalid fixture asserting its named error. |
+| S00-AC-4 | `docs/contracts-v2.md` §10, AS-v2-1…12 with Given / When / Then and a stage column. Test `S00-AC-4 AS-v2-1..12 are written as Given / When / Then and mapped to a stage`. |
+| S00-AC-5 | V2-D5 is marked confirmed in `docs/v2/requirements.md` and in `contracts-v2.md` §3 and §11. Test `S00-AC-5 V2-D5 is confirmed and the confirmation is in the contract`. |
+| S00-AC-6 | `npm test` passes. No file under `harness/lib`, `harness/commands`, `skills/` or `harness/templates` changed. The new schema files pass the existing `every schema file is valid JSON with a title and resolvable refs` test. |
+
+**Deviations from the stage file.** The README step for the branch needed no action. `docs/v2/architecture.md` wasn't edited, because the stage scope doesn't list it and nothing contradicts it.
+
+**Decisions taken** (all recorded in the requirements decisions log):
+- V2-D5 confirmed by the maintainer.
+- V2-D6: freeze and ready commits use explicit pathspecs and trailers `CP-Freeze` and `CP-Ready`.
+- V2-D7: a document change is `D<n>.md` (validated frontmatter) plus `D<n>.patch`.
+- V2-D8: `run.json` v2 uses `schemaVersion: 2`, `source.kind: ticket`, `pins.docs`, and has no stored tracker sync state.
+
+**Smaller implementation choices.**
+- `ticket-v2.schema.json` validates `{ frontmatter, cpMeta }`. File tickets have `cpMeta: null`. The `cp-meta` block is a fenced block with the info string `cp-meta` holding the YAML flow subset, and it carries a `client_id`.
+- `doc-frontmatter.schema.json` can't express "accepted needs a non-null `accepted_revision`", because the validator has no `allOf` or `if`. S02's document validator enforces it.
+- `action.schema.json` is an `anyOf` of one branch per `kind` (the validator's error text for it is "does not match any allowed shape").
+- `readiness.schema.json` allows `source` values `cp ticket ready` and `cp decide` (the latter for the `requirements` decision at `requirements-approval`).
+- `tracker-sync-pending` is documented as an informational code that never sets `waiting` or `blocked`. `docs-drifted` is `waiting`, owner `operator`. `dependency-unmet` and `dependency-active` are in §4.2 too (the first is in the architecture's table, the second is a refusal with no state).
+- `docs/contracts-v2.md` doesn't copy v1 sections that survive unchanged (§3.1, §4.1, §4.4, §7.2, §7.3, v1 §6.1 budgets, the v1 recovery rules); it points to them. It copies the v1 transition rows, I2a–I9 guard rows and decisions D-1…D-11 verbatim by script.
+- The schema validator (`harness/lib/schema.mjs`) was not extended.
+
+**Notes for later stages.**
+- **S01:** `action.schema.json`, the blocker codes (§4.2) and AS-v2-11 and AS-v2-12 (skill tests for "no command shown"). `cp attempt` replaces the v1 skill boundary "no state changes".
+- **S02:** `doc-frontmatter.schema.json`, the content rules in §4.3, the accepted-revision rule above, and ADR frontmatter (`adr_status`, `superseded_by`).
+- **S03:** `ticket-v2`, `readiness`, `repository-profile-v2`. The canonical rendering and the content hash are defined only in words (§4.7). S03 owns the exact algorithm and its tests.
+- **S04:** the planning question ledger `questions.json` (IDs `PQ-n`, v1 ledger shape) has no schema yet. S04 may add one.
+- **S06:** `run-v2.schema.json` and the transition table. The v1 `approval.schema.json` subject enum needs `doc-change` and `publish`. How the light route `kind` and `reason` reach the runner is open (§6.2). The `cp ready` doc drift path (`docs-drifted`) is refined by S08.
+- **S07:** the Linear and GitHub dependency mapping is left to the S07 spike (§4.11).
+

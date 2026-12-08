@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "ticket": "linear:ENG-123",
+  "contentHash": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "acIds": [
+    "AC-1",
+    "AC-2"
+  ],
+  "approvedAt": "2026-12-08T10:00:00Z",
+  "source": "cp ticket ready",
+  "relay": "conversation"
+}

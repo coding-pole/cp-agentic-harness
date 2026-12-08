@@ -1,0 +1,11 @@
+{
+  "kind": "decision",
+  "decision": {
+    "key": "plan-r1",
+    "kind": "approve"
+  },
+  "say": "A plan is ready for review.",
+  "did": [
+    "Verified the plan hash."
+  ]
+}
