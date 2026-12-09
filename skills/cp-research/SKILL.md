@@ -1,6 +1,6 @@
 ---
 name: cp-research
-description: Answer the research questions recorded in the run's question ledger from the repository at the run's base commit, and write context/changes/<change-id>/research.md with a sourced answer (path:line in the repo, or a pinned URL) for every question, or the question marked open with the reason. Two entry points, both inside an open `cp start <id> research` attempt: the operator invokes it directly during planning, or a human approved the research that cp-plan proposed (`cp approve <id> research`). Read-only on source code, the plan and the ticket. Writes one handoff per attempt and stops; the runner gates it (I2a), pins the research hash and returns the run to planning, where cp-plan cites it. Use when the operator says "cp-research", "research this", "investigate these questions" or "resume the research". Not for deciding product questions (cp-shape), designing the implementation (cp-plan) or reviewing code (cp-plan-review, cp-impl-review).
+description: Answer the research questions recorded in the run's question ledger from the repository at the run's base commit, and write context/changes/<change-id>/research.md with a sourced answer (path:line in the repo, or a pinned URL) for every question, or the question marked open with the reason. Two entry points, both inside an open `cp start <id> research` attempt: the operator invokes it directly during planning, or a human approved the research that cp-plan proposed (`cp approve <id> research`). Read-only on source code, the plan and the ticket. Writes one handoff per attempt and stops; the runner gates it (I2a), pins the research hash and returns the run to planning, where cp-plan cites it. Use when the operator says "cp-research", "research this", "investigate these questions" or "resume the research". Not for deciding product questions (grooming), designing the implementation (cp-plan) or reviewing code (cp-plan-review, cp-impl-review).
 argument-hint: "<change-id>"
 allowed-tools:
   - Read
@@ -26,7 +26,7 @@ Your first runner call is `cp attempt <id> research` (idempotent: when `cp-run` 
 
 - **You may write only these files:**
   - `context/changes/<id>/research.md`
-  - `context/changes/<id>/discovery/questions.json`, only through `scripts/cp-research.mjs ask`, which appends
+  - `context/changes/<id>/questions.json`, only through `scripts/cp-research.mjs ask`, which appends
   - `context/changes/<id>/handoffs/research-a<n>.json`, only through `scripts/cp-research.mjs handoff`
 
   **Never edit source code, `plan.md`, `plan-brief.md` or `requirements/`.** The runner compares the plan, the plan brief, the ticket, the PRD, the primary checkout's tracked files and the run worktree with what they were when the attempt started, and rejects the handoff if any changed. **The ledger is append-only for you:** you may add questions with `ask`, but changing an existing entry (owner, status, text) is refused, and you can't drop a question from the research set by editing it. Also never touch `run.json`, `events.jsonl`, `change.md`, `approvals/`, `handoff*/`, `reviews/`, `context/foundation/`, `.cp/`, or other changes' folders.

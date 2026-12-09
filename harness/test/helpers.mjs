@@ -33,7 +33,7 @@ qa:
   start: { command: "${qaCommand || `node scripts/qa-server.mjs ${qaPort}`}", ready_url: "http://127.0.0.1:${qaPort}/health", timeout_seconds: 5 }
   base_url: "http://127.0.0.1:${qaPort}"
   browser: { tool: playwright-mcp }
-tracker: { kind: none, read_only: true }${amendmentsReview ? `\namendments: { review: ${amendmentsReview} }` : ""}
+${amendmentsReview ? `\namendments: { review: ${amendmentsReview} }` : ""}
 `;
 }
 
@@ -71,7 +71,9 @@ http.createServer((q, r) => { r.writeHead(200); r.end(q.url === "/health" ? "ok"
 spawn(process.execPath, ["scripts/qa-server.mjs", process.argv[2]], { detached: true, stdio: "ignore" }).unref();
 `);
   write(join(repo, ".cp/repository-profile.yaml"), profileYaml({ qaPort, ...opts.profile }));
-  write(join(repo, "context/foundation/prd.md"), `---\nproject: app\nversion: 1\nstatus: ${opts.prdStatus || "locked"}\ncreated: 2026-11-01\ncontext_type: brownfield\n---\n\n# PRD\n\nOrders can be cancelled.\n`);
+  // The product and tech documents a ready ticket points at (release mvp, epic E-1), committed on the base branch.
+  const docs = { "prd.md": "context/product/prd.md", "release.md": "context/product/releases/mvp.md", "nfr.md": "context/product/nfr.md", "stack.md": "context/tech/stack.md", "architecture.md": "context/tech/architecture.md", "adr.md": "context/tech/adr/ADR-0001-queue.md" };
+  for (const [from, to] of Object.entries(docs)) write(join(repo, to), readFileSync(join(HERE, "fixtures/v2/docs/valid", from), "utf8"));
   sh(repo, "git", ["add", "-A"]);
   sh(repo, "git", ["commit", "-q", "-m", "initial"]);
   const fx = {
@@ -143,44 +145,54 @@ export function handoff(fx, { step, attempt = 1, skill, inputs = [], outputs = [
 
 export const ACS = { "AC-1": "automated", "AC-2": "manual" };
 
-export function skillTicket(fx, { acs = ACS, deps = [], attempt = 1, extraText = "", roadmap = null } = {}) {
-  const prd = fileHash(join(fx.repo, "context/foundation/prd.md"));
-  write(join(fx.dir, "requirements/ticket.md"), `---
-change_id: ${ID}
-source_ref: "LIN-123"
-source_revision: null
-prd_revision: "${prd}"
-roadmap_revision: ${roadmap ? JSON.stringify(roadmap.revision) : "null"}
-milestone: ${roadmap ? JSON.stringify(roadmap.milestone) : "null"}
-slice: ${roadmap ? JSON.stringify(roadmap.slice) : "null"}
-adrs: []
-design_refs: []
-dependencies: ${JSON.stringify(deps)}
----
+const VERIFY = { automated: "test", manual: "manual", "ui-qa": "ui-qa" };
 
-# Cancel an order
+/** A ticket in the files backlog (release mvp, epic E-1) with a readiness record, as grooming leaves it. Returns its ref. */
+export function readyTicket(fx, opts = {}) {
+  const ref = draftTicket(fx, opts);
+  const hash = cpRaw(fx, ["ticket", "show", ref]).out.contentHash;
+  const r = cpRaw(fx, ["ticket", "ready", ref, "--hash", hash, "--relay", "conversation"]);
+  if (r.code !== 0) throw new Error(`ticket ready failed\n${r.stdout}\n${r.stderr}`);
+  return ref;
+}
 
-## Outcome
+/** A ticket that passes the readiness check but has no readiness record yet (before grooming confirms it). */
+export function draftTicket(fx, { acs = ACS, deps = [], light = false, title = "Cancel an order", meta = {} } = {}) {
+  const input = join(fx.base, `ticket-${Math.random().toString(36).slice(2)}.json`);
+  write(input, JSON.stringify({
+    title, release: "mvp", epic: "E-1",
+    sections: {
+      outcome: "Customers can cancel an open order.", scope: "- Cancel action on open orders.", exclusions: "- Refund processing.",
+      acceptanceCriteria: Object.entries(acs).map(([ac, t]) => `- **${ac}** criterion ${ac} _(verify: ${VERIFY[t] || t})_`).join("\n"), openQuestions: "None.",
+    },
+    meta: { dependencies: deps, light_candidate: light, ...meta },
+  }));
+  const c = cpRaw(fx, ["ticket", "create", "--from", input]);
+  if (c.code !== 0) throw new Error(`ticket create failed\n${c.stdout}\n${c.stderr}`);
+  const ref = c.out.ref;
+  fx.ticket = ref;
+  return ref;
+}
 
-Customers can cancel an open order.
+/** What cp-groom does inside a run: it works on the ticket through the tracker, then reports through its handoff. */
+export function groomInRun(fx, { attempt = 1, status = "completed", questions = [], blockers = [] } = {}) {
+  ok(cp(fx, ["attempt", ID, "groom"]));
+  handoff(fx, { step: "groom", attempt, skill: "cp-groom", status, questions, blockers });
+  return cp(fx, ["gate", ID, "groom"]);
+}
 
-## Scope
+/** Edit the ticket in the tracker (a human or grooming did) without a new readiness record. */
+export function editTicket(fx, sections, ref = fx.ticket) {
+  const f = join(fx.base, `edit-${Math.random().toString(36).slice(2)}.json`);
+  write(f, JSON.stringify({ sections }));
+  const r = cpRaw(fx, ["ticket", "update", ref, "--from", f]);
+  if (r.code !== 0) throw new Error(`ticket update failed\n${r.stdout}\n${r.stderr}`);
+  return r;
+}
 
-- Cancel action on open orders.
-
-## Exclusions
-
-- Refund processing.
-
-## Acceptance Criteria
-
-${Object.keys(acs).map((ac) => `- **${ac}** criterion ${ac}`).join("\n")}
-
-## Open Questions
-
-- None.
-${extraText}`);
-  handoff(fx, { step: "ticket", attempt, skill: "cp-ticket", inputs: ["context/foundation/prd.md"], outputs: ["requirements/ticket.md"] });
+/** Start the run from a ready ticket (`cp new --ticket`). */
+export function newRun(fx, { ref = fx.ticket, args = [] } = {}) {
+  return cp(fx, ["new", "--ticket", ref, "--id", ID, ...args]);
 }
 
 export function planMarkdown(fx, { acs = ACS, scope, phases = 2, extra = "", details = {}, skills = {} } = {}) {
@@ -200,6 +212,8 @@ requirements_sha256: "${r.pins.requirements}"
 base_sha: "${r.repository.baseSha}"
 research_sha256: null
 plan_revision: 1
+ticket: "${r.source.ref}"
+docs: ${JSON.stringify(r.pins.docs || {})}
 ---
 
 # Cancel order plan
@@ -373,22 +387,14 @@ export function ciGreen(fx, sha, name = "check", conclusion = "success") {
 
 // ---------------------------------------------------------------- discovery
 
-/** Write discovery/questions.json from short specs: { id, blocking, status, answer }. */
+/** Write questions.json from short specs: { id, blocking, status, answer }. */
 export function writeLedger(fx, qs) {
   const questions = qs.map((q) => ({
     id: q.id, text: q.text || `Question ${q.id}?`, recommendedAnswer: q.recommendedAnswer === undefined ? "yes" : q.recommendedAnswer,
     blocking: q.blocking !== false, status: q.status || "open", owner: q.owner || "approver", askedAt: "2026-11-26T00:00:00Z",
     answer: q.answer ?? null, resolvedAt: q.status === "resolved" ? "2026-11-26T01:00:00Z" : null,
   }));
-  write(join(fx.dir, "discovery/questions.json"), JSON.stringify({ schemaVersion: 1, changeId: ID, questions }, null, 2));
-}
-
-/** A simulated cp-shape: shape notes plus the handoff it would write (§2, §4). */
-export function skillShape(fx, { attempt = 1, status = "completed", questions = [], blockers = [], outputs, notes = "# Shape notes\n\nCancel unpaid orders.\n", extra = {} } = {}) {
-  const p = join(fx.dir, "discovery/shape-notes.md");
-  if (notes !== null) write(p, notes);
-  const outs = outputs || (status === "completed" ? ["discovery/shape-notes.md", "discovery/questions.json"] : []);
-  return handoff(fx, { step: "shape", attempt, skill: "cp-shape", inputs: [], outputs: outs, status, blockers, questions, extra });
+  write(join(fx.dir, "questions.json"), JSON.stringify({ schemaVersion: 1, changeId: ID, questions }, null, 2));
 }
 
 // ---------------------------------------------------------------- drivers
@@ -398,13 +404,10 @@ export function ok(r, expect = 0) {
   return r;
 }
 
-export function toPlanning(fx, { acs = ACS } = {}) {
-  ok(cp(fx, ["new", ID, "--source", "ticket:LIN-123", "--title", "Cancel an order"]));
-  ok(cp(fx, ["gate", ID, "baseline"]));
-  ok(cp(fx, ["start", ID, "ticket"]));
-  skillTicket(fx, { acs });
-  ok(cp(fx, ["gate", ID, "ticket"]));
-  ok(cp(fx, ["approve", ID, "requirements"]));
+export function toPlanning(fx, { acs = ACS, light = false, deps = [] } = {}) {
+  readyTicket(fx, { acs, light, deps });
+  ok(newRun(fx));
+  ok(cp(fx, ["gate", ID, "intake"]));
   ok(cp(fx, ["gate", ID, "entry"]));
 }
 
@@ -432,117 +435,4 @@ export function toPrChecks(fx, opts = {}) {
   implementAll(fx);
   ok(cp(fx, ["verify", ID]));
   ok(cp(fx, ["publish", ID]));
-}
-
-// ---------------------------------------------------------------- cp-prd
-
-export const PRD_G = ["Vision & Problem Statement", "User & Persona", "Success Criteria", "User Stories", "Functional Requirements", "Non-Functional Requirements", "Business Logic", "Access Control", "Non-Goals", "Open Questions"];
-export const PRD_B = ["Current System Overview", "Problem Statement & Motivation", "User & Persona", "Success Criteria", "User Stories", "Scope of Change", "Constraints & Compatibility", "Business Logic Changes", "Access Control Changes", "Non-Goals", "Open Questions"];
-
-/** A PRD in the locked schema (see skills/cp-prd) with the `history` log in the frontmatter. */
-export function prdText({ version = 1, status = "draft", context = "greenfield", adrs = [], versions, sections, body = "", summary = "Initial PRD", change = ID } = {}) {
-  const vs = versions || Array.from({ length: version }, (_, i) => i + 1);
-  const hist = vs.map((v) => `  - { version: ${v}, date: "2026-11-27", change: ${JSON.stringify(change)}, summary: ${JSON.stringify(v === vs[vs.length - 1] ? summary : `Revision ${v}`)}, adrs: ${JSON.stringify(v === vs[vs.length - 1] ? adrs : [])} }`).join("\n");
-  const titles = sections || (context === "greenfield" ? PRD_G : PRD_B);
-  const secs = titles.map((t) => `## ${t}\n\n${t === "Success Criteria" ? "### Primary\n\n- x\n\n### Secondary\n\n- y\n\n### Guardrails\n\n- z\n" : `Text for ${t}.\n`}`).join("\n");
-  return `---
-project: "Order Desk"
-version: ${version}
-status: ${status}
-created: 2026-11-27
-context_type: ${context}
-product_type: web-app
-target_scale: { users: small, qps: low, data_volume: small }
-timeline_budget: { ${context === "greenfield" ? "mvp_weeks" : "delivery_weeks"}: 3, hard_deadline: null, after_hours_only: true }
-history:
-${hist}
----
-
-# Order Desk
-
-${secs}${body}`;
-}
-
-export function prdChangeText({ from, toVersion, adrs = [], summary = "Customers may cancel unpaid orders.", omit = [] } = {}) {
-  const secs = { Summary: summary, Delta: "- [modified] FR-002: cancel is allowed for unpaid orders (D-1)", Decisions: "D-1 (Q-1) cancel only before payment.", ADR: adrs.length ? adrs.map((a) => `- ${a}`).join("\n") : "No material decision: reversible." };
-  return `---
-change_id: ${ID}
-prd_from: ${JSON.stringify(from)}
-prd_to_version: ${toVersion}
-adrs: ${JSON.stringify(adrs)}
----
-
-# PRD change: cancel unpaid orders
-
-${Object.entries(secs).filter(([k]) => !omit.includes(k)).map(([k, v]) => `## ${k}\n\n${v}\n`).join("\n")}`;
-}
-
-/** A simulated cp-prd: writes the PRD (and the delta in change mode) and the handoff it would write. */
-export function skillPrd(fx, { attempt = run(fx).attempt?.number ?? 1, status = "completed", questions = [], blockers = [], prd, change, adr, writePrd = true } = {}) {
-  const w = (p, t) => { mkdirSync(dirname(p), { recursive: true }); writeFileSync(p, t); };
-  const outputs = [];
-  if (status === "completed") {
-    if (writePrd) w(join(fx.repo, "context/foundation/prd.md"), prd);
-    outputs.push("context/foundation/prd.md");
-    if (change) { w(join(fx.dir, "discovery/prd-change.md"), change); outputs.push("discovery/prd-change.md"); }
-    if (adr) { w(join(fx.dir, adr.path), adr.text || "# ADR\n"); outputs.push(adr.path); }
-  }
-  return handoff(fx, { step: "prd", attempt, skill: "cp-prd", inputs: [], outputs, status, blockers, questions });
-}
-
-// ---------------------------------------------------------------- cp-roadmap
-
-export const RM = "context/foundation/roadmap.md";
-
-/** A roadmap in the cp-roadmap format. `statuses` overrides slice statuses by ID; `extra` appends slices (planned). */
-export function roadmapText({ version = 1, prd, statuses = {}, deps = {}, extra = "", versions, summary = "Initial roadmap", change = ID } = {}) {
-  const vs = versions || Array.from({ length: version }, (_, i) => i + 1);
-  const hist = vs.map((v) => `  - { version: ${v}, date: "2026-11-27", change: ${JSON.stringify(change)}, summary: ${JSON.stringify(v === vs[vs.length - 1] ? summary : `Revision ${v}`)}, prd_revision: "${prd}" }`).join("\n");
-  const st = (id) => statuses[id] || "planned";
-  const dp = (id, d) => deps[id] ?? d;
-  return `---
-project: "Order Desk"
-version: ${version}
-status: draft
-created: 2026-11-27
-prd_revision: "${prd}"
-history:
-${hist}
----
-
-# Roadmap: Order Desk
-
-## M-1: Customers cancel unpaid orders themselves
-Outcome: A customer cancels an unpaid order without contacting support.
-
-### M-1/S-1: Cancel action on an unpaid order
-- Status: ${st("M-1/S-1")}
-- Outcome: A customer sees a cancel action on an unpaid order and the order is cancelled.
-- Dependencies: ${dp("M-1/S-1", "none")}
-
-### M-1/S-2: Cancellation notice
-- Status: ${st("M-1/S-2")}
-- Outcome: A customer is told the order was cancelled.
-- Dependencies: ${dp("M-1/S-2", "blocks M-1/S-1")}
-
-## M-2: Support sees cancellations
-Outcome: Support sees which orders customers cancelled.
-
-### M-2/S-1: Cancelled orders list
-- Status: ${st("M-2/S-1")}
-- Outcome: Support lists cancelled orders.
-- Dependencies: ${dp("M-2/S-1", "blocks M-1/S-2, relates M-1/S-1")}
-${extra}`;
-}
-
-/** A simulated cp-roadmap: writes the roadmap (unless text is null) and the handoff it would write. */
-export function skillRoadmap(fx, { attempt = run(fx).attempt?.number ?? 1, text, selection = { milestone: "M-1", slice: "M-1/S-2" }, status = "completed", blockers = [], questions = [], handoffExtra = {} } = {}) {
-  if (text !== undefined && text !== null) write(join(fx.repo, RM), text);
-  const outputs = status === "completed" ? [RM] : [];
-  return handoff(fx, { step: "roadmap", attempt, skill: "cp-roadmap", inputs: [], outputs, status, blockers, questions, extra: { ...(status === "completed" ? { selection } : {}), ...handoffExtra } });
-}
-
-/** The ticket's roadmap options for a slice, from the pin the run recorded at D3. */
-export function roadmapPins(fx, milestone = "M-1", slice = "M-1/S-2") {
-  return { revision: run(fx).pins.roadmap, milestone, slice };
 }

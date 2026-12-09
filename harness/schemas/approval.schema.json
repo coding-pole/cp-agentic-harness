@@ -35,7 +35,8 @@
         "budget-override",
         "scope-extension",
         "amendment",
-        "publish"
+        "publish",
+        "doc-change"
       ]
     },
     "decision": {
@@ -182,6 +183,32 @@
       "items": {
         "type": "string",
         "pattern": "^FB[1-9][0-9]*\\.[1-9][0-9]*$"
+      }
+    },
+    "docChange": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "target",
+        "baseRevision",
+        "patchSha256"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^D[1-9][0-9]*$"
+        },
+        "target": {
+          "type": "string",
+          "minLength": 1
+        },
+        "baseRevision": {
+          "$ref": "#/definitions/sha256"
+        },
+        "patchSha256": {
+          "$ref": "#/definitions/sha256"
+        }
       }
     }
   },

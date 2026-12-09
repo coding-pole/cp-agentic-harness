@@ -10,6 +10,8 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
+import { copyDocs, readyTicket, startRun } from "../../_shared/test/v2-fixture.mjs";
+const ACS_LIST = [["AC-1", "An unpaid order can be cancelled through POST /orders/:id/cancel.", "test"], ["AC-2", "The order page shows a Cancel button that opens a confirmation dialog.", "ui-qa"], ["AC-3", "Cancelling sends the customer a confirmation email.", "test"]];
 const SCRIPT = join(HERE, "..", "scripts", "cp-plan-review.mjs");
 const INSTALL = join(HERE, "..", "..", "..", "harness", "install.mjs");
 const ID = "order-cancel";
@@ -33,7 +35,6 @@ qa:
   start: { command: "node scripts/serve.mjs", ready_url: "http://127.0.0.1:4999/health", timeout_seconds: 5 }
   base_url: "http://127.0.0.1:4999"
   browser: { tool: playwright-mcp }
-tracker: { kind: none, read_only: true }
 `;
 const PRD = `---\nproject: app\nversion: 2\nstatus: locked\ncreated: 2026-11-01\ncontext_type: brownfield\n---\n\n# PRD\n\n## Goals\n\nCustomers manage their own orders.\n\n## Non-goals\n\nRefund processing.\n`;
 
@@ -51,12 +52,12 @@ function fixture() {
   write(join(repo, "package.json"), '{ "name": "app", "scripts": { "test": "node --test tests/" } }\n');
   write(join(repo, "scripts/check.mjs"), "process.exit(0);\n");
   write(join(repo, "CLAUDE.md"), "# Conventions\n\nTests live in tests/.\n");
-  write(join(repo, "context/foundation/prd.md"), PRD);
+  copyDocs(repo);
   write(join(repo, ".cp/repository-profile.yaml"), PROFILE);
   execFileSync("node", [INSTALL, repo], { encoding: "utf8" });
   sh(repo, "git", ["add", "-A"]);
   sh(repo, "git", ["commit", "-q", "-m", "initial"]);
-  return { repo, dir: join(repo, "context/changes", ID), cleanup: () => rmSync(base, { recursive: true, force: true }) };
+  return { repo, base, dir: join(repo, "context/changes", ID), cleanup: () => rmSync(base, { recursive: true, force: true }) };
 }
 
 function tool(fx, ...args) {
@@ -91,59 +92,14 @@ const ACS = [
 
 async function toPlanning(fx, { openQuestionForPlan = false } = {}) {
   const util = await vendored(fx, "util.mjs");
-  ok(cp(fx, "new", ID, "--source", "ticket:LIN-123", "--title", "Cancel unpaid orders"));
-  ok(cp(fx, "gate", ID, "baseline"));
-  ok(cp(fx, "start", ID, "ticket"));
-  const prd = util.fileHash(join(fx.repo, "context/foundation/prd.md"));
+  const call = (a) => cp(fx, ...a);
+  const ref = readyTicket(call, fx.base, { title: "Cancel unpaid orders", outcome: "Customers cancel an unpaid order themselves.", scope: "- As a customer, I want to cancel an unpaid order, so that I am not charged.", exclusions: "- Refunds for paid orders (PRD non-goal).", acs: ACS_LIST });
+  startRun(call, ID, ref);
   if (openQuestionForPlan) {
-    write(join(fx.dir, "discovery/questions.json"), JSON.stringify({ schemaVersion: 1, changeId: ID, questions: [
+    write(join(fx.dir, "questions.json"), JSON.stringify({ schemaVersion: 1, changeId: ID, questions: [
       { id: "Q-1", text: "Should cancel be idempotent for an already cancelled order?", recommendedAnswer: "Yes, return 200 with the current state", blocking: false, status: "open", owner: "cp-plan", askedAt: "2026-11-01T00:00:00.000Z", answer: null, answeredBy: null, resolvedAt: null },
     ] }, null, 2));
   }
-  write(join(fx.dir, "requirements/ticket.md"), `---
-change_id: ${ID}
-source_ref: "LIN-123"
-source_revision: null
-prd_revision: "${prd}"
-roadmap_revision: null
-milestone: null
-slice: null
-adrs: []
-design_refs: []
-dependencies: []
----
-
-# Cancel unpaid orders
-
-## Outcome
-
-Customers cancel an unpaid order themselves.
-
-## Scope
-
-- As a customer, I want to cancel an unpaid order, so that I am not charged.
-
-## Exclusions
-
-- Refunds for paid orders (PRD non-goal).
-
-## Acceptance Criteria
-
-${ACS}
-
-## Open Questions
-
-${openQuestionForPlan ? "- Q-1 (non-blocking, for cp-plan)" : "- None."}
-`);
-  const outputs = [{ path: "requirements/ticket.md", sha256: util.fileHash(join(fx.dir, "requirements/ticket.md")) }];
-  if (openQuestionForPlan) outputs.push({ path: "discovery/questions.json", sha256: util.fileHash(join(fx.dir, "discovery/questions.json")) });
-  write(join(fx.dir, "handoffs/ticket-a1.json"), JSON.stringify({
-    schemaVersion: 1, changeId: ID, step: "ticket", attempt: 1, skill: "cp-ticket", skillHash: SKILL_HASH,
-    inputs: [{ path: "context/foundation/prd.md", sha256: prd }], outputs,
-    status: "completed", summary: "ticket ready", blockers: [], questions: [], untrustedInstructions: [],
-  }, null, 2));
-  ok(cp(fx, "gate", ID, "ticket"));
-  ok(cp(fx, "approve", ID, "requirements"));
   ok(cp(fx, "gate", ID, "entry"));
   assert.equal(runJson(fx).stage, "planning");
 }
@@ -168,9 +124,8 @@ requirements_sha256: "${ins.snapshot.requirements.pinned}"
 base_sha: "${ins.baseline.baseSha}"
 research_sha256: ${ins.research.sha256 ? `"${ins.research.sha256}"` : "null"}
 plan_revision: ${rev}
-roadmap_sha256: null
-milestone: null
-slice: null
+ticket: "${ins.snapshot.ticket}"
+docs: ${JSON.stringify(Object.fromEntries(ins.snapshot.docs.map((d) => [d.path, d.pinned])))}
 ${fmExtra}---
 
 # Cancel unpaid orders Implementation Plan
@@ -359,7 +314,7 @@ function writePlan(fx, ins, o = {}, brief = BRIEF()) {
 /** The facts planMd needs, as cp-plan's inspect would print them. */
 function planIns(fx, revision = 1) {
   const r = runJson(fx);
-  return { plan: { nextRevision: revision }, snapshot: { requirements: { pinned: r.pins.requirements }, dir: "handoff" }, baseline: { baseSha: r.repository.baseSha }, research: { sha256: null } };
+  return { plan: { nextRevision: revision }, snapshot: { requirements: { pinned: r.pins.requirements }, dir: "handoff", ticket: r.source.ref, docs: Object.entries(r.pins.docs || {}).map(([path, pinned]) => ({ path, pinned })) }, baseline: { baseSha: r.repository.baseSha }, research: { sha256: null } };
 }
 
 /** A cp-plan attempt that writes the plan and a completed handoff, then the I2 gate. */
@@ -504,6 +459,18 @@ function uiAsManualPlan(o = {}) {
 
 // ---------------------------------------------------------------- tests
 
+test("M12: a plan citing an NFR that is not in the frozen NFR document is an advisory note", async (t) => {
+  const fx = fixture();
+  t.after(fx.cleanup);
+  await toPlanning(fx);
+  await gatePlan(fx, { post: (x) => x.replace("## What We're NOT Doing", "## What We're NOT Doing\n\nNFR-9999 governs the retry budget.\n") });
+  ok(cp(fx, "start", ID, "plan-review"));
+  const m12 = inspectOk(fx).mechanical.find((m) => m.id === "M12");
+  assert.equal(m12.status, "advisory");
+  assert.ok(m12.details.concat(m12.detail || [], m12.notes || []).some((d) => /NFR-9999 is cited in the plan but is not in the frozen NFR document/.test(d)), JSON.stringify(m12));
+});
+
+
 test("success: pinned plan → inspect → sound report → check → completed handoff → I3 pass → plan approved", async (t) => {
   const fx = fixture();
   t.after(fx.cleanup);
@@ -523,7 +490,7 @@ test("success: pinned plan → inspect → sound report → check → completed 
   assert.deepEqual(ins.snapshot.acs.map((a) => [a.id, a.ui]), [["AC-1", false], ["AC-2", true], ["AC-3", false]]);
   assert.match(ins.planHandoff.summary, /email template/);
   const st = Object.fromEntries(ins.mechanical.map((m) => [m.id, m.status]));
-  assert.deepEqual(st, { M1: "pass", M2: "pass", M3: "pass", M4: "pass", M5: "pass", M6: "skipped", M7: "pass", M8: "pass", M9: "pass", M10: "pass", M11: "pass" });
+  assert.deepEqual(st, { M1: "pass", M2: "pass", M3: "pass", M4: "pass", M5: "pass", M6: "skipped", M7: "pass", M8: "pass", M9: "pass", M10: "pass", M11: "pass", M12: "pass" });
 
   writeReport(fx, ins, { findings: [{ id: "F1", severity: "OBSERVATION", dim: "Blind Spots", title: "Email retry not described" }] });
   const chk = tool(fx, "check", "--id", ID);

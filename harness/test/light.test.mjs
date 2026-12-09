@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { ID, ciGreen, cp, events, fake, handoff, hashOf, makeFixture, ok, run, skillImplReview, skillImplement, skillPlan, skillTicket } from "./helpers.mjs";
+import { ID, ciGreen, cp, events, fake, makeFixture, newRun, ok, readyTicket, run, skillImplReview, skillImplement, skillPlan } from "./helpers.mjs";
 
 function withFixture(fn) {
   return () => {
@@ -11,25 +11,15 @@ function withFixture(fn) {
   };
 }
 
-function toLightPlanning(fx, spec = false) {
-  const prd = join(fx.repo, "context/foundation/prd.md");
-  const source = spec ? "small-spec.md" : "LIN-123";
-  if (spec) writeFileSync(join(fx.repo, source), "# Change one label\n");
-  ok(cp(fx, ["new", ID, "--source", `${spec ? "spec" : "ticket"}:${source}`]));
-  ok(cp(fx, ["light", ID, "--kind", "ui", "--reason", "One label with an observable verification check."]));
-  assert.equal(cp(fx, ["approve", ID, "light-plan"]).code, 13);
-  ok(cp(fx, ["start", ID, "ticket"]));
-  skillTicket(fx);
-  rmSync(prd);
-  writeFileSync(join(fx.dir, "discovery/source.md"), "# Change one label\n");
-  const ticket = join(fx.dir, "requirements/ticket.md");
-  writeFileSync(ticket, readFileSync(ticket, "utf8")
-    .replace('source_ref: "LIN-123"', `source_ref: "${source}"`)
-    .replace("source_revision: null", `source_revision: "${hashOf(fx, "discovery/source.md")}"`)
-    .replace(/^prd_revision: .*$/m, "prd_revision: null"));
-  handoff(fx, { step: "ticket", skill: "cp-ticket", inputs: ["discovery/source.md"], outputs: ["requirements/ticket.md"] });
-  ok(cp(fx, ["gate", ID, "ticket"]));
+/** A ready ticket marked as a light candidate: intake sets the route, the gates then run as on the full route. */
+function toLightPlanning(fx) {
+  readyTicket(fx, { light: true });
+  ok(newRun(fx));
+  assert.equal(run(fx).lightRoute, null);
+  ok(cp(fx, ["gate", ID, "intake"]));
+  assert.equal(run(fx).lightRoute.status, "candidate");
   assert.equal(run(fx).stage, "entry");
+  assert.equal(cp(fx, ["approve", ID, "light-plan"]).code, 13);
   assert.equal(JSON.parse(readFileSync(join(fx.dir, "handoff/handoff.json"))).approval, null);
   ok(cp(fx, ["gate", ID, "entry"]));
   ok(cp(fx, ["start", ID, "plan"]));
@@ -49,7 +39,7 @@ test("light route uses one human decision and keeps the downstream gates", withF
   assert.equal(cp(fx, ["approve", ID, "plan"]).code, 13);
   const { decision } = cp(fx, ["decision", ID]).out;
   assert.equal(decision.subject, "light-plan");
-  assert.match(decision.prompt, /One label/);
+  assert.match(decision.prompt, /light candidate/);
   ok(cp(fx, ["decide", ID, "--key", decision.key, "--response", "approve"]));
   assert.equal(run(fx).lightRoute.status, "approved");
   assert.equal(run(fx).lastApprovedPlan, run(fx).pins.plan);
@@ -76,23 +66,32 @@ test("light route uses one human decision and keeps the downstream gates", withF
   assert.ok(!fake(fx).calls.some((c) => c.op === "merge"));
 }));
 
-test("declining a light route returns to the full baseline", withFixture((fx) => {
-  toLightPlanning(fx, true);
+test("declining a light route continues on the full route from the entry gate (no new snapshot)", withFixture((fx) => {
+  toLightPlanning(fx);
   plan(fx);
   const { decision } = cp(fx, ["decision", ID]).out;
   assert.equal(cp(fx, ["decide", ID, "--key", decision.key, "--response", "reject"]).out.code, "full-route-required");
-  assert.equal(run(fx).stage, "baseline");
+  assert.equal(run(fx).stage, "entry");
   assert.equal(run(fx).pins.plan, null);
+  assert.equal(run(fx).handoffRevision, 1, "the ticket snapshot stays");
   assert.equal(run(fx).lightRoute.status, "full");
-  assert.equal(cp(fx, ["gate", ID, "baseline"]).out.code, "prd-missing");
+  ok(cp(fx, ["gate", ID, "entry"]));
+  assert.equal(run(fx).stage, "planning");
 }));
 
-test("a broad plan goes to the full baseline before approval", withFixture((fx) => {
+test("a broad plan goes to the full route before approval", withFixture((fx) => {
   toLightPlanning(fx);
   skillPlan(fx);
   assert.equal(cp(fx, ["gate", ID, "plan"]).out.code, "full-route-required");
-  assert.equal(run(fx).stage, "baseline");
+  assert.equal(run(fx).stage, "entry");
   assert.equal(cp(fx, ["decision", ID]).out.decision, null);
+}));
+
+test("a ticket that is not a light candidate can be put on the light route by the screening at cp new", withFixture((fx) => {
+  readyTicket(fx);
+  ok(newRun(fx, { args: ["--light", "ui", "--reason", "One label with an observable verification check."] }));
+  assert.equal(run(fx).lightRoute.status, "candidate");
+  assert.equal(run(fx).lightRoute.kind, "ui");
 }));
 
 test("resume adopts a recorded light approval without asking again", withFixture((fx) => {

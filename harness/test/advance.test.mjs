@@ -5,7 +5,7 @@ import { readFileSync, writeFileSync, readdirSync, existsSync, rmSync } from "no
 import { join } from "node:path";
 import { validate } from "../lib/schema.mjs";
 import {
-  makeFixture, cp, cpRaw, run, events, fake, ok, ID, toPlanning, toImplementing, implementAll, skillPlan, skillPlanReview, skillTicket, ciGreen, skillImplement, skillTdd, skillImplReview,
+  makeFixture, cp, cpRaw, run, events, fake, ok, ID, toPlanning, toImplementing, implementAll, skillPlan, skillPlanReview, readyTicket, draftTicket, newRun, groomInRun, ciGreen, skillImplement, skillTdd, skillImplReview,
 } from "./helpers.mjs";
 
 function withFixture(fn, opts) {
@@ -51,15 +51,11 @@ const blocker = (code, owner = "operator", clearedBy = "fix it") => ({ code, det
 test("S01-AC-1: cp next returns a valid action for every stage-map row", withFixture((fx) => {
   toPlanning(fx);
   const rows = [
-    ["new", "active", null, "wait"],
-    ["baseline", "active", null, "wait"],
-    ["baseline", "waiting", blocker("prd-missing", "operator", "cp start order-cancel prd"), "skill"],
-    ["baseline", "waiting", blocker("prd-not-approved", "approver"), "operator"],
-    ["shaping", "active", null, "skill"],
-    ["shaping", "waiting", blocker("question-open", "approver"), "wait"],
-    ["sequencing", "active", null, "skill"],
-    ["requirements", "active", null, "skill"],
-    ["requirements", "blocked", blocker("prd-change-required", "operator", "cp start order-cancel prd"), "skill"],
+    ["intake", "active", null, "wait"],
+    ["intake", "waiting", blocker("grooming-required", "approver"), "skill"],
+    ["intake", "waiting", blocker("question-open", "approver"), "wait"],
+    ["intake", "waiting", blocker("dependency-unmet", "operator"), "any"],
+    ["intake", "blocked", blocker("retire-required", "operator"), "operator"],
     ["requirements-approval", "waiting", blocker("approval-pending", "approver"), "decision"],
     ["requirements-approval", "waiting", blocker("dependency-unmet", "operator"), "operator"],
     ["entry", "active", null, "wait"],
@@ -152,17 +148,18 @@ test("S01-AC-2: a rejected attempt at the right stage but wrong step leaves the 
 
 // ---------------------------------------------------------------- S01-AC-3 pieces
 
-test("S01-AC-3: advance runs the entry gate and stops at the plan skill, with plain did lines", withFixture((fx) => {
-  ok(cp(fx, ["new", ID, "--source", "ticket:LIN-123", "--title", "Cancel an order"]));
+test("S01-AC-3: advance grooms an unconfirmed ticket, asks the readiness decision, runs the entry gate and stops at the plan skill, with plain did lines", withFixture((fx) => {
+  draftTicket(fx);
+  ok(newRun(fx));
   let a = advance(fx);
   assertAction(a, "after new");
   assert.equal(a.kind, "skill");
-  assert.equal(a.step, "ticket");
-  assert.ok(a.did.length >= 1, "the baseline gate ran");
-  ok(cp(fx, ["attempt", ID, "ticket"]));
-  skillTicket(fx);
+  assert.equal(a.step, "groom");
+  assert.equal(a.skill, "cp-groom");
+  assert.ok(a.did.length >= 1, "the intake gate ran");
+  groomInRun(fx);
   a = advance(fx);
-  assertAction(a, "ticket handed off");
+  assertAction(a, "ticket groomed");
   assert.equal(a.kind, "decision");
   assert.equal(a.decision.kind, "requirements");
   assert.ok(a.decision.key);
@@ -347,10 +344,11 @@ test("S01-AC-3: from an approved plan to ready-for-human-approval with only adva
 // ---------------------------------------------------------------- S01-AC-5
 
 test("S01-AC-5: every JSON result carries a plain say, and every error a fix", withFixture((fx) => {
+  const ref = readyTicket(fx);
   const calls = [
-    ["new", ID, "--source", "ticket:LIN-123", "--title", "Cancel an order"],
-    ["new", ID, "--source", "ticket:LIN-123"],
-    ["new", ID, "--source", "ticket:LIN-999"],
+    ["new", "--ticket", ref, "--id", ID],
+    ["new", "--ticket", ref, "--id", ID],
+    ["new", "--ticket", "files:MVP-999", "--id", ID],
     ["status", ID],
     ["decision", ID],
     ["gate", ID, "plan"],
@@ -366,7 +364,7 @@ test("S01-AC-5: every JSON result carries a plain say, and every error a fix", w
     ["approve", ID, "plan"],
     ["next", ID],
     ["advance", ID],
-    ["gate", ID, "baseline"],
+    ["gate", ID, "intake"],
     ["status", "no-such-change"],
     ["resume", ID],
     ["block", ID],

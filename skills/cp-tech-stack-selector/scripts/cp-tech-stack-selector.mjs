@@ -4,7 +4,7 @@
 //   inspect  --id <id>   READ-ONLY. Where the attempt stands: the PRD on disk against the revision the run pinned, its priors and feature signals,
 //                        the registry's recommended default per (product_type, language_family), the tech-stack.md on disk, the questions.
 //   ask      --id <id> --text … --recommended … [--blocking true|false]
-//                        Append one question to discovery/questions.json (save before asking). Default: blocking, owner approver.
+//                        Append one question to questions.json (save before asking). Default: blocking, owner approver.
 //   card     --starter <key> | --language <family> [--product-type <type>]
 //                        READ-ONLY. One registry card with its quality-gate verdict, or the candidates of a language family.
 //   write    --id <id> --starter <key|custom> --project-name <kebab> --language <family> --path standard|custom --why "<one paragraph>" […]
@@ -14,7 +14,7 @@
 //                        Write handoffs/tech-stack-selector-a<n>.json with computed hashes, pre-validated with the runner's validators.
 //
 // It reuses the vendored runner (.cp/harness/lib) so its verdicts match `cp gate <id> tech-stack`. It writes only context/foundation/tech-stack.md,
-// discovery/questions.json (append) and the handoff; it never scaffolds, edits the PRD, commits, pushes, or runs a runner command. One JSON object.
+// questions.json (append) and the handoff; it never scaffolds, edits the PRD, commits, pushes, or runs a runner command. One JSON object.
 // Exit codes: 0 ok · 3 stop/refused · 4 check failed · 2 usage.
 const SKILL = "cp-tech-stack-selector", STEP = "tech-stack-selector", STEP_ALIAS = "tech-stack";
 const SUBCOMMANDS = ["inspect", "ask", "card", "write", "check", "handoff"];
@@ -25,7 +25,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const SKILL_DIR = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const LEDGER = "discovery/questions.json";
+const LEDGER = "questions.json";
 
 function parseArgs(argv) {
   const o = { _: [] };
@@ -82,9 +82,9 @@ try { ob = await lib("commands/onboard.mjs"); } catch { /* the runner predates t
 if (!ob || !(ob.ONBOARD_ROUTE_REV >= 10)) {
   stop("runner-too-old", "the vendored runner does not have the onboarding and greenfield route", `node "<harness source>/install.mjs" ${root} --force`);
 }
-if (!util.KEBAB.test(id)) stop("bad-id", `change ID "${id}" is not kebab-case`, "use the change ID from cp-new");
+if (!util.KEBAB.test(id)) stop("bad-id", `change ID "${id}" is not kebab-case`, "use the change ID of the run you were given");
 const ctx = new state.RunCtx(root, id);
-if (!ctx.exists()) stop("no-run", `context/changes/${id}/run.json does not exist`, `cp-new ${id} …`);
+if (!ctx.exists()) stop("no-run", `context/changes/${id}/run.json does not exist`, "start the run from a ready ticket first");
 try {
   ctx.load();
 } catch (e) {
@@ -188,7 +188,7 @@ function ask() {
   const blocking = args.blocking === undefined ? true : String(args.blocking) === "true";
   const owner = typeof args.owner === "string" ? args.owner : "approver";
   const lr = readLedger();
-  if (!lr.ok) stop("ledger-invalid", lr.errors.join("; "), "repair discovery/questions.json by hand");
+  if (!lr.ok) stop("ledger-invalid", lr.errors.join("; "), "repair questions.json by hand");
   const l = lr.ledger;
   const dup = l.questions.find((q) => q.status === "open" && normText(q.text) === normText(text));
   if (dup) return out({ case: "exists", question: dup, answerCommand: answerCommand(dup.id) });
@@ -197,7 +197,7 @@ function ask() {
   const q = { id: nextQuestionId(l), text, recommendedAnswer: recommended, blocking, status: "open", owner, askedAt: util.nowIso(), answer: null, resolvedAt: null };
   l.questions.push(q);
   const errs = validators.validateLedger(l);
-  if (errs.length) stop("ledger-invalid", errs.join("; "), "repair discovery/questions.json by hand");
+  if (errs.length) stop("ledger-invalid", errs.join("; "), "repair questions.json by hand");
   util.atomicWriteJson(abs(LEDGER), l);
   out({ case: "appended", question: q, answerCommand: answerCommand(q.id), note: blocking ? "show the operator the ID, the question, the options and your recommendation plus answerCommand; a human runs it, you never do" : "non-blocking: you adopt the recommended answer and say so in the report" });
 }
@@ -246,7 +246,7 @@ function writeHandoff(spec) {
   const untrusted = parseUntrusted();
   if (untrusted.some((u) => !u.source || !u.text)) usage('--untrusted "source=>text"');
   const lr = readLedger();
-  if (!lr.ok) stop("ledger-invalid", lr.errors.join("; "), "repair discovery/questions.json by hand");
+  if (!lr.ok) stop("ledger-invalid", lr.errors.join("; "), "repair questions.json by hand");
   const l = lr.ledger;
   const openBlocking = l.questions.filter((q) => q.status === "open" && q.blocking).map((q) => q.id);
   if (status === "completed" && blockers.length) usage("completed takes no --blocker");
@@ -278,7 +278,6 @@ function writeHandoff(spec) {
   const p = run.pins, pinned = {};
   const hd = ctx.handoffDirName();
   if (p.requirements) pinned[`${hd}/requirements.md`] = p.requirements;
-  if (p.prd) { pinned[`${hd}/prd.md`] = p.prd; pinned["context/foundation/prd.md"] = p.prd; }
   const errors = validators.validateHandoff(h, {
     run, attempt: myAttempt, expectedSkill: SKILL,
     ledgerIds: new Set(l.questions.map((q) => q.id)),
@@ -297,7 +296,9 @@ function writeHandoff(spec) {
 
 const mdlib = await lib("markdown.mjs");
 const TECH_STACK = "context/foundation/tech-stack.md";
-const PRD = "context/foundation/prd.md";
+const PRD = "context/product/prd.md";
+// The PRD revision the run pinned when it froze the snapshot (pins.docs, keyed by path).
+const PRD_PIN = (run.pins.docs || {})[PRD] ?? null;
 const REGISTRY = JSON.parse(readFileSync(join(SKILL_DIR, "references/starter-registry.json"), "utf8"));
 const GATES = ["typed", "convention_based", "popular_in_training", "well_documented"];
 const FEATURES = { has_auth: /\b(auth|login|log in|sign[- ]?in|oauth|jwt|password)\b/i, has_payments: /\b(payment|checkout|subscription|stripe|billing)\b/i, has_realtime: /\b(real-?time|websocket|live update|presence)\b/i, has_ai: /\b(llm|embedding|openai|anthropic|\bAI\b)/, has_background_jobs: /\b(background job|queue|cron|scheduled)\b/i };
@@ -333,7 +334,7 @@ function prdFacts() {
   const features = Object.keys(FEATURES).filter((k) => FEATURES[k].test(fm.body || text));
   const forward = (text.match(/^##\s+Forward:\s*tech-stack[\s\S]*?(?=^##\s|\s*$(?![\s\S]))/im) || [null])[0];
   return {
-    path: PRD, exists: true, sha256: sha, pinned: run.pins.prd ?? null, atPinnedRevision: sha === run.pins.prd,
+    path: PRD, exists: true, sha256: sha, pinned: PRD_PIN ?? null, atPinnedRevision: sha === PRD_PIN,
     priors: { project: d.project ?? null, product_type: d.product_type ?? null, target_scale: d.target_scale ?? null, timeline_budget: d.timeline_budget ?? null, context_type: d.context_type ?? null },
     headings: (fm.body || "").split("\n").filter((l) => /^#{1,3}\s/.test(l)).slice(0, 40),
     featureSignals: features, forwardTechStack: forward ? forward.slice(0, 1200) : null,
@@ -344,7 +345,7 @@ function prdFacts() {
 function stackOnDisk() {
   const p = join(root, TECH_STACK);
   if (!existsSync(p)) return { path: TECH_STACK, exists: false };
-  const v = ob.validateTechStack(readText(p), { prdSha: run.pins.prd });
+  const v = ob.validateTechStack(readText(p), { prdSha: PRD_PIN });
   return { path: TECH_STACK, exists: true, sha256: util.fileHash(p), valid: v.errors.length === 0, errors: v.errors, starter_id: v.data?.starter_id ?? null };
 }
 
@@ -365,9 +366,9 @@ function inspect() {
     registry: { recommended_defaults: displayDefaults, starters: Object.entries(REGISTRY.starters).map(([k, c]) => brief(k, c)), note: "use `card --starter <key>` for a full card; the registry recommends, the human decides" },
     ledger: ledgerFacts(l), lastGateErrors: lastGateErrors(), priorHandoffs: priorHandoffs(),
   };
-  if (!l.ok) return out({ ...facts, case: "ledger-invalid", action: "stop", detail: l.errors.join("; "), clearedBy: "repair discovery/questions.json by hand, then cp resume --clear" }, 3);
+  if (!l.ok) return out({ ...facts, case: "ledger-invalid", action: "stop", detail: l.errors.join("; "), clearedBy: "repair questions.json by hand, then cp resume --clear" }, 3);
   if (!prd.exists || !prd.atPinnedRevision) {
-    return out({ ...facts, case: "ready", action: "blocked-prd-missing", detail: !prd.exists ? `${PRD} does not exist: write the blocked handoff prd-missing (never write a stack from chat history or a made-up PRD)` : `${PRD} is ${String(prd.sha256).slice(7, 19)}, not the revision the requirements pinned (${String(prd.pinned).slice(7, 19)}): it was edited or replaced after approval. Write the blocked handoff prd-missing; a human restores the approved PRD or re-runs cp-prd` });
+    return out({ ...facts, case: "ready", action: "blocked-prd-missing", detail: !prd.exists ? `${PRD} does not exist: write the blocked handoff prd-missing (never write a stack from chat history or a made-up PRD)` : `${PRD} is ${String(prd.sha256).slice(7, 19)}, not the revision the requirements pinned (${String(prd.pinned).slice(7, 19)}): it was edited or replaced after approval. Write the blocked handoff prd-missing; a human restores the approved PRD (product planning amends it)` });
   }
   if (facts.ledger.openBlocking.length) return out({ ...facts, case: "ready", action: "resume-question", detail: `a blocking question is open: start at ledger.firstOpenBlocking (${facts.ledger.openBlocking[0]}); never re-ask ledger.resolved` });
   const action = facts.lastGateErrors.length || ts.exists ? "revise" : "select";
@@ -430,7 +431,7 @@ function compose() {
   L.push(`starter_id: ${starter}`);
   if (starter === "custom") L.push("custom_starter:", `  name: ${yamlStr(args["custom-name"])}`, `  docs_url: ${yamlStr(args["custom-docs"])}`);
   if (pm) L.push(`package_manager: ${pm}`);
-  L.push(`project_name: ${projectName}`, `prd_sha256: ${yamlStr(run.pins.prd)}`, "hints:", `  language_family: ${language}`);
+  L.push(`project_name: ${projectName}`, `prd_sha256: ${yamlStr(PRD_PIN)}`, "hints:", `  language_family: ${language}`);
   L.push(`  team_size: ${typeof args["team-size"] === "string" ? args["team-size"] : "solo"}`);
   if (deployment) L.push(`  deployment_target: ${deployment}`);
   if (typeof args["ci-provider"] === "string") L.push(`  ci_provider: ${args["ci-provider"]}`);
@@ -448,7 +449,7 @@ function writeStack() {
   if (prdFacts().exists !== true || prdFacts().atPinnedRevision !== true) stop("prd-missing", `${PRD} is absent or is not the pinned revision`, "write the blocked handoff prd-missing");
   const c = compose();
   if (c.bad) out({ case: "refused", errors: c.bad }, 3);
-  const v = ob.validateTechStack(c.text, { prdSha: run.pins.prd });
+  const v = ob.validateTechStack(c.text, { prdSha: PRD_PIN });
   if (v.errors.length) out({ case: "invalid", errors: v.errors, text: c.text }, 4);
   util.atomicWrite(join(root, TECH_STACK), c.text);
   out({ case: "written", file: TECH_STACK, sha256: util.fileHash(join(root, TECH_STACK)), starter_id: c.starter, bootstrapper_confidence: c.confidence, next: "run check, then handoff --status completed" });
@@ -457,7 +458,7 @@ function writeStack() {
 // ---------------------------------------------------------------- check / handoff
 
 function syntheticHandoff() {
-  return { schemaVersion: 1, changeId: id, step: STEP, attempt: myAttempt?.number ?? 1, skill: SKILL, status: "completed", blockers: [], questions: [], proposal: null, untrustedInstructions: [], inputs: [{ path: PRD, sha256: run.pins.prd }], outputs: [{ path: TECH_STACK, sha256: rootHash(TECH_STACK) }] };
+  return { schemaVersion: 1, changeId: id, step: STEP, attempt: myAttempt?.number ?? 1, skill: SKILL, status: "completed", blockers: [], questions: [], proposal: null, untrustedInstructions: [], inputs: [{ path: PRD, sha256: PRD_PIN }], outputs: [{ path: TECH_STACK, sha256: rootHash(TECH_STACK) }] };
 }
 
 function check() {
@@ -486,9 +487,9 @@ function handoff() {
     completed: () => {
       const r = check();
       if (!r.ok) return { failure: r };
-      return { inputs: [{ path: PRD, sha256: run.pins.prd }], outputs: [{ path: TECH_STACK, sha256: rootHash(TECH_STACK) }], extra: {}, summaryNote: ` [tech-stack.md sha256 ${rootHash(TECH_STACK).slice(7, 19)}]`, runnerWillRoute: "tech-stack gate: validated, TECH_STACK_WRITTEN recorded; the next step is cp start <id> bootstrap" };
+      return { inputs: [{ path: PRD, sha256: PRD_PIN }], outputs: [{ path: TECH_STACK, sha256: rootHash(TECH_STACK) }], extra: {}, summaryNote: ` [tech-stack.md sha256 ${rootHash(TECH_STACK).slice(7, 19)}]`, runnerWillRoute: "tech-stack gate: validated, TECH_STACK_WRITTEN recorded; the next step is cp start <id> bootstrap" };
     },
-    partialInputs: () => (prdFacts().atPinnedRevision ? [{ path: PRD, sha256: run.pins.prd }] : []),
+    partialInputs: () => (prdFacts().atPinnedRevision ? [{ path: PRD, sha256: PRD_PIN }] : []),
   });
 }
 

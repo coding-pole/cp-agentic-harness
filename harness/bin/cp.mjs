@@ -1,14 +1,13 @@
 #!/usr/bin/env node
-// cp — the Coding Pole gate runner (cp-workflow@1). No dependencies; Node >= 20.
+// cp — the Coding Pole gate runner (cp-workflow@2). No dependencies; Node >= 20.
 // Run from the target repository's primary checkout:  node .cp/harness/bin/cp.mjs <command> …
 import { CpError, EXIT } from "../lib/util.mjs";
 import { RunCtx, primaryRoot, assertId, RUNNER_VERSION } from "../lib/state.mjs";
-import { cmdNew, gateBaseline, gateEntry, cmdAnswer } from "../lib/commands/discovery.mjs";
+import { cmdNew, gateIntake, gateEntry, cmdAnswer } from "../lib/commands/intake.mjs";
 import { cmdStart, cmdGateSkill, cmdCheckpoint, cmdApprove } from "../lib/commands/steps.mjs";
 import { cmdVerify, cmdPublish, cmdCi, cmdQaEnv, cmdQaManual, cmdReady, cmdClose } from "../lib/commands/pr.mjs";
 import { cmdResume, cmdStatus, cmdBlock, cmdHash, cmdKill } from "../lib/commands/resume.mjs";
 import { cmdRetire } from "../lib/commands/retire.mjs";
-import { cmdLight } from "../lib/commands/light.mjs";
 import { cmdDecision, cmdDecide } from "../lib/commands/decision.mjs";
 import { revisionLines } from "../lib/revision-summary.mjs";
 import { cmdRevise } from "../lib/commands/revise.mjs";
@@ -19,7 +18,7 @@ import { cmdDocChange } from "../lib/commands/doc-change.mjs";
 import { cmdPlanState } from "../lib/commands/plan-state.mjs";
 import { cmdNext, cmdAdvance, cmdAttempt, decorate } from "../lib/commands/advance.mjs";
 
-const BOOLEAN = new Set(["reject", "ticket-only", "manual", "abandon", "clear", "json", "help", "amend", "dry-run", "agent", "open", "sample", "blocking", "withdraw", "resume", "ad-hoc"]);
+const BOOLEAN = new Set(["reject", "manual", "abandon", "clear", "json", "help", "amend", "dry-run", "agent", "open", "sample", "blocking", "withdraw", "resume", "ad-hoc"]);
 
 // Options that may repeat (a batch of --ref/--hash pairs for cp ticket ready); every other repeated option keeps its last value.
 const REPEATABLE = new Set(["ref", "hash"]);
@@ -41,15 +40,16 @@ function parseArgs(argv) {
   return { pos, opts };
 }
 
-const USAGE = `cp ${RUNNER_VERSION} — gate runner for cp-workflow@1
+const USAGE = `cp ${RUNNER_VERSION} — gate runner for cp-workflow@2
 
-  cp new <id> --source ticket:<ref>|spec:<path>|idea:<text> [--title T] [--repo owner/repo]
-  cp light <id> --kind tweak|rename|ui|test --reason "<why the scope and verification are clear>"
+  cp new --ticket <ref> [--id <change-id>] [--light tweak|rename|ui|test --reason "<why the scope and verification are clear>"] [--repo owner/repo]
+                                         a delivery run starts from a ticket (files:MVP-001, github:42, linear:ENG-12)
   cp docs check [--release <rel>]        validate the product and tech documents and the required set for a release
   cp ticket create --from <file> | update <ref> --from <file> | show <ref> | list [--release R --epic E --status S] | check <ref>
   cp ticket ready <ref> --hash <contentHash> --relay conversation   record the user's confirmation that the ticket is ready
   cp ticket ready --ref <ref> --hash <h> [--ref <ref> --hash <h> …] --relay conversation   batch: each ticket is validated on its own
   cp doc-change propose --from <file> | show <D<n>> | apply <D<n>> --relay conversation | reject <D<n>>   a change above ticket level, outside a run
+  cp doc-change propose --run <id> --from <file>   the same inside a run: written to the run's doc-changes/, decided with cp decide
   cp tracker status|test                 backlog kind, reachability, counts per status (test = read-only round trip)
   cp plan-state show|init|set-stage|accept|question|answer|freeze <release> …   planning state, document acceptance and the package freeze
   cp next <id>                           the one action the run waits on (skill, decision, wait, operator, done)
@@ -57,22 +57,22 @@ const USAGE = `cp ${RUNNER_VERSION} — gate runner for cp-workflow@1
   cp attempt <id> <step> [P<N>|R<n>]     a stage skill opens its own attempt (idempotent; same checks as cp start)
   cp status <id>                         cp hash <id> <path>
   cp start <id> plan --amend             draft a plan amendment for deferred feedback items (D-10)
-  cp start <id> <step> [P<N>]            steps: shape prd roadmap ticket research plan plan-review implement tdd impl-review qa
+  cp start <id> <step> [P<N>]            steps: groom research plan plan-review implement tdd impl-review qa
                                          onboard tech-stack bootstrap  (entry: onboarding-required route)
-  cp gate <id> baseline|entry|<step>     cp checkpoint <id>
+  cp gate <id> intake|entry|<step>       cp checkpoint <id>
   cp decision <id>                       the one human decision the run waits on (question, approval, manual QA) and its key
   cp decide <id> --key K --response approve|reject|answer|pass|fail [--text "…"] [--ticket-only]
                                          record the human's reply (relayed by the agent); refuses a stale key, never records twice
   cp answer <id> <Q-n> --answer "…"
-  cp approve <id> prd|requirements|plan|light-plan|research|budget-override|scope-extension|amendment
-             [--reject [--ticket-only]] [--note …] [--counter X --increment N] [--scope "glob,glob"]
+  cp approve <id> requirements|plan|light-plan|research|budget-override|scope-extension|amendment|doc-change
+             [--reject] [--note …] [--counter X --increment N] [--scope "glob,glob"]
   cp verify <id>   cp publish <id>   cp ci <id>   cp ready <id>
   cp qa-env <id> up|down                 cp qa <id> --manual --ac AC-n --result pass|fail
   cp block <id> --code C --detail "…"    cp resume <id> [--clear] [--abandon]
   cp revise <id> [--agent] --reason "<summary>" [--source human|code-review|ci|qa|other] [--items file.json] [--dry-run]
                                          feedback on an open PR (pr-checks, ready-for-human-approval): same run, same PR, no budget used
   cp revise <id> --drop FB1.2[,…] --reason "<why>" [--dry-run]   a human drops a feedback item that will not be acted on
-  cp retire <id> [--reason "…"]   (after a return to discovery that followed implementation, §6.1)
+  cp retire <id> [--reason "…"]   (after a return to intake that followed implementation, §6.1)
   cp ui [--port N] [--open] [--sample]   serve the read-only Harness UI (default port 4317; --sample serves a demo project)
   cp close <id> [--abandon --reason "…"] cp disable [<id>] [--reason …]   cp enable [<id>]
 
@@ -88,11 +88,17 @@ async function dispatch(cmd, pos, opts) {
       return cmdDocsCheck(root, { release: opts.release === true ? undefined : opts.release });
     }
     case "ticket": return cmdTicket(root, pos[0], pos.slice(1), opts);
-    case "doc-change": return cmdDocChange(root, pos[0], pos.slice(1), opts);
+    case "doc-change": {
+      if (opts.run === undefined) return cmdDocChange(root, pos[0], pos.slice(1), opts);
+      // Inside a run the document is read in the run's worktree and the proposal belongs to the run.
+      const ctx = (assertId(opts.run), new RunCtx(root, opts.run).load());
+      assertEnabled(root, ctx.id);
+      if (!ctx.run.worktree.path) throw new CpError("reject", "no-worktree", "the run has no work area yet; a document change is proposed once the work area exists");
+      return cmdDocChange(ctx.run.worktree.path, pos[0], pos.slice(1), opts, { dir: ctx.dir, id: ctx.id, ref: ctx.run.source.ref });
+    }
     case "tracker": return cmdTracker(root, pos[0]);
     case "plan-state": return cmdPlanState(root, pos[0], pos.slice(1), opts);
-    case "new": return cmdNew(root, id, opts);
-    case "light": { const ctx = load(); assertEnabled(root, id); return cmdLight(ctx, opts); }
+    case "new": return cmdNew(root, opts);
     case "next": return cmdNext(load());
     case "advance": return cmdAdvance(load());
     case "attempt": return cmdAttempt(load(), pos[1], pos[2], opts);
@@ -101,9 +107,9 @@ async function dispatch(cmd, pos, opts) {
     case "start": return cmdStart(load(), pos[1], pos[2], opts);
     case "gate": {
       const ctx = load();
-      if (pos[1] === "baseline") { assertEnabled(root, id); return gateBaseline(ctx); }
+      if (pos[1] === "intake") { assertEnabled(root, id); return gateIntake(ctx); }
       if (pos[1] === "entry") { assertEnabled(root, id); return gateEntry(ctx); }
-      if (!pos[1]) throw new CpError("usage", "usage", "cp gate <id> baseline|entry|<step>");
+      if (!pos[1]) throw new CpError("usage", "usage", "cp gate <id> intake|entry|<step>");
       return cmdGateSkill(ctx, pos[1]);
     }
     case "checkpoint": return cmdCheckpoint(load());
@@ -176,9 +182,10 @@ async function main() {
   }
   let state = {};
   try {
-    if (cmd !== "ui" && pos[0] && cmd !== "new" || cmd === "new") {
-      const ctx = new RunCtx(primaryRoot(), pos[0]);
-      if (pos[0] && ctx.exists()) { ctx.load(); state = { stage: ctx.run.stage, status: ctx.run.status }; }
+    const stateId = cmd === "new" ? out.changeId : cmd === "doc-change" && opts.run && opts.run !== true ? opts.run : pos[0];
+    if (cmd !== "ui" && stateId && cmd !== "ticket" && cmd !== "plan-state" && cmd !== "docs" && cmd !== "tracker") {
+      const ctx = new RunCtx(primaryRoot(), stateId);
+      if (ctx.exists()) { ctx.load(); state = { stage: ctx.run.stage, status: ctx.run.status }; }
     }
   } catch {}
   print(out, opts, state);

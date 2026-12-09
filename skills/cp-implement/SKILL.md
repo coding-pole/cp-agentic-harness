@@ -28,7 +28,7 @@ Your first runner call is `cp attempt <id> implement P<N>|R<n>` (idempotent: whe
 - **One step per invocation.** Work only on the step in the open attempt (`attempt.step` from `inspect`). Don't start, prepare, or "get ahead on" another step. If the step is done, hand off and stop.
 - **Where you may write:**
   - Code and tests **in the run worktree** (`worktree.path`), inside the plan's `## Scope`. That's the only place code changes.
-  - In `context/changes/<id>/` in the primary checkout, only through `scripts/cp-implement.mjs`: Progress rows in `plan.md` (`check`), `evidence/targeted/` (`check`, `break`), `discovery/questions.json` (`ask`), and `handoffs/<step>-a<n>.json` (`handoff`).
+  - In `context/changes/<id>/` in the primary checkout, only through `scripts/cp-implement.mjs`: Progress rows in `plan.md` (`check`), `evidence/targeted/` (`check`, `break`), `questions.json` (`ask`), and `handoffs/<step>-a<n>.json` (`handoff`).
 
   Never edit any other text of `plan.md`: phase blocks, scope, mapping, and row titles are approved bytes, and any change blocks the run. Never touch `run.json`, `events.jsonl`, `change.md`, `approvals/`, `handoff*/`, `requirements/`, `reviews/`, `evidence/` outside `targeted/`, `context/foundation/`, `.cp/`, or the worktree's own `context/changes/` copy, which the runner mirrors (AS-25).
 - **No Git writes.** Don't `git add`, `commit`, `stash`, `reset`, `checkout <branch>`, `rebase`, or `push`, in the worktree or the primary checkout. The runner stages and commits after its scope check (§1, D-4). Read-only Git (`status`, `diff`, `log`, `show`, `grep`) is fine. To undo your own edit to a file, rewrite it or use `git checkout -- <path>` on that path only.
@@ -151,8 +151,10 @@ When the step can't be completed in this attempt, write a `blocked` handoff (§7
 | `checks-failing` | `check` reports `stop-checks-failing` | Blocks for the operator, who can fix, re-plan, or clear and retry |
 | `question-open` | You saved a question with `ask` | Blocks until the user answers in the conversation; the same step then resumes (mode `resume`) |
 | `preflight-missing` | A required command can't run in the worktree (§2) | Blocks for the operator, who fixes the environment or the profile |
-| `product-decision` | The step can't meet an AC without changing the product contract | Blocks. The operator reopens discovery. |
+| `product-decision` | The step can't meet an AC without changing the product contract | Blocks. The run returns to intake and the ticket is groomed again. |
 | `profile-drift`, `worktree-moved` | `inspect` cases | Blocks with the printed detail |
+
+**A document must change.** When the step can't be right unless a document above the ticket changes (a release, architecture, NFR or ADR section; an NFR the plan cited cannot be met as written), propose the change instead of editing the document: write it with the runner's document change command for this run (the section, the new text, why, and why it belongs at that level), keep your code in the worktree, and write a `needs-input` handoff (§7) with `--doc-change D<n>` for each proposal. The step stops until the user decides. When the change is approved the runner applies it to the work area and this step runs again; when it is rejected nothing changes and you proceed with the rejection text. Never edit a document file yourself.
 
 ## 7 · Write the handoff
 
@@ -164,6 +166,9 @@ node <skill-dir>/scripts/cp-implement.mjs handoff --id <id> --status completed -
 
 # §6 stop
 node <skill-dir>/scripts/cp-implement.mjs handoff --id <id> --status blocked --blocker "<code>=<detail>" --summary "<…>"
+
+# §6 a document must change (one --doc-change per proposal)
+node <skill-dir>/scripts/cp-implement.mjs handoff --id <id> --status needs-input --doc-change D1 --summary "<…>"
 ```
 
 The script computes the actual diff exactly as the gate does and puts it in `changedFiles`. It hashes `plan.md` with the runner's normalized plan hash, so flipped rows don't change it. It lists the inputs (the plan, the snapshot, repair evidence, the ledger, and lessons) and the outputs (the plan and the check evidence). It copies the last round into `targetedChecksReportedByAgent` and pre-validates everything with the runner's own validator. `completed` refuses while any of these hold: unflipped or failing rows, code changed after the last round, an open blocking question, an open deliberate break, a prohibited or protected path, an edit to the worktree's change folder, or a moved worktree HEAD. Fix the cause. Don't work around it.

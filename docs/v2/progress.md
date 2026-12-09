@@ -8,6 +8,7 @@
 | S03 | 2026-12-09 | (this commit) | 813 tests, 811 pass, 2 skipped, 0 fail (fixer full run); targeted 51/51 | 1 | V2-D11 accepted (hidden .clients.json clientId index) | S03-F1 |
 | S04 | 2026-12-09 | (this commit) | 911 tests, 909 pass, 2 skipped, 0 fail (implementer full run); targeted 18+69+15 | 0 | V2-D12 accepted (planning ledger + backlog-draft format) | S04-F1..F3 |
 | S05 | 2026-12-09 | (this commit) | harness 555/555 (fixer); skills+setup+ui 364 tests, 362 pass, 2 skipped, 0 fail (orchestrator) | 1 | V2-D13 confirmed (applied doc change needs re-acceptance), V2-D14 accepted (batch ready, ready-partial) | S05-F1 |
+| S06 | 2026-12-09 | (this commit) | 715 tests, 713 pass, 2 skipped, 0 fail (orchestrator, before fix round); fix-round targeted 25+20+58 | 1 | V2-D15 (source.revision, edited ticket reopens intake), V2-D16 (in-run groom), V2-D17 (in-run doc changes), V2-D18 (advisory NFR checks) | S06-F1..F4 |
 
 ## Follow-ups
 
@@ -23,3 +24,7 @@
 - **S04-F2:** `plan-state.mjs` `appendHistory` frontmatter regex is LF-only; CRLF docs fail with a misleading `history-unsupported`. Normalize CRLF.
 - **S04-F3 (S10):** `loadLedger` doesn't reject duplicate `PQ-n` ids; add `planning-questions.schema.json` when S10 reads the ledger. Note: `node --test` on `skills/cp-tech-stack-selector/test/` as a directory fails to load; run its files individually.
 - **S05-F1:** the stale-ready diff is taken against the last readiness snapshot, not the text the user was shown (null when there's no snapshot; the canonical text is returned). The doc-change crash-resume check is heuristic: the patch's new-side lines are present and history names `groom:<ref>`. The `cp-tdd` skill suite is occasionally cancelled ("Promise resolution is still pending") and passes when rerun alone.
+- **S06-F1 (S07/S09):** `lib/tracker/index.mjs` rejects `kind: none` while the profile schema allows `none`; map `none` to the files tracker.
+- **S06-F2:** V2-D18 makes the NFR citation checks advisory (cp-plan warning, plan-review M12 note). The reviewer suggests making an uncited security, privacy or compliance NFR a blocking M12 finding. Needs a maintainer decision.
+- **S06-F3 (S08/S10):** `harness/test/ac7.test.mjs` has 11 listed v1-string exclusions (roadmap.mjs and others), and each one is checked to still be needed. S08/S10 remove them. `roadmap.mjs` stays until the UI data layer and cp-queue move off it.
+- **S06-F4:** one-off flakes seen: flow AS-06 `reconcile-ambiguous` (not reproduced), ui/data `ENOTEMPTY` temp cleanup. If they recur, log the git state in the block detail.

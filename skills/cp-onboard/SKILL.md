@@ -28,7 +28,7 @@ Your first runner call is `cp attempt <id> onboard` (idempotent: when `cp-run` a
   - `.cp/repository-profile.yaml`, by hand (Write/Edit). **It is the only file you may change in the checkout.**
   - `context/changes/<id>/onboarding/report.md`, by hand.
   - `context/changes/<id>/onboarding/commands.json` and `onboarding/logs/*.log`, only through `scripts/cp-onboard.mjs run-commands`.
-  - `context/changes/<id>/discovery/questions.json`, only through `scripts/cp-onboard.mjs ask`, which appends.
+  - `context/changes/<id>/questions.json`, only through `scripts/cp-onboard.mjs ask`, which appends.
   - `context/changes/<id>/handoffs/onboard-a<n>.json`, only through `scripts/cp-onboard.mjs handoff`.
 
   **Never edit source code, tests, CI files, lockfiles, `context/foundation/`, or anything else under `.cp/`** (the vendored runner is read-only for you). The runner compares the tracked files of the checkout and everything under `context/` and `.cp/` (other than the profile) with what they were when the attempt started, and rejects the handoff if any changed. A command that rewrites a tracked file (a lockfile, a snapshot) is a finding for the report, not a license to keep the change: `git restore` it and say so.

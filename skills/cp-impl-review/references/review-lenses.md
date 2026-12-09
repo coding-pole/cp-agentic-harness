@@ -101,4 +101,4 @@ Severity:
 - A crash or `NaN` reachable from real data is CRITICAL (Safety & Quality, reliability).
 - Everything else is a WARNING or an OBSERVATION under the severity rules above.
 
-Set `Fix route` on each blocking finding: `code` when the code is wrong against the plan or an AC, `amendment` when the code follows the plan and the plan's rule is what produces the wrong output.
+Set `Fix route` on each blocking finding: `code` when the code is wrong against the plan or an AC, `amendment` when the code follows the plan and the plan's rule is what produces the wrong output, `doc-change` when a document above the ticket (release, architecture, NFR, ADR) is what is wrong or missing.

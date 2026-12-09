@@ -27,12 +27,12 @@ test("frontmatter names the skill and the tools the loop needs", () => {
 test("every runner command cp-run names exists in the runner", () => {
   const commands = new Set([...CLI.matchAll(/case "([a-z-]+)":/g)].map((m) => m[1]));
   const named = new Set([...TEXT.matchAll(/`cp ([a-z-]+)\b/g)].map((m) => m[1]));
-  for (const c of ["decide", "decision", "start", "gate", "verify", "publish", "ci", "qa-env", "ready", "close", "checkpoint"]) assert.ok(named.has(c), `cp-run never names cp ${c}`);
+  for (const c of ["new", "ticket", "decide", "decision", "start", "gate", "verify", "publish", "ci", "qa-env", "ready", "close", "checkpoint"]) assert.ok(named.has(c), `cp-run never names cp ${c}`);
   for (const c of named) assert.ok(commands.has(c), `cp ${c} is not a runner command`);
 });
 
-test("the stage map covers every stage from new to closed, and stops at ready-for-human-approval", () => {
-  const stages = ["new", "baseline", "shaping", "sequencing", "requirements", "requirements-approval", "entry", "planning", "research", "plan-review", "plan-approval", "implementing", "verifying", "publishing", "pr-checks", "ready-for-human-approval", "closed"];
+test("the stage map covers every stage from intake to closed, and stops at ready-for-human-approval", () => {
+  const stages = ["intake", "requirements-approval", "entry", "planning", "research", "plan-review", "plan-approval", "implementing", "verifying", "publishing", "pr-checks", "ready-for-human-approval", "closed"];
   const rows = new Set([...MAP.matchAll(/^\| `([a-z-]+)` \|/gm)].map((m) => m[1]));
   for (const s of stages) assert.ok(rows.has(s), `stage ${s} missing from the stage map`);
   assert.match(MAP, /\| `ready-for-human-approval` \| — \| .* \| stop; close only when the user says it is merged \|/);
@@ -63,4 +63,16 @@ test("plan review, implementation review and UI QA run in a fresh context", () =
   assert.match(SKILL, /fresh context: plan review, implementation review and UI QA/);
   assert.match(MAP, /cp-impl-review` \*\*in a fresh context\*\*/);
   assert.match(MAP, /cp-qa` \*\*in a fresh context\*\*/);
+});
+
+test("intake goes through cp new --ticket, no ticket goes to cp-groom --new, and every cp-workflow@2 stage is in the map (S06-AC-8)", () => {
+  assert.match(SKILL, /`cp new --ticket <ref>/);
+  assert.match(SKILL, /`cp-groom` skill with `--new`/);
+  assert.match(SKILL, /`continue <change-id>`/);
+  assert.match(MAP, /cp-workflow@2/);
+  for (const gone of ["cp-" + "ticket", "cp-" + "shape", "cp-" + "prd", "cp-" + "roadmap", "cp-" + "new", "`cp light", "baseline", "sequencing", "shaping"]) assert.ok(!TEXT.includes(gone), `${gone} is a cp-workflow@1 name`);
+});
+
+test("every decision kind the runner shows has a paragraph in the skill", () => {
+  for (const k of ["Requirements", "Document change", "Light plan", "Plan", "Research", "Scope extension", "Budget override", "Publish", "Manual QA"]) assert.match(SKILL, new RegExp(`\\*\\*${k}`), k);
 });

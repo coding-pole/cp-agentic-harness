@@ -17,15 +17,15 @@ function readJsonFile(path) {
   try { return JSON.parse(readFileSync(path, "utf8")); } catch (e) { throw usage(`${path} is not valid JSON: ${e.message}`); }
 }
 
-const open = (root) => {
+export const open = (root) => {
   const settings = loadProfileSettings(root);
   return { settings, tracker: getTracker(settings, root) };
 };
 
 /** The model ticket for a tracker view. */
-const model = (v) => ({ ref: v.ref, id: v.key, release: v.release, title: v.title, sections: v.sections, unknownSections: v.unknownSections || [], meta: v.meta, status: v.status });
+export const model = (v) => ({ ref: v.ref, id: v.key, release: v.release, title: v.title, sections: v.sections, unknownSections: v.unknownSections || [], meta: v.meta, status: v.status });
 
-function context(root, tracker, ref) {
+export function context(root, tracker, ref) {
   const rec = readRecord(root, ref);
   return { root, ticketExists: (dep) => tracker.hasTicket(dep), previous: previousFrom(rec) };
 }
@@ -129,16 +129,19 @@ function commitReady(root, ref, files) {
 }
 
 /** Record readiness for one ticket against the hash the user was shown. Throws a reject for a failed check or a stale hash. */
-function readyOne(root, tracker, ref, hash, extraFiles = []) {
+export function readyOne(root, tracker, ref, hash, extraFiles = [], { source = "cp ticket ready", relay = "conversation", amendedAcs = [] } = {}) {
   const t = model(tracker.getTicket(ref));
   const c = checkReady(t, context(root, tracker, t.ref));
+  // An approved plan amendment may change the text of the ACs it declares; every other ID keeps its text.
+  if (amendedAcs.length) c.errors = c.errors.filter((e) => !(e.code === "ac-renumbered" && amendedAcs.some((id) => e.say.startsWith(`${id} `))));
+  c.ok = c.errors.length === 0;
   if (!c.ok) throw reject("not-ready", `${t.id} is not ready: ${c.errors.length} problem(s).`, { reasons: toReasons(c.errors), say: `${t.id} cannot be marked ready yet. ${c.errors.map((e) => e.say).join(" ")}` });
   const now = contentHash(t);
   if (hash !== now) {
     const r = readinessState(root, t);
     throw reject("ready-stale", `${t.id} changed after the content the user confirmed (confirmed ${hash.slice(0, 19)}, now ${now.slice(0, 19)}).`, { reasons: [`current content hash ${now}`], say: `${t.id} changed since it was shown. Show the current version and ask for confirmation again.`, diff: r.diff || null, canonical: canonical(t), contentHash: now, key: t.id });
   }
-  const record = writeRecord(root, t, { source: "cp ticket ready", relay: "conversation" });
+  const record = writeRecord(root, t, { source, relay });
   const status = tracker.setStatus(t.ref, "ready");
   const p = readinessPaths(root, t.ref);
   const files = [p.relJson, p.relMd, ...extraFiles];

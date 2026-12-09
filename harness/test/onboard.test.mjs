@@ -6,10 +6,13 @@ import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { execFileSync } from "node:child_process";
-import { makeFixture, cp, run, events, ok, ID, profileYaml, toPlanning, skillTicket, skillTdd, toImplementing, wt, skillImplement, skillPlan, fake, setFake, handoff as hfMain } from "./helpers.mjs";
+import { fileURLToPath } from "node:url";
+import { makeFixture, cp, run, events, ok, ID, profileYaml, toPlanning, readyTicket, skillTdd, toImplementing, wt, skillImplement, skillPlan, fake, setFake, handoff as hfMain } from "./helpers.mjs";
 import { fileHash, revisionHash } from "../lib/util.mjs";
 import { isTestPath } from "../lib/commands/tdd.mjs";
 
+const HERE = dirname(fileURLToPath(import.meta.url));
+const PRD = "context/product/prd.md";
 const sh = (cwd, ...a) => execFileSync(a[0], a.slice(1), { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
 const write = (p, s) => { mkdirSync(dirname(p), { recursive: true }); writeFileSync(p, s); };
 const SK = "sha256:" + "a".repeat(64);
@@ -45,12 +48,9 @@ function brown(opts = {}) {
 }
 const withBrown = (fn) => async () => { const fx = brown(); try { await fn(fx); } finally { fx.cleanup(); } };
 function toEntry(fx) {
-  ok(cp(fx, ["new", ID, "--source", "ticket:LIN-1", "--title", "T", "--repo", "acme/app"]));
-  ok(cp(fx, ["gate", ID, "baseline"]));
-  ok(cp(fx, ["start", ID, "ticket"]));
-  skillTicket(fx);
-  ok(cp(fx, ["gate", ID, "ticket"]));
-  ok(cp(fx, ["approve", ID, "requirements"]));
+  const ref = readyTicket(fx);
+  ok(cp(fx, ["new", "--ticket", ref, "--id", ID, "--repo", "acme/app"]));
+  ok(cp(fx, ["gate", ID, "intake"]));
 }
 
 test("a repository with no valid profile blocks onboarding-required and the route is cp-onboard; a valid profile passes I1", withBrown((fx) => {
@@ -155,7 +155,7 @@ function greenfield() {
   sh(repo, "git", "config", "user.email", "f@example.invalid");
   sh(repo, "git", "config", "commit.gpgsign", "false");
   write(join(repo, "README.md"), "# app\n");
-  write(join(repo, "context/foundation/prd.md"), `---\nproject: app\nversion: 1\nstatus: locked\ncreated: 2026-11-01\ncontext_type: greenfield\n---\n\n# PRD\n\nA tiny greeter.\n`);
+  for (const [from, to] of Object.entries({ "prd.md": PRD, "release.md": "context/product/releases/mvp.md", "nfr.md": "context/product/nfr.md", "stack.md": "context/tech/stack.md", "architecture.md": "context/tech/architecture.md", "adr.md": "context/tech/adr/ADR-0001-queue.md" })) write(join(repo, to), readFileSync(join(HERE, "fixtures/v2/docs/valid", from), "utf8"));
   write(join(repo, ".cp/repository-profile.yaml"), "schema_version: 1\n"); // placeholder, invalid
   sh(repo, "git", "add", "-A");
   sh(repo, "git", "commit", "-q", "-m", "initial");
@@ -165,8 +165,8 @@ function greenfield() {
 }
 const STACK = (prd, extra = "") => `---\nstarter_id: hono\npackage_manager: npm\nproject_name: app\nprd_sha256: "${prd}"\nhints:\n  language_family: js\n  bootstrapper_confidence: first-class\n  path_taken: standard\n  self_check_answers: null\n${extra}---\n\n## Why this stack\n\nA small typed API starter fits a tiny greeter.\n`;
 function skillStack(fx, { attempt = 1, text } = {}) {
-  write(join(fx.repo, "context/foundation/tech-stack.md"), text ?? STACK(run(fx).pins.prd));
-  handoff(fx, { step: "tech-stack-selector", skill: "cp-tech-stack-selector", attempt, inputs: ["context/foundation/prd.md"], outputs: ["context/foundation/tech-stack.md"] });
+  write(join(fx.repo, "context/foundation/tech-stack.md"), text ?? STACK(run(fx).pins.docs[PRD]));
+  handoff(fx, { step: "tech-stack-selector", skill: "cp-tech-stack-selector", attempt, inputs: [PRD], outputs: ["context/foundation/tech-stack.md"] });
 }
 function skillBootstrap(fx, { attempt = 1, verified = true, extraFiles = {}, touchContext = false } = {}) {
   const files = { "package.json": '{ "name": "app", "scripts": { "check": "node check.js" } }\n', "check.js": "process.exit(0);\n", "src/index.js": "export const hi = () => 'hi';\n", ".gitignore": "node_modules/\n", ...extraFiles };
@@ -217,7 +217,7 @@ test("greenfield — tech-stack → bootstrap → onboard establishes a verified
   const b = ok(cp(fx, ["gate", ID, "bootstrap"]));
   assert.equal(b.out.result, "pass");
   assert.equal(sh(fx.repo, "git", "log", "-1", "--format=%B").includes(`CP-Bootstrap: ${ID}`), true);
-  assert.equal(sh(fx.repo, "git", "ls-files", "context"), "context/foundation/prd.md".replace(/^/, ""));
+  assert.equal(sh(fx.repo, "git", "ls-files", "context/product", "context/tech").split("\n").sort().join(","), ["context/product/nfr.md", PRD, "context/product/releases/mvp.md", "context/tech/adr/ADR-0001-queue.md", "context/tech/architecture.md", "context/tech/stack.md"].sort().join(","));
   ok(cp(fx, ["start", ID, "onboard"]));
   greenProfile(fx);
   greenOnboard(fx);
@@ -340,7 +340,7 @@ test("cp retire deletes refs/cp/<id>/", async () => {
     ok(cp(fx, ["start", ID, "plan"]));
     skillPlan(fx, { attempt: run(fx).attempt.number, handoff: { status: "blocked", blockers: [{ code: "product-decision", detail: "undecided" }] } });
     ok(cp(fx, ["gate", ID, "plan"]), 11);
-    assert.equal(run(fx).stage, "shaping");
+    assert.equal(run(fx).stage, "intake");
     ok(cp(fx, ["retire", ID, "--reason", "test"]));
     assert.equal(sh(fx.repo, "git", "for-each-ref", `refs/cp/${ID}/`), "");
   } finally { fx.cleanup(); }
@@ -350,7 +350,6 @@ test("cp retire deletes refs/cp/<id>/", async () => {
 
 import { codeFiles } from "../lib/commands/onboard.mjs";
 import { TEST_NAME } from "../lib/commands/tdd.mjs";
-import { fileURLToPath } from "node:url";
 import { writeLedger, ciGreen, skillImplReview, skillPlanReview as skillPlanReviewH, skillPlan as skillPlanH } from "./helpers.mjs";
 
 const TEMPLATE = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "templates", "repository-profile.yaml"), "utf8");
@@ -359,8 +358,8 @@ const stackReady = (fx) => { toEntry(fx); cp(fx, ["gate", ID, "entry"]); ok(cp(f
 const bootstrapped = (fx) => { stackReady(fx); ok(cp(fx, ["start", ID, "bootstrap"])); skillBootstrap(fx); ok(cp(fx, ["gate", ID, "bootstrap"])); };
 
 test("the installed template is not a profile (template: true, or the placeholder owner/repo); a real hand-written profile still passes I1", withBrown((fx) => {
-  write(join(fx.repo, PROFILE), TEMPLATE);
   toEntry(fx);
+  write(join(fx.repo, PROFILE), TEMPLATE);
   const e = cp(fx, ["gate", ID, "entry"]);
   assert.equal(e.out.code, "onboarding-required");
   assert.match(e.out.reasons.join(" "), /installed template/);
@@ -376,8 +375,8 @@ test("the installed template is not a profile (template: true, or the placeholde
 }));
 
 test("cp-onboard cannot hand the template back as the profile", withBrown((fx) => {
-  write(join(fx.repo, PROFILE), TEMPLATE);
   toEntry(fx);
+  write(join(fx.repo, PROFILE), TEMPLATE);
   cp(fx, ["gate", ID, "entry"]);
   ok(cp(fx, ["start", ID, "onboard"]));
   write(join(fx.repo, PROFILE), profileYaml({ qaPort: fx.qaPort }).replace("acme/app", "owner/repo"));
@@ -442,7 +441,7 @@ test("the 'no code' set covers agent configuration, CI, tool dotfiles and Markdo
     mkdirSync(repo);
     sh(repo, "git", "init", "-q", "-b", "main");
     sh(repo, "git", "config", "user.name", "F"); sh(repo, "git", "config", "user.email", "f@example.invalid"); sh(repo, "git", "config", "commit.gpgsign", "false");
-    for (const f of [".claude/skills/x/SKILL.md", "CLAUDE.md", "AGENTS.md", ".github/workflows/ci.yml", ".nvmrc", ".editorconfig", ".gitignore", ".gitattributes", ".vscode/settings.json", "docs/idea.md", "README.md", "context/foundation/prd.md", ".cp/repository-profile.yaml"]) write(join(repo, f), "x\n");
+    for (const f of [".claude/skills/x/SKILL.md", "CLAUDE.md", "AGENTS.md", ".github/workflows/ci.yml", ".nvmrc", ".editorconfig", ".gitignore", ".gitattributes", ".vscode/settings.json", "docs/idea.md", "README.md", PRD, ".cp/repository-profile.yaml"]) write(join(repo, f), "x\n");
     sh(repo, "git", "add", "-A");
     sh(repo, "git", "commit", "-q", "-m", "i");
     assert.deepEqual(codeFiles(repo), []);
@@ -468,7 +467,7 @@ test("a greenfield repository with .claude/, CLAUDE.md and .github/ tracked is s
 test("a PRD edited after approval stops tech-stack at start, at its gate, and the greenfield onboard gate", withGreen((fx) => {
   toEntry(fx);
   cp(fx, ["gate", ID, "entry"]);
-  const prd = join(fx.repo, "context/foundation/prd.md");
+  const prd = join(fx.repo, PRD);
   const orig = readFileSync(prd, "utf8");
   writeFileSync(prd, orig + "\nA new unapproved requirement.\n");
   const s = cp(fx, ["start", ID, "tech-stack"]);
@@ -480,7 +479,7 @@ test("a PRD edited after approval stops tech-stack at start, at its gate, and th
   writeFileSync(prd, orig + "\nedited mid-attempt\n");
   const g = cp(fx, ["gate", ID, "tech-stack"]);
   assert.notEqual(g.code, 0);
-  assert.match(g.out.reasons.join("\n"), /prd\.md changed since the requirements were approved/);
+  assert.match(g.out.reasons.join("\n"), /prd\.md changed since the snapshot was frozen/);
   writeFileSync(prd, orig);
   ok(cp(fx, ["resume", ID, "--abandon"]));
   ok(cp(fx, ["start", ID, "tech-stack"]));
@@ -495,7 +494,7 @@ test("a PRD edited after approval stops tech-stack at start, at its gate, and th
   writeFileSync(prd, orig + "\nedited before onboard gate\n");
   const o = cp(fx, ["gate", ID, "onboard"]);
   assert.notEqual(o.code, 0);
-  assert.match(o.out.reasons.join("\n"), /prd\.md changed since the requirements were approved/);
+  assert.match(o.out.reasons.join("\n"), /prd\.md changed since the snapshot was frozen/);
   assert.equal(events(fx).some((x) => x.type === "BASELINE_VERIFIED"), false);
 }));
 
@@ -687,7 +686,7 @@ test("a PRD edited mid-attempt is reported by the blocked prd-missing handoff, w
   toEntry(fx);
   cp(fx, ["gate", ID, "entry"]);
   ok(cp(fx, ["start", ID, "tech-stack"]));
-  writeFileSync(join(fx.repo, "context/foundation/prd.md"), readFileSync(join(fx.repo, "context/foundation/prd.md"), "utf8") + "\nedited mid-attempt\n");
+  writeFileSync(join(fx.repo, PRD), readFileSync(join(fx.repo, PRD), "utf8") + "\nedited mid-attempt\n");
   handoff(fx, { step: "tech-stack-selector", skill: "cp-tech-stack-selector", status: "blocked", blockers: [{ code: "prd-missing", detail: "the PRD changed after approval" }] });
   const g = cp(fx, ["gate", ID, "tech-stack"]);
   assert.equal(g.out.code, "prd-missing");
@@ -704,7 +703,7 @@ const prdBlockedStart = (fx, { editPrd }) => {
   ok(cp(fx, ["start", ID, "tech-stack"]));
   appendFileSync(join(fx.repo, PROFILE), "# skill was here\n");
   write(join(fx.repo, "context/foundation/lessons.md"), "# planted by the skill\n");
-  if (editPrd) appendFileSync(join(fx.repo, "context/foundation/prd.md"), "\nedited during the attempt\n");
+  if (editPrd) appendFileSync(join(fx.repo, PRD), "\nedited during the attempt\n");
   handoff(fx, { step: "tech-stack-selector", skill: "cp-tech-stack-selector", status: "blocked", blockers: [{ code: "prd-missing", detail: "the PRD changed after approval" }] });
 };
 
@@ -727,7 +726,7 @@ test("the exemption is only the PRD file: a prd-missing handoff with a PRD edit 
   toEntry(fx);
   cp(fx, ["gate", ID, "entry"]);
   ok(cp(fx, ["start", ID, "tech-stack"]));
-  appendFileSync(join(fx.repo, "context/foundation/prd.md"), "\nedited\n");
+  appendFileSync(join(fx.repo, PRD), "\nedited\n");
   handoff(fx, { step: "tech-stack-selector", skill: "cp-tech-stack-selector", status: "blocked", blockers: [{ code: "prd-missing", detail: "the PRD changed" }] });
   assert.equal(cp(fx, ["gate", ID, "tech-stack"]).out.code, "prd-missing");
 }));

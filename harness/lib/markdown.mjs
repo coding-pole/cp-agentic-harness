@@ -339,7 +339,7 @@ export function parseReview(text, kind) {
   for (const f of findings) {
     if (!f.severity) errors.push(`${f.id}: missing Severity line`);
     if (!f.decision) errors.push(`${f.id}: missing Decision line`);
-    if (kind !== "plan" && f.fixRoute && !["code", "amendment"].includes(f.fixRoute)) errors.push(`${f.id}: Fix route must be code or amendment, got ${f.fixRoute}`);
+    if (kind !== "plan" && f.fixRoute && !["code", "amendment", "doc-change"].includes(f.fixRoute)) errors.push(`${f.id}: Fix route must be code, amendment or doc-change, got ${f.fixRoute}`);
   }
   const ids = findings.map((f) => f.id);
   if (new Set(ids).size !== ids.length) errors.push("duplicate finding IDs");

@@ -15,9 +15,10 @@ import { join } from "node:path";
 import { CpError, reject, readText, fileHash, sha256Hex, sha7, nowIso } from "../util.mjs";
 import { assertEnabled } from "../state.mjs";
 import { parseReview } from "../markdown.mjs";
-import { result, revisionOf, currentPlanHash, codeTree, acceptanceRows } from "./common.mjs";
-import { cmdAnswer, openBlockingQuestions, needsRetire, PRD_PATH } from "./discovery.mjs";
-import { cmdApprove, nextHint, latestPlanReview, returnStaleLightPlan, requirementsRefs, ticketEditedSinceApproval, prdEditedSinceApproval } from "./steps.mjs";
+import { result, revisionOf, currentPlanHash, codeTree, acceptanceRows, openBlockingQuestions } from "./common.mjs";
+import { cmdAnswer, needsRetire, requirementsFacts } from "./intake.mjs";
+import { docChangeFacts, approveDocChange } from "./run-doc-change.mjs";
+import { cmdApprove, nextHint, latestPlanReview, returnStaleLightPlan } from "./steps.mjs";
 import { cmdQaManual, acceptedQaEvents, publishTarget, publishApproved } from "./pr.mjs";
 import { researchQuestions, researchStale } from "./research.mjs";
 
@@ -25,7 +26,7 @@ import { onLightRoute, lightApprovalFacts } from "./light.mjs";
 import { amendmentFacts, amendmentPrompt } from "./amend.mjs";
 
 const RECORDING_EVENTS = new Set(["APPROVAL_RECORDED", "ANSWER_RECORDED", "QA_RECORDED"]);
-const APPROVAL_KINDS = ["prd", "requirements", "plan", "light-plan", "research", "scope-extension", "budget-override", "amendment"];
+const APPROVAL_KINDS = ["requirements", "plan", "light-plan", "research", "scope-extension", "budget-override", "amendment", "doc-change"];
 
 /** Decisions recorded so far. Part of every key, so a decision that recurs with identical bytes (a plan rejected,
  *  then rewritten to the same text and reviewed again) gets a new key, while an unrecorded one keeps its key. */
@@ -135,25 +136,31 @@ function derive(ctx, r, b, a) {
       responses: ["approve", "reject"],
     };
   }
-  if (r.stage === "baseline" && b?.code === "prd-not-approved" && existsSync(join(ctx.root, PRD_PATH))) {
-    const refs = [{ path: PRD_PATH, sha256: fileHash(join(ctx.root, PRD_PATH)) }];
-    return {
-      kind: "approval", subject: "prd", refs, show: [PRD_PATH],
-      prompt: `Approve the PRD revision ${refLine(refs)}?`,
-      responses: ["approve", "reject"],
-    };
+  // The readiness decision of the ticket (first time, or changed after it was ready), shown with the canonical text and the diff.
+  if (r.stage === "requirements-approval" && r.status === "waiting" && ["approval-pending", "ready-changed"].includes(b?.code)) {
+    const f = requirementsFacts(ctx);
+    if (f) {
+      return {
+        kind: "approval", subject: "requirements", refs: f.refs, ticket: f.ref, contentHash: f.contentHash, reapproval: f.reapproval,
+        ...(f.reapproval ? { diff: f.diff } : {}), canonical: f.canonical, show: [`readiness/${f.key}.md`],
+        ...(f.stale ? { stale: f.stale } : {}),
+        prompt: f.stale ? `The ticket cannot be confirmed: ${f.stale}`
+          : `${f.reapproval ? "The ticket changed after it was marked ready. " : ""}Confirm this ticket as ready (revision ${short(f.contentHash)}) so planning can ${f.reapproval ? "restart from it" : "start"}?`,
+        responses: f.stale ? ["reject"] : ["approve", "reject"],
+      };
+    }
   }
-  const reapproval = !onLightRoute(ctx) && ["entry", "planning", "plan-review", "plan-approval"].includes(r.stage) && r.status !== "blocked" && (ticketEditedSinceApproval(ctx) || prdEditedSinceApproval(ctx));
-  const firstApproval = r.stage === "requirements-approval" && (r.status === "active" || ["approval-pending", "handoff-invalid"].includes(b?.code));
-  if ((firstApproval || reapproval) && existsSync(join(ctx.dir, "requirements", "ticket.md"))) {
-    if (firstApproval && needsRetire(ctx)) return null; // an operator action (cp retire) comes first
-    const refs = requirementsRefs(ctx);
-    return {
-      kind: "approval", subject: "requirements", refs, reapproval: Boolean(reapproval),
-      show: ["requirements/ticket.md", ...refs.filter((x) => x.path === "discovery/prd-change.md").map((x) => x.path)],
-      prompt: `${reapproval ? "The ticket or PRD changed after the requirements were frozen. " : ""}Approve these requirements (${refLine(refs)}) so planning can ${reapproval ? "restart from them" : "start"}?`,
-      responses: ["approve", "reject"],
-    };
+  if (b?.code === "doc-change-pending") {
+    const f = docChangeFacts(ctx);
+    if (f) {
+      return {
+        kind: "approval", subject: "doc-change", refs: f.refs, show: f.show, docChange: { id: f.id, target: f.target, section: f.section, level: f.level, reason: f.reason, levelJustification: f.levelJustification, oldText: f.oldText, newText: f.newText },
+        ...(f.stale ? { stale: f.stale } : {}),
+        prompt: f.stale ? `The document change ${f.id} cannot be approved: ${f.stale}`
+          : `Change section "${f.section}" of ${f.target} (${f.level} level)? Reason: ${f.reason}`,
+        responses: f.stale ? ["reject"] : ["approve", "reject"],
+      };
+    }
   }
   if (r.stage === "planning" && b?.code === "research-proposed") {
     const qs = researchQuestions(ctx);
@@ -216,7 +223,7 @@ export async function cmdDecide(ctx, opts) {
   assertEnabled(ctx.root, ctx.id);
   const key = opts.key, response = opts.response;
   if (!key || key === true || !response || response === true) {
-    throw new CpError("usage", "usage", 'cp decide <change-id> --key <key from cp decision> --response approve|reject|answer|pass|fail [--text "…"] [--ticket-only]');
+    throw new CpError("usage", "usage", 'cp decide <change-id> --key <key from cp decision> --response approve|reject|answer|pass|fail [--text "…"]');
   }
   // A repeat of a recorded decision (the session ended before the reply was confirmed) returns the recorded outcome.
   const done = recordedWithKey(ctx, String(key));
@@ -231,6 +238,7 @@ export async function cmdDecide(ctx, opts) {
     if (d?.stale && d.subject === "plan") routed = cmdApprove(ctx, "plan", { reject: true }); // returns the run to planning (AS-07)
     if (d?.stale && d.subject === "light-plan") routed = returnStaleLightPlan(ctx, d.stale);
     if (d?.stale && d.subject === "amendment") routed = cmdApprove(ctx, "amendment", { reject: true }); // back to drafting
+    if (d?.stale && d.subject === "doc-change") routed = approveDocChange(ctx, { reject: true }); // the proposal is dropped; the step runs again
     const cur = routed ? pendingDecision(ctx) : d;
     return {
       gate: "decide", result: "reject", code: "decision-stale", evidence: [],
@@ -252,7 +260,6 @@ export async function cmdDecide(ctx, opts) {
     out = recordPublish(ctx, d, response, text, relay);
   } else if (APPROVAL_KINDS.includes(d.subject)) {
     const o = { reject: response === "reject", note: text, _relay: relay };
-    if (opts["ticket-only"]) o["ticket-only"] = true;
     if (d.subject === "budget-override") Object.assign(o, { counter: d.counter, increment: opts.increment && opts.increment !== true ? opts.increment : 1 });
     if (d.subject === "scope-extension" && opts.scope && opts.scope !== true) o.scope = opts.scope;
     out = cmdApprove(ctx, d.subject, o);

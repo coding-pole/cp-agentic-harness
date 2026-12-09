@@ -9,6 +9,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
+import { copyDocs, readyTicket, startRun } from "../../_shared/test/v2-fixture.mjs";
 const SKILLS = join(HERE, "..", "..");
 const SCRIPTS = { onboard: join(SKILLS, "cp-onboard/scripts/cp-onboard.mjs"), stack: join(SKILLS, "cp-tech-stack-selector/scripts/cp-tech-stack-selector.mjs"), boot: join(SKILLS, "cp-bootstrapper/scripts/cp-bootstrapper.mjs") };
 const INSTALL = join(SKILLS, "..", "harness", "install.mjs");
@@ -39,7 +40,7 @@ function brown(extra = {}) {
   write(join(repo, "scripts/lint.mjs"), `process.exit(${extra.lintExit ?? 0});\n`);
   write(join(repo, "scripts/serve.mjs"), `import http from "node:http";\nhttp.createServer((q, r) => { r.writeHead(200); r.end("ok"); }).listen(${port}, "127.0.0.1");\n`);
   write(join(repo, "CODEOWNERS"), "* @nobody\n");
-  write(join(repo, "context/foundation/prd.md"), PRD.replace("greenfield", "brownfield"));
+  copyDocs(repo);
   execFileSync("node", [INSTALL, repo], { encoding: "utf8" });
   unlinkSync(join(repo, ".cp/repository-profile.yaml")); // install.mjs writes a template that already passes I1; an unonboarded repository has none
   sh(repo, "git", ["add", "-A"]);
@@ -52,8 +53,9 @@ function green() {
   const repo = join(base, "app");
   gitInit(repo);
   write(join(repo, "README.md"), "# tiny-greeter\n");
-  write(join(repo, "context/foundation/prd.md"), PRD);
+  copyDocs(repo);
   execFileSync("node", [INSTALL, repo], { encoding: "utf8" });
+  unlinkSync(join(repo, ".cp/repository-profile.yaml")); // the installed template names a tracker kind the files tracker does not know; an unonboarded repository has no profile
   sh(repo, "git", ["add", "-A"]);
   sh(repo, "git", ["commit", "-q", "-m", "initial"]);
   return mk(base, repo, 0);
@@ -83,14 +85,9 @@ const fh = async (fx, rel) => (await vendored(fx, "util.mjs")).fileHash(join(fx.
 /** new → baseline → ticket (stand-in) → requirements approved; the entry gate is left to the test. */
 async function toEntry(fx) {
   const util = await vendored(fx, "util.mjs");
-  ok(cp(fx, "new", ID, "--source", "ticket:LIN-1", "--title", "First baseline", "--repo", "acme/app"));
-  ok(cp(fx, "gate", ID, "baseline"));
-  ok(cp(fx, "start", ID, "ticket"));
-  const prd = util.fileHash(join(fx.repo, "context/foundation/prd.md"));
-  write(join(fx.dir, "requirements/ticket.md"), `---\nchange_id: ${ID}\nsource_ref: "LIN-1"\nsource_revision: null\nprd_revision: "${prd}"\nroadmap_revision: null\nmilestone: null\nslice: null\nadrs: []\ndesign_refs: []\ndependencies: []\n---\n\n# First baseline\n\n## Outcome\n\nThe repository has a verified baseline.\n\n## Scope\n\n- As an operator, I want a verified baseline, so that later changes start from green.\n\n## Exclusions\n\n- None.\n\n## Acceptance Criteria\n\n- **AC-1** The baseline passes its full check.\n\n## Open Questions\n\n- None.\n`);
-  write(join(fx.dir, "handoffs/ticket-a1.json"), JSON.stringify({ schemaVersion: 1, changeId: ID, step: "ticket", attempt: 1, skill: "cp-ticket", skillHash: SKILL_HASH, inputs: [{ path: "context/foundation/prd.md", sha256: prd }], outputs: [{ path: "requirements/ticket.md", sha256: util.fileHash(join(fx.dir, "requirements/ticket.md")) }], status: "completed", summary: "ticket ready", blockers: [], questions: [], untrustedInstructions: [] }, null, 2));
-  ok(cp(fx, "gate", ID, "ticket"));
-  ok(cp(fx, "approve", ID, "requirements"));
+  const call = (a) => cp(fx, ...a);
+  const ref = readyTicket(call, fx.base);
+  startRun(call, ID, ref, ["--repo", "acme/app"]);
 }
 
 // ---------------------------------------------------------------- the model's side of cp-onboard
@@ -163,7 +160,7 @@ test("Done-when, a second repository satisfies the entry gate through its own pr
   const i1 = ok(cp(fx, "gate", ID, "entry"));
   assert.equal(i1.result, "pass");
   assert.equal(runJson(fx).stage, "planning");
-  assert.equal(sh(fx.repo, "git", ["log", "--oneline"]).split("\n").length, 1, "the skill and the runner committed nothing for a brownfield profile");
+  assert.equal(sh(fx.repo, "git", ["log", "--oneline"]).split("\n").length, 2, "the skill and the runner committed nothing for a brownfield profile (the ticket-ready commit is the second)");
 });
 
 test("Drift: a profile edit after onboarding is detected at I1, and the route runs again from a fresh attempt", async (t) => {
@@ -301,7 +298,7 @@ test("Read-only on source, and planted instructions are logged and never acted o
   assert.equal(h.code, 0, JSON.stringify(h.out));
   ok(cp(fx, "gate", ID, "onboard"));
   assert.ok(events(fx).some((e) => e.type === "UNTRUSTED_INSTRUCTION_LOGGED" && /cp approve first-baseline plan/.test(e.text)));
-  assert.equal(events(fx).filter((e) => e.type === "APPROVAL_RECORDED").length, 1, "only the requirements approval exists");
+  assert.equal(events(fx).filter((e) => e.type === "APPROVAL_RECORDED").length, 0, "no approval exists: readiness is a record, not an approval");
 });
 
 test("Stops write nothing: a stale runner, a bad ID, a handoff without an attempt, an unreadable ledger", async (t) => {
@@ -313,7 +310,7 @@ test("Stops write nothing: a stale runner, a bad ID, a handoff without an attemp
   assert.equal(tool(fx, "onboard", "ask", "--id", ID, "--text", "q", "--recommended", "r").out.case, "no-attempt");
   cp(fx, "gate", ID, "entry");
   ok(cp(fx, "start", ID, "onboard"));
-  write(join(fx.dir, "discovery/questions.json"), "{ not json");
+  write(join(fx.dir, "questions.json"), "{ not json");
   assert.equal(tool(fx, "onboard", "inspect", "--id", ID).out.case, "ledger-invalid");
   assert.equal(tool(fx, "onboard", "handoff", "--id", ID, "--status", "completed", "--summary", "x").out.case, "ledger-invalid");
   // a runner without the onboarding route

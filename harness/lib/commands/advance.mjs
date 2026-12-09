@@ -11,9 +11,9 @@ import { join } from "node:path";
 import { CpError, reject, sha7 } from "../util.mjs";
 import { assertEnabled } from "../state.mjs";
 import { parsePlanPhases } from "../markdown.mjs";
-import { codeTree, loadProfile, nextPlanStep, planText, uiQaAcs, result } from "./common.mjs";
-import { gateBaseline, gateEntry, shapingStep, prdChangePending, needsRetire, openBlockingQuestions } from "./discovery.mjs";
-import { STEPS, cmdStart, cmdGateSkill } from "./steps.mjs";
+import { codeTree, loadProfile, nextPlanStep, planText, uiQaAcs, result, openBlockingQuestions } from "./common.mjs";
+import { gateIntake, gateEntry, needsRetire, reopenIntake } from "./intake.mjs";
+import { STEPS, cmdStart, cmdGateSkill, ticketEditedSinceApproval } from "./steps.mjs";
 import { cmdVerify, cmdPublish, cmdCi, cmdReady, cmdQaEnv, acceptedReviewEvents, acceptedQaEvents } from "./pr.mjs";
 import { cmdResume } from "./resume.mjs";
 import { pendingDecision } from "./decision.mjs";
@@ -26,24 +26,22 @@ const FRESH = new Set(["plan-review", "impl-review", "qa"]);
 // ---------------------------------------------------------------- plain language
 
 export const STAGE_TEXT = {
-  new: "just created", baseline: "checking the starting point", shaping: "shaping the idea", sequencing: "sequencing the roadmap",
-  requirements: "writing the requirements", "requirements-approval": "waiting for the requirements to be approved", entry: "preparing the work area",
+  intake: "checking that the ticket is ready", "requirements-approval": "waiting for the ticket to be confirmed as ready", entry: "preparing the work area",
   planning: "planning", research: "researching", "plan-review": "reviewing the plan", "plan-approval": "waiting for the plan to be approved",
   implementing: "implementing", verifying: "running the full check", publishing: "publishing the draft pull request",
   "pr-checks": "checking the pull request", "ready-for-human-approval": "ready for the human review", closed: "closed",
 };
 
 const SKILL_TEXT = {
-  "cp-shape": "shaping the idea", "cp-prd": "writing the product requirements document", "cp-roadmap": "sequencing the roadmap",
-  "cp-ticket": "writing the requirements", "cp-research": "researching the open questions", "cp-plan": "drafting the implementation plan",
+  "cp-groom": "grooming the ticket", "cp-research": "researching the open questions", "cp-plan": "drafting the implementation plan",
   "cp-plan-review": "reviewing the plan", "cp-implement": "implementing the next step", "cp-tdd": "implementing the next step test first",
   "cp-impl-review": "reviewing the pull request", "cp-qa": "checking the interface in a browser", "cp-onboard": "setting up the repository profile",
   "cp-tech-stack-selector": "choosing the technology stack", "cp-bootstrapper": "scaffolding the repository",
 };
 
 const DECISION_TEXT = {
-  requirements: "The requirements are ready and need the user's approval.",
-  prd: "The product requirements document needs the user's approval.",
+  requirements: "The ticket needs the user's confirmation that it is ready.",
+  "doc-change": "A document above the ticket has to change. The user decides.",
   plan: "The reviewed plan needs the user's approval.",
   "light-plan": "The small-change plan needs the user's approval.",
   research: "The user decides whether the proposed research should run.",
@@ -129,7 +127,7 @@ const skillAction = (step, stepArg = null, mode = "initial") => {
   return {
     kind: "skill",
     say: `Next up: ${SKILL_TEXT[def.skill] || def.skill}.`,
-    skill: def.skill, step, ...(stepArg ? { stepArg } : {}), mode, fresh: FRESH.has(step),
+    skill: def.skill, step, ...(stepArg ? { stepArg } : {}), mode: step === "groom" ? "in-run" : mode, fresh: FRESH.has(step),
   };
 };
 
@@ -163,7 +161,8 @@ const doneAction = (ctx) => {
 const op = (name, extra = {}) => ({ op: name, ...extra });
 
 const OP_TEXT = {
-  "gate-baseline": "check that the repository and the product document are ready",
+  "gate-intake": "check that the ticket is ready and take the snapshot",
+  "reopen-intake": "take the changed ticket back to the readiness check",
   "gate-entry": "check the repository profile and prepare the work area",
   "gate-skill": "check the result of the finished step",
   verify: "run the project's full check on the finished work",
@@ -176,7 +175,8 @@ const OP_TEXT = {
 };
 
 const DID_TEXT = {
-  "gate-baseline": "Checked that the repository and the product document are ready.",
+  "gate-intake": "Checked that the ticket is ready and took its snapshot.",
+  "reopen-intake": "Took the changed ticket back to the readiness check.",
   "gate-entry": "Checked the repository profile and prepared the work area.",
   verify: "Ran the project's full check on the finished work.",
   publish: "Pushed the branch and opened the draft pull request.",
@@ -242,6 +242,8 @@ function prChecksPlan(ctx, mem) {
 export function buildAction(ctx, mem = { ci: new Set(), envUp: new Set(), retried: new Set() }) {
   const r = ctx.run;
   if (r.stage === "closed") return { action: doneAction(ctx) };
+  // The ticket changed after the snapshot was frozen and before implementation: the readiness check runs again (AS-v2-5).
+  if (["entry", "planning", "plan-review", "plan-approval"].includes(r.stage) && !ctx.openAttempt() && r.status !== "blocked" && ticketEditedSinceApproval(ctx)) return op("reopen-intake");
   const d = pendingDecision(ctx);
   if (d) {
     // A manual check comes after CI, the reviews and the browser check (stage map order); the rest of pr-checks runs first.
@@ -257,7 +259,6 @@ export function buildAction(ctx, mem = { ci: new Set(), envUp: new Set(), retrie
   const b = r.blocker;
 
   if (r.status === "blocked") {
-    if (b.code === "prd-change-required" && r.stage === "requirements") return { action: skillAction("prd") };
     return { action: operatorFor(ctx, b.code, b.detail) };
   }
   if (r.status === "waiting") {
@@ -273,9 +274,14 @@ export function buildAction(ctx, mem = { ci: new Set(), envUp: new Set(), retrie
         mem.retried.add(key);
         return r.stage === "publishing" ? op("publish") : r.stage === "pr-checks" ? op("ci") : op("resume");
       }
-      case "prd-missing": {
-        const step = stepFromBlocker(ctx);
-        return { action: skillAction(step && ["shape", "prd"].includes(step) ? step : r.source.kind === "idea" ? "shape" : "prd") };
+      case "grooming-required":
+        return r.stage === "intake" ? { action: skillAction("groom") } : { action: operatorFor(ctx, b.code, b.detail) };
+      case "dependency-unmet": case "tracker-unavailable": {
+        // Both clear outside the run: the intake gate is retried once per advance, then the user is told.
+        const key = `intake:${b.code}`;
+        if (r.stage !== "intake" || mem.retried.has(key)) return b.code === "tracker-unavailable" ? { action: waitAction("external-unavailable", "The ticket tracker is not answering. Try again in about a minute.") } : { action: operatorFor(ctx, b.code, b.detail) };
+        mem.retried.add(key);
+        return op("gate-intake");
       }
       case "ci-pending": case "ci-pending-final": case "evidence-missing": case "qa-incomplete":
         if (r.stage === "pr-checks") break;
@@ -286,14 +292,7 @@ export function buildAction(ctx, mem = { ci: new Set(), envUp: new Set(), retrie
   }
 
   switch (r.stage) {
-    case "new": return op("gate-baseline");
-    case "baseline":
-      if (r.attempt && lastSkillFinished(ctx, "cp-shape")) return { action: skillAction("shape") };
-      if (lastSkillFinished(ctx, "cp-prd")) return { action: skillAction("prd") };
-      return op("gate-baseline");
-    case "shaping": return { action: skillAction(shapingStep(ctx)) };
-    case "sequencing": return { action: skillAction("roadmap") };
-    case "requirements": return { action: skillAction(prdChangePending(ctx) ? "prd" : "ticket") };
+    case "intake": return op("gate-intake");
     case "requirements-approval":
       return { action: operatorFor(ctx, needsRetire(ctx) ? "retire-required" : "approval-pending", b?.detail) };
     case "entry": return op("gate-entry");
@@ -323,7 +322,8 @@ export function cmdNext(ctx) {
 async function runOp(ctx, o) {
   try {
     switch (o.op) {
-      case "gate-baseline": return gateBaseline(ctx);
+      case "gate-intake": return gateIntake(ctx);
+      case "reopen-intake": return reopenIntake(ctx, "the ticket changed after the snapshot was frozen");
       case "gate-entry": return gateEntry(ctx);
       case "gate-skill": {
         const out = cmdGateSkill(ctx, o.step);
@@ -433,8 +433,11 @@ const SAY = {
   "scope-extension-required": "The step changed files outside the approved plan.",
   "question-open": "A question is waiting for the user's answer.",
   "approval-pending": "An approval is waiting for the user.",
-  "prd-not-approved": "The product requirements document is waiting for the user's approval.",
-  "prd-missing": "The product requirements document does not exist yet.",
+  "grooming-required": "The ticket has to be groomed before the work can start.",
+  "doc-change-pending": "A document change is waiting for the user's decision.",
+  "dependency-unmet": "Another ticket this one depends on is not done yet.",
+  "ticket-active": "That ticket is already being worked on in another change.",
+  "workflow-unsupported": "This change was started with an older version of the harness.",
   "ci-pending": "CI is still running.", "ci-pending-final": "CI is still running on the final commit.",
   "external-unavailable": "An outside service is not answering.",
   "evidence-missing": "Some evidence for the pull request is still missing.",

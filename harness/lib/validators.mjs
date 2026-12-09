@@ -4,11 +4,10 @@ import { join } from "node:path";
 import { validate } from "./schema.mjs";
 import { parseYaml } from "./yaml.mjs";
 import {
-  parseTicket, parseProgress, parsePlanPhases, parseScopeBlock, parseAcceptanceMapping,
+  parseProgress, parsePlanPhases, parseScopeBlock, parseAcceptanceMapping,
   parseFrontmatter, planRevisionHash, parseQaStates, sections,
 } from "./markdown.mjs";
 import { globToRegExp, revisionHash } from "./util.mjs";
-import { resolveSlice, sliceDependencies } from "./roadmap.mjs";
 
 // ---------------------------------------------------------------- profile
 
@@ -70,8 +69,8 @@ export function validateHandoff(h, ctx) {
   if (h.skill !== ctx.expectedSkill) errors.push(`skill "${h.skill}" does not match the started skill "${ctx.expectedSkill}"`);
   if (h.status === "completed" && h.blockers.length) errors.push("status completed requires empty blockers");
   if (h.status === "blocked" && h.blockers.length === 0) errors.push("status blocked requires at least one blocker");
-  if (h.status === "needs-input" && h.questions.length === 0 && !h.proposal) errors.push("status needs-input requires questions or a proposal");
-  for (const q of h.questions) if (!ctx.ledgerIds.has(q)) errors.push(`question ${q} is not in discovery/questions.json`);
+  if (h.status === "needs-input" && h.questions.length === 0 && !h.proposal && !(h.docChanges || []).length) errors.push("status needs-input requires questions, a proposal or docChanges");
+  for (const q of h.questions) if (!ctx.ledgerIds.has(q)) errors.push(`question ${q} is not in questions.json`);
   const inputPaths = new Map(h.inputs.map((i) => [i.path, i.sha256]));
   for (const req of ctx.requiredInputs || []) if (!inputPaths.has(req)) errors.push(`required input ${req} is not listed`);
   for (const [path, sha] of inputPaths) {
@@ -189,11 +188,12 @@ export function validatePlan(planText, ctx) {
     if (fm.data.requirements_sha256 !== ctx.requirementsHash) errors.push("frontmatter requirements_sha256 does not match the frozen requirements snapshot");
     if (fm.data.base_sha !== ctx.baseSha) errors.push("frontmatter base_sha does not match the recorded base commit");
     if ((fm.data.research_sha256 || null) !== (ctx.researchHash || null)) errors.push("frontmatter research_sha256 does not match research.md");
-    // AS-02: A plan for a roadmap slice cites the pinned roadmap hash, milestone and slice; with no roadmap pinned all three are null.
-    if (ctx.roadmapHash !== undefined) {
-      if ((fm.data.roadmap_sha256 ?? null) !== (ctx.roadmapHash ?? null)) errors.push(`frontmatter roadmap_sha256 must be ${ctx.roadmapHash ? `"${ctx.roadmapHash}"` : "null"} (the roadmap pinned by the frozen snapshot)`);
-      if ((fm.data.milestone ?? null) !== (ctx.milestone ?? null)) errors.push(`frontmatter milestone must be ${JSON.stringify(ctx.milestone ?? null)} (the frozen snapshot)`);
-      if ((fm.data.slice ?? null) !== (ctx.slice ?? null)) errors.push(`frontmatter slice must be ${JSON.stringify(ctx.slice ?? null)} (the frozen snapshot)`);
+    // contracts-v2 §6.2: the plan names its ticket and cites the documents the frozen snapshot pinned.
+    if (ctx.ticket !== undefined && fm.data.ticket !== ctx.ticket) errors.push(`frontmatter ticket must be "${ctx.ticket}" (the ticket of the frozen snapshot)`);
+    if (ctx.docs !== undefined) {
+      const want = ctx.docs || {}, have = fm.data.docs || {};
+      const keys = new Set([...Object.keys(want), ...Object.keys(have)]);
+      for (const k of keys) if (want[k] !== have[k]) errors.push(`frontmatter docs[${k}] must be ${want[k] ? `"${want[k]}"` : "absent"} (the documents pinned by the frozen snapshot)`);
     }
   }
   const prog = validateProgress(planText);
@@ -236,150 +236,4 @@ export function validatePlan(planText, ctx) {
   for (const ac of ctx.acs) if (!mapped.has(ac)) errors.push(`${ac} is not mapped in ## Acceptance Mapping`);
   for (const ac of mapped) if (!ctx.acs.includes(ac)) errors.push(`${ac} in ## Acceptance Mapping is not in the requirements snapshot`);
   return { errors, scope, mapping: rows, qaStates, progress: prog.progress, phases: prog.phases, hash: planRevisionHash(planText) };
-}
-
-// ---------------------------------------------------------------- ticket (D4)
-
-/**
- * D3, §7.1: A ticket that pins a roadmap resolves its milestone and slice in that revision, equals the slice the run selected,
- * and carries the slice's blocking dependencies. A run that selected a slice (D3) must pin it. ctx.roadmap: { parsed|null, pin, selection|null }.
- * With no selection recorded (a hand-pinned roadmap) only the resolution and the dependency rules apply.
- */
-function roadmapTicketErrors(f, ctx) {
-  const rm = ctx.roadmap;
-  if (!rm) return [];
-  const errors = [];
-  const sel = rm.selection;
-  if (!f.roadmap_revision) {
-    if (sel) errors.push(`the run selected slice ${sel.slice} in the roadmap (D3): the ticket must pin roadmap_revision ${sel.roadmap}, milestone ${sel.milestone} and slice ${sel.slice}`);
-    return errors;
-  }
-  if (!rm.parsed) return errors; // the roadmap file is gone: the hash check above already says so
-  if (rm.parsed.errors.length) { errors.push(`the roadmap does not parse (${rm.parsed.errors[0]}), so ${f.slice || "the slice"} cannot be resolved`); return errors; }
-  const s = f.milestone && f.slice ? resolveSlice(rm.parsed, f.milestone, f.slice) : null;
-  if (f.milestone && f.slice && !s) errors.push(`milestone ${f.milestone} and slice ${f.slice} do not resolve in the pinned roadmap revision`);
-  if (sel) {
-    if (f.roadmap_revision !== sel.roadmap) errors.push(`roadmap_revision must be the revision the slice was selected in (${sel.roadmap})`);
-    if (f.milestone !== sel.milestone || f.slice !== sel.slice) errors.push(`the run selected ${sel.milestone} / ${sel.slice} (D3); the ticket carries ${f.milestone} / ${f.slice}`);
-  }
-  if (s) {
-    if (s.status === "done") errors.push(`slice ${s.id} is done in the roadmap: there is nothing left to deliver`);
-    const have = new Map((f.dependencies || []).map((d) => [d.ref, d.kind]));
-    for (const d of sliceDependencies(rm.parsed, s.id)) {
-      if (d.kind === "blocks" && have.get(d.ref) !== "blocks") errors.push(`dependency ${d.ref} (roadmap: ${d.status ?? "unknown"}) blocks slice ${s.id} and must be listed in the ticket's dependencies with kind blocks`);
-    }
-  }
-  return errors;
-}
-
-/** ctx: { changeId, prdHash, roadmapHash, exists(path)->bool } */
-export function validateTicket(text, ctx) {
-  const t = parseTicket(text);
-  const errors = [...t.errors];
-  if (t.frontmatter) {
-    errors.push(...validate("ticket-frontmatter", t.frontmatter).map((e) => `frontmatter ${e}`));
-    const f = t.frontmatter;
-    if (f.change_id && f.change_id !== ctx.changeId) errors.push(`frontmatter change_id "${f.change_id}" does not match the run`);
-    if (ctx.light ? f.prd_revision !== null : !f.prd_revision || f.prd_revision !== ctx.prdHash) errors.push("frontmatter prd_revision does not match the pinned PRD revision");
-    if (f.roadmap_revision && f.roadmap_revision !== ctx.roadmapHash) errors.push("frontmatter roadmap_revision does not resolve to the current roadmap.md");
-    if (f.roadmap_revision && (!f.milestone || !f.slice)) errors.push("a roadmap-linked ticket needs milestone and slice");
-    errors.push(...roadmapTicketErrors(f, ctx));
-    for (const a of f.adrs || []) if (!ctx.exists(a)) errors.push(`ADR reference ${a} does not resolve`);
-  }
-  for (const s of ["outcome", "scope", "exclusions", "acceptance criteria", "open questions"]) {
-    if (t.sections[s] === undefined) errors.push(`missing ## ${s.replace(/\b\w/g, (c) => c.toUpperCase())} section`);
-    else if (s !== "open questions" && t.sections[s].trim() === "") errors.push(`## ${s} is empty`);
-  }
-  if (t.acs.length === 0) errors.push("## Acceptance Criteria has no AC-<n> entries");
-  if (new Set(t.acs).size !== t.acs.length) errors.push("duplicate AC IDs");
-  return { errors, acs: t.acs, frontmatter: t.frontmatter };
-}
-
-
-// ---------------------------------------------------------------- PRD
-
-/** Ordered cp PRD headings by context_type (docs/contracts.md §4.3). */
-export const PRD_SECTIONS = {
-  greenfield: ["Vision & Problem Statement", "User & Persona", "Success Criteria", "User Stories", "Functional Requirements", "Non-Functional Requirements", "Business Logic", "Access Control", "Non-Goals", "Open Questions"],
-  brownfield: ["Current System Overview", "Problem Statement & Motivation", "User & Persona", "Success Criteria", "User Stories", "Scope of Change", "Constraints & Compatibility", "Business Logic Changes", "Access Control Changes", "Non-Goals", "Open Questions"],
-};
-export const PRD_REQUIRED_KEYS = ["project", "version", "status", "created", "context_type", "product_type", "target_scale", "timeline_budget"];
-
-/**
- * The cp-prd gate. ctx: { mode: "baseline"|"change", before: { version, sha256, contextType, historyVersions[] } | null,
- * exists(repoRelativePath) -> bool, foundationFiles: [names] }.
- * `status` must be `draft`: cp-prd never promotes a PRD; approval is a record (`cp approve prd`, or the requirements pair).
- * `history` in the frontmatter is the revision log; every write adds the entry for its version.
- */
-export function validatePrdText(text, ctx) {
-  const errors = [];
-  const fm = parseFrontmatter(text);
-  if (fm.error) return { errors: [`frontmatter: ${fm.error}`], frontmatter: null, sectionTitles: [] };
-  const f = fm.data || {};
-  for (const k of PRD_REQUIRED_KEYS) if (!(k in f)) errors.push(`frontmatter is missing ${k}`);
-  if (!Number.isInteger(f.version) || f.version < 1) errors.push("frontmatter version must be an integer >= 1");
-  if (f.status !== "draft") errors.push(`frontmatter status must be draft (it is "${f.status ?? "missing"}"): cp-prd never sets reviewed or locked; approval is a recorded cp approve`);
-  if (!["greenfield", "brownfield"].includes(f.context_type)) errors.push("frontmatter context_type must be greenfield or brownfield");
-  if (ctx.before?.contextType && f.context_type !== ctx.before.contextType) errors.push(`context_type changed from ${ctx.before.contextType} to ${f.context_type}`);
-  // Sections: exactly the locked list for the context type, in order.
-  const titles = sections(fm.body).map((x) => x.title);
-  const want = PRD_SECTIONS[f.context_type];
-  if (want) {
-    if (titles.length !== want.length || titles.some((t, i) => t !== want[i])) errors.push(`## sections must be exactly, in order: ${want.join(" | ")} (found: ${titles.join(" | ") || "none"})`);
-    const sc = sections(fm.body).find((x) => x.title === "Success Criteria");
-    if (sc && !/^#\s*TODO\b/m.test(sc.text)) for (const sub of ["Primary", "Secondary", "Guardrails"]) if (!new RegExp(`^### ${sub}\\s*$`, "m").test(sc.text)) errors.push(`## Success Criteria needs a ### ${sub} subsection (or a # TODO line)`);
-  }
-  // History: one entry per version, in order; the entry for this version exists.
-  const h = f.history;
-  if (!Array.isArray(h) || h.length === 0) errors.push("frontmatter history must list the revision log (at least the entry for this version)");
-  else {
-    let prev = 0;
-    for (const e of h) {
-      if (!e || typeof e !== "object") { errors.push("history entries must be maps {version, date, change, summary, adrs}"); continue; }
-      if (!Number.isInteger(e.version)) errors.push("history entry without an integer version");
-      else if (e.version <= prev) errors.push(`history versions must increase (${e.version} after ${prev})`);
-      else prev = e.version;
-      for (const k of ["date", "change", "summary"]) if (typeof e[k] !== "string" || !e[k].trim()) errors.push(`history entry ${e.version}: ${k} must be a non-empty string`);
-      if (typeof e.summary === "string" && (/\n/.test(e.summary) || e.summary.length > 300)) errors.push(`history entry ${e.version}: summary must be one line of at most 300 characters`);
-      if (e.adrs !== undefined && !(Array.isArray(e.adrs) && e.adrs.every((a) => typeof a === "string"))) errors.push(`history entry ${e.version}: adrs must be a list of paths`);
-      for (const a of e.adrs || []) if (typeof a === "string" && !ctx.exists(a)) errors.push(`history entry ${e.version}: ADR ${a} does not resolve`);
-    }
-    if (Number.isInteger(f.version) && h[h.length - 1]?.version !== f.version) errors.push(`the last history entry must be version ${f.version}`);
-    for (const v of ctx.before?.historyVersions || []) if (!h.some((e) => e && e.version === v)) errors.push(`history entry for version ${v} was removed; the log only grows`);
-  }
-  if (ctx.mode === "baseline") {
-    const b = ctx.before;
-    if (b && Number.isInteger(b.version)) {
-      const want = b.bump ? b.version + 1 : b.version;
-      if (f.version !== want) errors.push(`a baseline write over the existing PRD (version ${b.version}) is version ${want}${b.bump ? " (a revision of a PRD this run did not write: +1)" : " (a draft this run already wrote keeps its version)"}`);
-    } else if (f.version !== 1) errors.push("a baseline PRD is version 1");
-  } else if (ctx.before && Number.isInteger(ctx.before.version) && Number.isInteger(f.version) && f.version !== ctx.before.version + 1) {
-    errors.push(`a change revision bumps the version by exactly one: it was ${ctx.before.version}, so this must be ${ctx.before.version + 1}`);
-  }
-  // Copy guard: a file in context/foundation/ whose name has "prd" as a word (not part of a longer word), other than exactly prd.md:
-// prd-v2.md, PRD.md, old-prd.md, "copy of prd.md", prd_v2.md, prd.v2.md, prd-2.md. tech-stack.md, roadmap.md and lessons.md are not touched.
-for (const n of ctx.foundationFiles || []) if (n !== "prd.md" && /(^|[^a-z])prd([^a-z]|$)/i.test(n)) errors.push(`context/foundation/${n} is a copy of the PRD (a name with "prd" as a word other than prd.md); the PRD is revised in place`);
-  return { errors, frontmatter: f, sectionTitles: titles };
-}
-
-/** discovery/prd-change.md: the delta of one revision. */
-export const PRD_CHANGE_SECTIONS = ["Summary", "Delta", "Decisions", "ADR"];
-export function validatePrdChangeText(text, ctx) {
-  const errors = [];
-  const fm = parseFrontmatter(text);
-  if (fm.error) return { errors: [`frontmatter: ${fm.error}`], frontmatter: null };
-  const f = fm.data || {};
-  if (f.change_id !== ctx.changeId) errors.push(`change_id must be ${ctx.changeId}`);
-  if (f.prd_from !== ctx.fromSha) errors.push(`prd_from must be the pinned PRD revision ${ctx.fromSha}`);
-  if (f.prd_to_version !== ctx.toVersion) errors.push(`prd_to_version must be ${ctx.toVersion}`);
-  if (!Array.isArray(f.adrs) || !f.adrs.every((a) => typeof a === "string")) errors.push("adrs must be a list (possibly empty) of paths relative to the change folder");
-  else {
-    for (const a of f.adrs) if (!/^discovery\/adr\/ADR-\d+-[a-z0-9-]+\.md$/.test(a) || !ctx.existsInChange(a)) errors.push(`ADR ${a} must be discovery/adr/ADR-<n>-<slug>.md and exist`);
-    const want = [...(ctx.historyAdrs || [])].sort().join("|"), have = [...f.adrs].sort().join("|");
-    if (want !== have) errors.push("adrs must match the adrs of the PRD history entry for this version");
-  }
-  const titles = sections(fm.body).map((x) => x.title);
-  for (const t of PRD_CHANGE_SECTIONS) if (!titles.includes(t)) errors.push(`missing ## ${t} section`);
-  for (const sec of sections(fm.body)) if (PRD_CHANGE_SECTIONS.includes(sec.title) && !sec.text.trim()) errors.push(`## ${sec.title} is empty`);
-  return { errors, frontmatter: f };
 }

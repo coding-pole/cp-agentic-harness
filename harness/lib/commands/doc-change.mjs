@@ -14,6 +14,7 @@ export const DOC_CHANGES_DIR = "context/planning/doc-changes";
 const D_ID = /^D[1-9][0-9]{0,5}$/;
 const REF = /^[A-Za-z0-9][A-Za-z0-9#:._/-]{0,63}$/;
 const ADR_FILE = /^ADR-\d{4}-[a-z0-9]+(-[a-z0-9]+)*\.md$/;
+const LEVELS = ["release", "prd", "adr", "architecture", "nfr", "stack"];
 const SECTION = /^[^\n\r]{1,120}$/;
 const sha = (s) => `sha256:${revisionHash(s).replace(/^sha256:/, "")}`;
 
@@ -37,7 +38,7 @@ function targetPath(input) {
 }
 
 /** Line range of a section's body in `lines`: { start (first body line), end (exclusive), level }, or null. Fence aware, skips the frontmatter. */
-function findSection(lines, name) {
+export function findSection(lines, name) {
   let i = 0;
   if (lines[0] === "---") { i = lines.indexOf("---", 1) + 1; if (i === 0) return null; }
   const want = name.trim().toLowerCase();
@@ -58,7 +59,7 @@ function findSection(lines, name) {
 
 // ---------------------------------------------------------------- a minimal unified diff (single hunk) and its applier
 
-function makeDiff(path, a, b, ctx = 3) {
+export function makeDiff(path, a, b, ctx = 3) {
   let p = 0;
   while (p < a.length && p < b.length && a[p] === b[p]) p++;
   let s = 0;
@@ -76,7 +77,7 @@ function makeDiff(path, a, b, ctx = 3) {
 }
 
 /** Apply the patch to `lines`. Every context and removed line must match where the hunk says. Returns the new lines. */
-function applyDiff(patch, lines) {
+export function applyDiff(patch, lines) {
   const rows = patch.split("\n");
   if (rows[rows.length - 1] === "") rows.pop();
   const out = lines.slice();
@@ -106,16 +107,18 @@ function applyDiff(patch, lines) {
 // ---------------------------------------------------------------- files
 
 const dir = (root) => join(root, DOC_CHANGES_DIR);
-const mdPath = (root, id) => join(dir(root), `${id}.md`);
-const patchPath = (root, id) => join(dir(root), `${id}.patch`);
+const mdIn = (cdir, id) => join(cdir, `${id}.md`);
+const patchIn = (cdir, id) => join(cdir, `${id}.patch`);
+const mdPath = (root, id) => mdIn(dir(root), id);
+const patchPath = (root, id) => patchIn(dir(root), id);
 
-function nextId(root) {
-  const ns = existsSync(dir(root)) ? readdirSync(dir(root)).map((f) => f.match(/^D([1-9][0-9]*)\.md$/)).filter(Boolean).map((m) => Number(m[1])) : [];
+export function nextIdIn(cdir) {
+  const ns = existsSync(cdir) ? readdirSync(cdir).map((f) => f.match(/^D([1-9][0-9]*)\.md$/)).filter(Boolean).map((m) => Number(m[1])) : [];
   return `D${Math.max(0, ...ns) + 1}`;
 }
 
 const q = (s) => JSON.stringify(String(s));
-function renderChange(fm, { ref, oldText, newText }) {
+export function renderChange(fm, { ref, oldText, newText }) {
   const fence = (t) => "````\n" + t.replace(/\n+$/, "") + "\n````";
   return [
     "---",
@@ -130,22 +133,25 @@ function renderChange(fm, { ref, oldText, newText }) {
 }
 
 /** Read a change: frontmatter (schema-checked), ticket ref, patch text and its hash. */
-function load(root, id) {
+function load(root, id) { return loadFrom(dir(root), id); }
+
+/** `cdir` is the folder that holds D<n>.md and D<n>.patch: the planning folder, or a run's `doc-changes/`. */
+export function loadFrom(cdir, id) {
   if (!D_ID.test(String(id))) throw usage("a doc-change ID looks like D1");
-  const p = mdPath(root, id);
+  const p = mdIn(cdir, id);
   if (!existsSync(p)) throw reject("doc-change-unknown", `there is no doc change ${id}`);
   const text = lf(readFileSync(p, "utf8"));
   const f = parseFrontmatter(text);
   const errs = f.data ? validate("doc-change", f.data) : [f.error];
   if (errs.length) throw reject("doc-change-invalid", `${id} is not a valid doc change: ${errs.join("; ")}`);
   const ref = (text.match(/^Ticket: (\S+)$/m) || [])[1] || null;
-  const pp = patchPath(root, id);
+  const pp = patchIn(cdir, id);
   if (!existsSync(pp)) throw reject("doc-change-invalid", `${id} has no patch file`);
   const patch = lf(readFileSync(pp, "utf8"));
   return { fm: f.data, ref, patch, patchSha: sha(patch), text };
 }
 
-function targetFor(root, fm) {
+export function targetFor(root, fm) {
   const expected = targetPath({ doc: fm.doc, release: (fm.target.match(/releases\/([^/]+)\.md$/) || [])[1], adr: fm.target.split("/").pop() });
   if (expected !== fm.target) throw reject("doc-change-invalid", `${fm.id} targets an unexpected path`);
   return join(root, fm.target);
@@ -153,7 +159,7 @@ function targetFor(root, fm) {
 
 // ---------------------------------------------------------------- history
 
-function appendHistory(text, entry) {
+export function appendHistory(text, entry) {
   const m = text.match(/^---\n([\s\S]*?)\n---\n?/);
   if (!m) throw reject("doc-invalid", "the document has no frontmatter");
   const lines = m[1].split("\n");
@@ -167,16 +173,20 @@ function appendHistory(text, entry) {
 
 // ---------------------------------------------------------------- commands
 
-function summary(c) {
+export function summary(c) {
   return { id: c.fm.id, doc: c.fm.doc, target: c.fm.target, section: c.fm.section, level: c.fm.level, status: c.fm.status, reason: c.fm.reason, levelJustification: c.fm.level_justification, ticket: c.ref, patchSha256: c.fm.patch_sha256, baseRevision: c.fm.base_revision };
 }
 
-function cmdPropose(root, opts) {
+/**
+ * `run` = { dir, id, ref } turns the proposal into an in-run one (contracts-v2 §4.9): `root` is then the run's worktree (the document
+ * is read there), the two files go to the run's `doc-changes/`, and the change belongs to the run instead of a grooming session.
+ */
+function cmdPropose(root, opts, run = null) {
   const file = need(opts.from, "cp doc-change propose --from <file.json>");
   if (!existsSync(file)) throw usage(`file not found: ${file}`);
   let input;
   try { input = JSON.parse(readFileSync(file, "utf8")); } catch (e) { throw usage(`${file} is not valid JSON: ${e.message}`); }
-  const ref = String(input.ref || "");
+  const ref = run ? String(run.ref) : String(input.ref || "");
   if (!REF.test(ref)) throw usage("the input needs ref: the ticket that raised the change");
   const section = String(input.section || "");
   if (!SECTION.test(section)) throw usage("the input needs section: the heading of the section to change");
@@ -195,16 +205,17 @@ function cmdPropose(root, opts) {
   const newLines = [...lines.slice(0, sec.start), ...newBody, ...lines.slice(sec.end)];
   if (newLines.join("\n") === oldFull) throw reject("no-change", "the proposed text is the same as the current text");
   const patch = makeDiff(target, lines, newLines);
-  const id = nextId(root);
+  const outDir = run ? join(run.dir, "doc-changes") : dir(root);
+  const id = nextIdIn(outDir);
   const key = ref.replace(/^[^:]*:/, "").replace(/^#/, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "ticket";
   const fm = {
-    id, change_id: `groom-${key}`, doc: input.doc, target, section, level: input.doc, base_revision: docRevisionOfText(oldFull),
+    id, change_id: run ? run.id : `groom-${key}`, doc: input.doc, target, section, level: LEVELS.includes(input.level) ? input.level : input.doc, base_revision: docRevisionOfText(oldFull),
     patch: `doc-changes/${id}.patch`, patch_sha256: sha(patch), reason: input.reason.trim(), level_justification: input.level_justification.trim(), status: "proposed",
   };
   const errs = validate("doc-change", fm);
   if (errs.length) throw usage(`the proposal is invalid: ${errs.join("; ")}`);
-  atomicWrite(patchPath(root, id), patch);
-  atomicWrite(mdPath(root, id), renderChange(fm, { ref, oldText: oldBody.join("\n"), newText: newBody.join("\n") }));
+  atomicWrite(patchIn(outDir, id), patch);
+  atomicWrite(mdIn(outDir, id), renderChange(fm, { ref, oldText: oldBody.join("\n"), newText: newBody.join("\n") }));
   return ok("doc-change propose", `Proposed ${id}: ${input.doc} · ${section}.`, { ...summary({ fm, ref }), oldText: oldBody.join("\n").trim(), newText: newBody.join("\n").trim(), patch });
 }
 
@@ -217,8 +228,7 @@ function cmdShow(root, id) {
 }
 
 // true when the document already carries this change: the patch's new-side lines are contiguous in it and its history names the change
-function alreadyApplied(c, text) {
-  const by = `groom:${c.ref || c.fm.change_id}`;
+export function alreadyApplied(c, text, by = `groom:${c.ref || c.fm.change_id}`) {
   if (!text.includes(by)) return false;
   const rows = c.patch.split("\n").slice(3);
   const newL = rows.filter((r) => r.startsWith(" ") || r.startsWith("+")).map((r) => r.slice(1));
@@ -234,15 +244,24 @@ function cmdApply(root, id, opts) {
   const c = load(root, id);
   if (c.fm.status !== "proposed") throw reject("doc-change-closed", `${c.fm.id} is already ${c.fm.status}`, { say: `${c.fm.id} was already ${c.fm.status}.` });
   if (c.patchSha !== c.fm.patch_sha256) throw reject("patch-tampered", `${c.fm.id}'s patch no longer matches its recorded hash`, { say: "The proposed change was edited after it was written. Propose it again." });
+  return applyCore(root, c, mdPath(root, c.fm.id), `groom:${c.ref || c.fm.change_id}`);
+}
+
+/**
+ * Apply one change to the document under `docRoot`: the patch, the version bump and the history entry (`by`). The change's own
+ * status file (`mdFile`) is set to approved. Idempotent after a crash between the two writes. `c` comes from loadFrom.
+ */
+export function applyCore(docRoot, c, mdFile, by) {
+  const root = docRoot;
   const abs = targetFor(root, c.fm);
   if (!existsSync(abs)) throw reject("target-missing", `there is no document at ${c.fm.target}`);
   const before = lf(readFileSync(abs, "utf8"));
   const rev = docRevisionOfText(before);
-  if (rev !== c.fm.base_revision && alreadyApplied(c, before)) {
+  if (rev !== c.fm.base_revision && alreadyApplied(c, before, by)) {
     // a crash between the document write and the status write: finish the status idempotently
-    atomicWrite(mdPath(root, c.fm.id), setFrontmatterScalars(c.text, { status: "approved" }));
+    atomicWrite(mdFile, setFrontmatterScalars(c.text, { status: "approved" }));
     const v = parseFrontmatter(before).data?.version;
-    return ok("doc-change apply", `Applied ${c.fm.id} to ${c.fm.target} (version ${v}).`, { id: c.fm.id, target: c.fm.target, section: c.fm.section, version: v, by_change: `groom:${c.ref || c.fm.change_id}`, revision: rev, resumed: true, paths: [c.fm.target, `${DOC_CHANGES_DIR}/${c.fm.id}.md`, `${DOC_CHANGES_DIR}/${c.fm.id}.patch`] });
+    return ok("doc-change apply", `Applied ${c.fm.id} to ${c.fm.target} (version ${v}).`, { id: c.fm.id, target: c.fm.target, section: c.fm.section, version: v, by_change: by, revision: rev, resumed: true, paths: [c.fm.target, `${DOC_CHANGES_DIR}/${c.fm.id}.md`, `${DOC_CHANGES_DIR}/${c.fm.id}.patch`] });
   }
   if (rev !== c.fm.base_revision) throw reject("doc-change-stale", `${c.fm.target} changed after ${c.fm.id} was proposed (base ${c.fm.base_revision.slice(0, 19)}, now ${rev.slice(0, 19)})`, { say: `The document changed after this change was proposed. Show the current text and propose the change again.` });
   const oldLines = before.split("\n");
@@ -255,7 +274,6 @@ function cmdApply(root, id, opts) {
   let text = newLines.join("\n");
   const fm = parseFrontmatter(before).data || {};
   const version = (Number.isInteger(fm.version) ? fm.version : 0) + 1;
-  const by = `groom:${c.ref || c.fm.change_id}`;
   text = setFrontmatterScalars(text, { version });
   text = appendHistory(text, { version, date: today(), change: c.fm.reason, by_change: by });
   // accepted_revision is deliberately left alone: an accepted document shows as changed since accepted
@@ -266,7 +284,7 @@ function cmdApply(root, id, opts) {
   const fresh = [...codes(text)].filter((k) => !was.has(k));
   if (fresh.length) throw reject("doc-invalid-after-change", `the change would make ${c.fm.target} invalid: ${fresh.join(", ")}`, { say: "The change would break the document's required structure, so it was not applied." });
   atomicWrite(abs, text);
-  atomicWrite(mdPath(root, c.fm.id), setFrontmatterScalars(c.text, { status: "approved" }));
+  atomicWrite(mdFile, setFrontmatterScalars(c.text, { status: "approved" }));
   return ok("doc-change apply", `Applied ${c.fm.id} to ${c.fm.target} (version ${version}).`, { id: c.fm.id, target: c.fm.target, section: c.fm.section, version, by_change: by, revision: docRevisionOfText(text), paths: [c.fm.target, `${DOC_CHANGES_DIR}/${c.fm.id}.md`, `${DOC_CHANGES_DIR}/${c.fm.id}.patch`] });
 }
 
@@ -292,9 +310,10 @@ export function approvedChangePaths(root) {
   return out;
 }
 
-export function cmdDocChange(root, sub, pos, opts) {
+export function cmdDocChange(root, sub, pos, opts, run = null) {
+  if (run && sub !== "propose") throw usage("inside a run only propose is available; the user's decision applies the change");
   switch (sub) {
-    case "propose": return cmdPropose(root, opts);
+    case "propose": return cmdPropose(root, opts, run);
     case "show": return cmdShow(root, pos[0]);
     case "apply": return cmdApply(root, pos[0], opts);
     case "reject": return cmdReject(root, pos[0]);

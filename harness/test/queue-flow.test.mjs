@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import { execFileSync } from "node:child_process";
 import {
   makeFixture, cp, run, fake, setFake, toPrChecks, skillImplReview, ciGreen, ok,
-  ID, skillTicket, writeLedger,
+  ID, readyTicket, newRun, writeLedger,
 } from "./helpers.mjs";
 
 const SECOND = "refund-order";
@@ -25,6 +25,7 @@ test("queue: final-head CI readies the first PR; a second ticket parks and resum
   try {
     // Finish the first ticket through final-head CI and readiness. It remains open for its human review.
     toPrChecks(fx);
+    const FIRST_REF = fx.ticket;
     const reviewedHead = run(fx).pr.headSha;
     assert.equal(cp(fx, ["ci", ID]).code, 10);
     ciGreen(fx, reviewedHead);
@@ -44,12 +45,13 @@ test("queue: final-head CI readies the first PR; a second ticket parks and resum
     assert.equal(fake(fx).prs[0].isDraft, false);
     assert.ok(!fake(fx).calls.some((c) => c.op === "merge"));
 
+    const SECOND_REF = readyTicket(fx, { title: "Refund an order" });
     mkdirSync(join(fx.repo, ".cp", "harness"));
     symlinkSync(fileURLToPath(new URL("../lib", import.meta.url)), join(fx.repo, ".cp", "harness", "lib"), "dir");
     writeFileSync(join(fx.base, "queue.json"), JSON.stringify({ schemaVersion: 1, candidates: [
-      { kind: "ticket", ref: "LIN-123" },
-      { kind: "ticket", ref: "LIN-999" },
-      { kind: "ticket", ref: "LIN-1000", dependencies: [{ kind: "ticket", ref: "LIN-123" }] },
+      { kind: "ticket", ref: FIRST_REF },
+      { kind: "ticket", ref: SECOND_REF },
+      { kind: "ticket", ref: "files:MVP-099", dependencies: [{ kind: "ticket", ref: FIRST_REF }] },
     ] }));
     const queue = readQueue(fx);
     assert.deepEqual(queue.readyRuns.map(({ id }) => id), [ID]);
@@ -57,30 +59,16 @@ test("queue: final-head CI readies the first PR; a second ticket parks and resum
 
     // Start a distinct run in the same fixture repository and fake remote.
     const secondDir = join(fx.repo, "context", "changes", SECOND);
-    ok(cp(fx, ["new", SECOND, "--source", "ticket:LIN-999", "--title", "Refund an order"]));
-    ok(cp(fx, ["gate", SECOND, "baseline"]));
-    ok(cp(fx, ["start", SECOND, "ticket"]));
+    ok(cp(fx, ["new", "--ticket", SECOND_REF, "--id", SECOND]));
     fx.dir = secondDir;
-    skillTicket(fx);
 
-    // The shared skill helper writes its standard ID; adapt only this run's generated fixture artifacts.
-    const ticketPath = join(secondDir, "requirements", "ticket.md");
-    writeFileSync(ticketPath, readFileSync(ticketPath, "utf8")
-      .replace(`change_id: ${ID}`, `change_id: ${SECOND}`)
-      .replace('source_ref: "LIN-123"', 'source_ref: "LIN-999"'));
-    const handoffPath = join(secondDir, "handoffs", "ticket-a1.json");
-    const ticketHandoff = JSON.parse(readFileSync(handoffPath, "utf8"));
-    ticketHandoff.changeId = SECOND;
-    ticketHandoff.status = "needs-input";
-    ticketHandoff.questions = ["Q-1"];
-    writeFileSync(handoffPath, JSON.stringify(ticketHandoff, null, 2));
     writeLedger(fx, [{ id: "Q-1", text: "Can a partially refunded order be refunded again?", recommendedAnswer: "No" }]);
-    const ledgerPath = join(secondDir, "discovery", "questions.json");
+    const ledgerPath = join(secondDir, "questions.json");
     const ledger = JSON.parse(readFileSync(ledgerPath, "utf8"));
     ledger.changeId = SECOND;
     writeFileSync(ledgerPath, JSON.stringify(ledger, null, 2));
 
-    assert.equal(cp(fx, ["gate", SECOND, "ticket"]).code, 10, "the second ticket parks on its blocker");
+    assert.equal(cp(fx, ["gate", SECOND, "intake"]).code, 10, "the second ticket parks on its blocker");
     assert.equal(JSON.parse(readFileSync(join(secondDir, "run.json"), "utf8")).blocker.code, "question-open");
     assert.equal(readQueue(fx).candidates[1].state, "parked");
     const decision = ok(cp(fx, ["decision", SECOND])).out.decision;

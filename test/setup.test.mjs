@@ -33,13 +33,13 @@ test("--agent claude,codex vendors the runner and installs skills for both, with
   assert.ok(existsSync(join(repo, ".cp/repository-profile.yaml")));
   for (const dir of [".claude/skills", ".agents/skills"]) {
     assert.deepEqual(readdirSync(join(repo, dir)).sort(), SKILLS);
-    assert.ok(existsSync(join(repo, dir, "cp-new/SKILL.md")));
-    assert.ok(!existsSync(join(repo, dir, "cp-new/test")), "skill tests are not installed");
+    assert.ok(existsSync(join(repo, dir, "cp-run/SKILL.md")));
+    assert.ok(!existsSync(join(repo, dir, "cp-run/test")), "skill tests are not installed");
   }
   assert.ok(!existsSync(join(repo, ".claude/settings.local.json")), "no agent guard is written (decisions are relayed with cp decide)");
   assert.ok(!existsSync(join(repo, ".codex/config.toml")));
   // An installed skill script finds the vendored runner.
-  const ins = spawnSync(process.execPath, [join(repo, ".agents/skills/cp-new/scripts/inspect.mjs"), "--id", "demo"], { cwd: repo, encoding: "utf8" });
+  const ins = spawnSync(process.execPath, [join(repo, ".agents/skills/cp-plan/scripts/cp-plan.mjs"), "inspect", "--id", "demo"], { cwd: repo, encoding: "utf8" });
   assert.doesNotMatch(ins.stdout + ins.stderr, /runner-missing/);
 }));
 
@@ -60,14 +60,14 @@ test("a re-run is idempotent; changed skills are kept unless --force", withRepo(
   const again = setup(repo, "--agent", "claude");
   assert.equal(again.status, 0);
   assert.match(again.stdout, new RegExp(`${SKILLS.length} unchanged`));
-  appendFileSync(join(repo, ".claude/skills/cp-new/SKILL.md"), "local edit\n");
+  appendFileSync(join(repo, ".claude/skills/cp-run/SKILL.md"), "local edit\n");
   const conflict = setup(repo, "--agent", "claude");
   assert.equal(conflict.status, 3);
-  assert.match(conflict.stdout, /left cp-new as is/);
-  assert.match(readFileSync(join(repo, ".claude/skills/cp-new/SKILL.md"), "utf8"), /local edit/);
+  assert.match(conflict.stdout, /left cp-run as is/);
+  assert.match(readFileSync(join(repo, ".claude/skills/cp-run/SKILL.md"), "utf8"), /local edit/);
   const forced = setup(repo, "--agent", "claude", "--force");
   assert.equal(forced.status, 0, forced.stderr);
-  assert.doesNotMatch(readFileSync(join(repo, ".claude/skills/cp-new/SKILL.md"), "utf8"), /local edit/);
+  assert.doesNotMatch(readFileSync(join(repo, ".claude/skills/cp-run/SKILL.md"), "utf8"), /local edit/);
 }));
 
 test("existing Codex config is left untouched", withRepo((repo) => {
@@ -79,7 +79,7 @@ test("existing Codex config is left untouched", withRepo((repo) => {
 test("--link, --skills-dir, and the retired --no-agent-guard flag is accepted", withRepo((repo) => {
   const r = setup(repo, "--agent", "cursor,copilot", "--skills-dir", "tools/skills", "--link", "--no-agent-guard");
   assert.equal(r.status, 0, r.stderr);
-  for (const dir of [".cursor/skills", ".github/skills", "tools/skills"]) assert.ok(lstatSync(join(repo, dir, "cp-new")).isSymbolicLink(), dir);
+  for (const dir of [".cursor/skills", ".github/skills", "tools/skills"]) assert.ok(lstatSync(join(repo, dir, "cp-run")).isSymbolicLink(), dir);
   assert.ok(!existsSync(join(repo, ".claude/settings.local.json")));
   assert.doesNotMatch(r.stdout, /CP_AGENT_SESSION/);
 }));

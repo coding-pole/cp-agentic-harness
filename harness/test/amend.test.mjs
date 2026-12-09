@@ -80,7 +80,7 @@ function skillAmend(fx, { n = 1, attempt = 2, planEdit, acs = true, affected = [
   let reqRel = null;
   if (acs) {
     const baseReq = read(fx, `${r.handoffRevision > 1 ? `handoff-r${r.handoffRevision}` : "handoff"}/requirements.md`);
-    let amended = baseReq.replace(AC3_OLD, AC3_NEW).replace("\ndependencies: []\n---", `\ndependencies: []\namended-by: A${n}\n---`);
+    let amended = baseReq.replace(AC3_OLD, AC3_NEW);
     if (reqEdit) amended = reqEdit(amended);
     reqRel = `amendments/A${n}.requirements.md`;
     writeFileSync(join(fx.dir, reqRel), amended);
@@ -136,7 +136,7 @@ test("AS-33: PR #1 bug 2 in full: one fix proceeds, the deferred rule is amended
   assert.ok(existsSync(join(fx.dir, "evidence/checkpoints/R1.json")), "the fix is checkpointed");
   assert.ok(existsSync(join(fx.dir, "amendments/A1.base-plan.md")));
   // 2b: the product question is a blocking ledger question owned by the human, asked at once.
-  const q = readJ(fx, "discovery/questions.json").questions;
+  const q = readJ(fx, "questions.json").questions;
   assert.equal(q.length, 1);
   assert.deepEqual([q[0].blocking, q[0].status, q[0].owner], [true, "open", "approver"]);
   assert.match(q[0].text, /FB1\.2/);
@@ -178,9 +178,9 @@ test("AS-33: PR #1 bug 2 in full: one fix proceeds, the deferred rule is amended
   assert.equal(r.pins.requirements, hashOf(fx, "amendments/A1.requirements.md"));
   assert.equal(r.handoffRevision, 2);
   assert.equal(hashOf(fx, "handoff-r2/requirements.md"), r.pins.requirements);
-  assert.match(read(fx, "handoff-r2/requirements.md"), /amended-by: A1/);
+  assert.match(read(fx, "handoff-r2/requirements.md"), /cold-start state/);
   assert.equal(readJ(fx, "handoff-r2/handoff.json").amendedBy, "A1");
-  assert.equal(hashOf(fx, "requirements/ticket.md"), r.pins.requirements, "the ticket follows the snapshot");
+  assert.equal(r.source.revision, r.pins.requirements, "the ticket revision follows the snapshot");
   assert.ok(existsSync(join(fx.dir, "handoff/requirements.md")), "the first snapshot stays as history");
   assert.equal(r.amendment, null);
   assert.equal(r.stage, "implementing");
@@ -319,7 +319,7 @@ test("AS-35: a rejected amendment keeps the item deferred and readiness waiting;
   assert.equal(r.stage, "pr-checks");
   assert.equal(r.status, "active");
   assert.equal(statuses(fx)["FB1.1"], "dropped");
-  assert.equal(readJ(fx, "discovery/questions.json").questions[0].status, "resolved");
+  assert.equal(readJ(fx, "questions.json").questions[0].status, "resolved");
   assert.ok(events(fx).some((e) => e.type === "AMENDMENT_CANCELLED"));
 }));
 
@@ -446,7 +446,7 @@ test("an all-amendment review finding opens an amendment with the question asked
   assert.equal(r.amendment.returnTo, "pr-checks");
   assert.ok(r.pins.plan);
   assert.equal(r.status, "waiting");
-  assert.equal(readJ(fx, "discovery/questions.json").questions[0].owner, "approver");
+  assert.equal(readJ(fx, "questions.json").questions[0].owner, "approver");
 }));
 
 // ---------------------------------------------------------------- review fixes: exit paths, carry guard, crash window

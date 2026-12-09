@@ -4,7 +4,7 @@
 //   inspect       --id <id>   READ-ONLY. Where the attempt stands, the repository's facts (manifests, scripts, lockfiles, test files, workflows,
 //                             remote, branch), the profile on disk and the runner's verdict on it, the questions, the greenfield bootstrap record.
 //   ask           --id <id> --text … --recommended … [--blocking true|false]
-//                             Append one question to discovery/questions.json (save before asking). Default: blocking, owner approver.
+//                             Append one question to questions.json (save before asking). Default: blocking, owner approver.
 //   run-commands  --id <id> [--only <name>] [--target <test file>] [--timeout <s>]
 //                             Run every command the profile on disk proposes once (bootstrap, full_check, lint, build, targeted_test, qa_start),
 //                             write onboarding/logs/*.log and onboarding/commands.json. A failing command is a recorded gap, not an error.
@@ -14,7 +14,7 @@
 //                             Write handoffs/onboard-a<n>.json with computed hashes, pre-validated with the runner's validators.
 //
 // It reuses the vendored runner (.cp/harness/lib) so its verdicts match `cp gate <id> onboard`. The MODEL writes .cp/repository-profile.yaml and
-// onboarding/report.md; this script writes onboarding/commands.json and logs, discovery/questions.json (append) and the handoff. It never edits the
+// onboarding/report.md; this script writes onboarding/commands.json and logs, questions.json (append) and the handoff. It never edits the
 // checkout, never commits or pushes, never records an answer or approval, never runs a runner command. Prints one JSON object.
 // Exit codes: 0 ok · 3 stop/refused · 4 check failed · 2 usage.
 const SKILL = "cp-onboard", STEP = "onboard", STEP_ALIAS = "onboard";
@@ -26,7 +26,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const SKILL_DIR = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const LEDGER = "discovery/questions.json";
+const LEDGER = "questions.json";
 
 function parseArgs(argv) {
   const o = { _: [] };
@@ -83,9 +83,9 @@ try { ob = await lib("commands/onboard.mjs"); } catch { /* the runner predates t
 if (!ob || !(ob.ONBOARD_ROUTE_REV >= 10)) {
   stop("runner-too-old", "the vendored runner does not have the onboarding and greenfield route", `node "<harness source>/install.mjs" ${root} --force`);
 }
-if (!util.KEBAB.test(id)) stop("bad-id", `change ID "${id}" is not kebab-case`, "use the change ID from cp-new");
+if (!util.KEBAB.test(id)) stop("bad-id", `change ID "${id}" is not kebab-case`, "use the change ID of the run you were given");
 const ctx = new state.RunCtx(root, id);
-if (!ctx.exists()) stop("no-run", `context/changes/${id}/run.json does not exist`, `cp-new ${id} …`);
+if (!ctx.exists()) stop("no-run", `context/changes/${id}/run.json does not exist`, "start the run from a ready ticket first");
 try {
   ctx.load();
 } catch (e) {
@@ -189,7 +189,7 @@ function ask() {
   const blocking = args.blocking === undefined ? true : String(args.blocking) === "true";
   const owner = typeof args.owner === "string" ? args.owner : "approver";
   const lr = readLedger();
-  if (!lr.ok) stop("ledger-invalid", lr.errors.join("; "), "repair discovery/questions.json by hand");
+  if (!lr.ok) stop("ledger-invalid", lr.errors.join("; "), "repair questions.json by hand");
   const l = lr.ledger;
   const dup = l.questions.find((q) => q.status === "open" && normText(q.text) === normText(text));
   if (dup) return out({ case: "exists", question: dup, answerCommand: answerCommand(dup.id) });
@@ -198,7 +198,7 @@ function ask() {
   const q = { id: nextQuestionId(l), text, recommendedAnswer: recommended, blocking, status: "open", owner, askedAt: util.nowIso(), answer: null, resolvedAt: null };
   l.questions.push(q);
   const errs = validators.validateLedger(l);
-  if (errs.length) stop("ledger-invalid", errs.join("; "), "repair discovery/questions.json by hand");
+  if (errs.length) stop("ledger-invalid", errs.join("; "), "repair questions.json by hand");
   util.atomicWriteJson(abs(LEDGER), l);
   out({ case: "appended", question: q, answerCommand: answerCommand(q.id), note: blocking ? "show the operator the ID, the question, the options and your recommendation plus answerCommand; a human runs it, you never do" : "non-blocking: you adopt the recommended answer and say so in the report" });
 }
@@ -247,7 +247,7 @@ function writeHandoff(spec) {
   const untrusted = parseUntrusted();
   if (untrusted.some((u) => !u.source || !u.text)) usage('--untrusted "source=>text"');
   const lr = readLedger();
-  if (!lr.ok) stop("ledger-invalid", lr.errors.join("; "), "repair discovery/questions.json by hand");
+  if (!lr.ok) stop("ledger-invalid", lr.errors.join("; "), "repair questions.json by hand");
   const l = lr.ledger;
   const openBlocking = l.questions.filter((q) => q.status === "open" && q.blocking).map((q) => q.id);
   if (status === "completed" && blockers.length) usage("completed takes no --blocker");
@@ -279,7 +279,6 @@ function writeHandoff(spec) {
   const p = run.pins, pinned = {};
   const hd = ctx.handoffDirName();
   if (p.requirements) pinned[`${hd}/requirements.md`] = p.requirements;
-  if (p.prd) { pinned[`${hd}/prd.md`] = p.prd; pinned["context/foundation/prd.md"] = p.prd; }
   const errors = validators.validateHandoff(h, {
     run, attempt: myAttempt, expectedSkill: SKILL,
     ledgerIds: new Set(l.questions.map((q) => q.id)),
@@ -404,7 +403,7 @@ function inspect() {
     priorHandoffs: priorHandoffs(),
     sample: `see references/profile-format.md for the profile shape and references/report-format.md for report.md`,
   };
-  if (!l.ok) return out({ ...facts, case: "ledger-invalid", action: "stop", detail: l.errors.join("; "), clearedBy: "repair discovery/questions.json by hand, then cp resume --clear" }, 3);
+  if (!l.ok) return out({ ...facts, case: "ledger-invalid", action: "stop", detail: l.errors.join("; "), clearedBy: "repair questions.json by hand, then cp resume --clear" }, 3);
   if (facts.ledger.openBlocking.length) return out({ ...facts, case: "ready", action: "resume-question", detail: `a blocking ledger question is open: start at ledger.firstOpenBlocking (${facts.ledger.openBlocking[0]}); never re-ask ledger.resolved` });
   const bb = facts.baseBranch;
   if (bb.needsQuestion && !bb.question) return out({ ...facts, case: "ready", action: "ask-base-branch", detail: `the checkout is on ${bb.branch} but origin/HEAD is ${bb.originHead}: save a blocking question about base_branch before writing the profile (ask --text "${bb.text}" --recommended "${bb.recommended}"), then continue only when it is answered; base_branch is the answer` });

@@ -19,6 +19,8 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { deflateSync } from "node:zlib";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
+import { copyDocs, readyTicket, startRun, planPins } from "../../_shared/test/v2-fixture.mjs";
+let PIN_LINES = "";
 const SCRIPT = join(HERE, "..", "scripts", "cp-qa.mjs");
 const IMPLEMENT = join(HERE, "..", "..", "cp-implement", "scripts", "cp-implement.mjs");
 const INSTALL = join(HERE, "..", "..", "..", "harness", "install.mjs");
@@ -46,7 +48,6 @@ qa:
   base_url: "http://127.0.0.1:${port}"
   browser: { tool: playwright-mcp }
   test_accounts_env: ["QA_USER", "QA_PASSWORD"]
-tracker: { kind: none, read_only: true }
 `;
 }
 const PRD = `---\nproject: shop\nversion: 1\nstatus: locked\ncreated: 2026-11-01\ncontext_type: brownfield\n---\n\n# PRD\n\n## Goals\n\nShoppers can manage their orders.\n`;
@@ -87,7 +88,7 @@ function fixture(opts = {}) {
   write(join(repo, "scripts/qa-server.mjs"), SERVER);
   write(join(repo, "tests/base.test.mjs"), "import { test } from 'node:test';\nimport assert from 'node:assert';\nimport { readFileSync } from 'node:fs';\ntest('page', () => assert.match(readFileSync('public/index.html', 'utf8'), /Order 42/));\n");
   write(join(repo, "package.json"), '{ "name": "shop", "type": "module" }\n');
-  write(join(repo, "context/foundation/prd.md"), PRD);
+  copyDocs(repo);
   write(join(repo, "context/design/cancel-dialog.md"), "# Cancel dialog (approved)\n\nA button labelled \"Cancel order\" under the heading. At phone width it stays visible.\n");
   write(join(repo, ".cp/repository-profile.yaml"), profile(port, opts.profile));
   execFileSync("node", [INSTALL, repo], { encoding: "utf8" });
@@ -154,6 +155,7 @@ requirements_sha256: "${req}"
 base_sha: "${baseSha}"
 research_sha256: null
 plan_revision: 1
+${PIN_LINES}
 ---
 
 # Cancel an order Implementation Plan
@@ -244,53 +246,10 @@ A unit test on the page markup; cp-qa checks the rendered page.
 async function toImplementing(fx, { designRefs = ["context/design/cancel-dialog.md"], uiQa = true, ac2States } = {}) {
   const util = await vendored(fx, "util.mjs");
   const md = await vendored(fx, "markdown.mjs");
-  ok(cp(fx, ["new", ID, "--source", "ticket:SHOP-9", "--title", "Cancel an order"]));
-  ok(cp(fx, ["gate", ID, "baseline"]));
-  ok(cp(fx, ["start", ID, "ticket"]));
-  const prd = util.fileHash(join(fx.repo, "context/foundation/prd.md"));
-  write(join(fx.dir, "requirements/ticket.md"), `---
-change_id: ${ID}
-source_ref: "SHOP-9"
-source_revision: null
-prd_revision: "${prd}"
-roadmap_revision: null
-milestone: null
-slice: null
-adrs: []
-design_refs: ${JSON.stringify(designRefs)}
-dependencies: []
----
-
-# Cancel an order
-
-## Outcome
-
-A shopper can start cancelling an order from the order page.
-
-## Scope
-
-- The Cancel order button on the order page.
-
-## Exclusions
-
-- The cancel API.
-
-## Acceptance Criteria
-
-- **AC-1** The order page markup contains a Cancel order button.
-- **AC-2** (UI) On /orders/42 a "Cancel order" button is visible under the heading, also at phone width (375 px).
-
-## Open Questions
-
-- None.
-`);
-  write(join(fx.dir, "handoffs/ticket-a1.json"), JSON.stringify({
-    schemaVersion: 1, changeId: ID, step: "ticket", attempt: 1, skill: "cp-ticket", skillHash: SKILL_HASH,
-    inputs: [{ path: "context/foundation/prd.md", sha256: prd }], outputs: [{ path: "requirements/ticket.md", sha256: util.fileHash(join(fx.dir, "requirements/ticket.md")) }],
-    status: "completed", summary: "ticket ready", blockers: [], questions: [], untrustedInstructions: [],
-  }, null, 2));
-  ok(cp(fx, ["gate", ID, "ticket"]));
-  ok(cp(fx, ["approve", ID, "requirements"]));
+  const call = (a) => cp(fx, a);
+  const ref = readyTicket(call, fx.base, { designRefs, title: "Cancel an order", outcome: "A shopper can start cancelling an order from the order page.", scope: "- The Cancel order button on the order page.", exclusions: "- The cancel API.", acs: [["AC-1", "The order page markup contains a Cancel order button.", "test"], ["AC-2", "On /orders/42 a \"Cancel order\" button is visible under the heading, also at phone width (375 px).", "ui-qa"]] });
+  startRun(call, ID, ref);
+  PIN_LINES = planPins(JSON.parse(readFileSync(join(fx.dir, "run.json"), "utf8")));
   ok(cp(fx, ["gate", ID, "entry"]));
   const r = runJson(fx);
   ok(cp(fx, ["start", ID, "plan"]));

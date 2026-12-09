@@ -5,7 +5,7 @@ import { readFileSync, writeFileSync, readdirSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { validate } from "../lib/schema.mjs";
 import {
-  makeFixture, cp, run, events, ok, ID, toPlanning, toPrChecks, skillTicket, skillPlan, skillPlanReview, handoff, writeLedger, ciGreen,
+  makeFixture, cp, run, events, ok, ID, toPlanning, toPrChecks, readyTicket, draftTicket, newRun, editTicket, groomInRun, skillPlan, skillPlanReview, handoff, writeLedger, ciGreen,
 } from "./helpers.mjs";
 
 function withFixture(fn, opts) {
@@ -19,12 +19,12 @@ const decide = (fx, key, response, extra = []) => cp(fx, ["decide", ID, "--key",
 const approvals = (fx) => readdirSync(join(fx.dir, "approvals")).sort().map((f) => JSON.parse(readFileSync(join(fx.dir, "approvals", f), "utf8")));
 const evs = (fx, type) => events(fx).filter((e) => e.type === type);
 
+/** A groomed ticket whose readiness the user has not confirmed yet: the run waits on the requirements decision. */
 function toRequirementsApproval(fx) {
-  ok(cp(fx, ["new", ID, "--source", "ticket:LIN-123", "--title", "Cancel an order"]));
-  ok(cp(fx, ["gate", ID, "baseline"]));
-  ok(cp(fx, ["start", ID, "ticket"]));
-  skillTicket(fx);
-  ok(cp(fx, ["gate", ID, "ticket"]));
+  draftTicket(fx);
+  ok(newRun(fx));
+  assert.equal(cp(fx, ["gate", ID, "intake"]).out.code, "grooming-required");
+  assert.equal(groomInRun(fx).out.code, "approval-pending");
   assert.equal(run(fx).stage, "requirements-approval");
 }
 
@@ -40,12 +40,13 @@ function toPlanApproval(fx, { blocking = false } = {}) {
 }
 
 test("no decision pending: cp decision says so and names the next runner action", withFixture((fx) => {
-  ok(cp(fx, ["new", ID, "--source", "ticket:LIN-123"]));
-  ok(cp(fx, ["gate", ID, "baseline"]));
+  readyTicket(fx);
+  ok(newRun(fx));
+  ok(cp(fx, ["gate", ID, "intake"]));
   const r = ok(cp(fx, ["decision", ID]));
   assert.equal(r.out.decision, null);
   assert.equal(r.out.code, "no-decision");
-  assert.match(r.out.next, /cp start order-cancel ticket/);
+  assert.match(r.out.next, /cp gate order-cancel entry/);
 }));
 
 test("requirements approval relayed from the conversation: recorded as cp decide with the relay, then the run freezes", withFixture((fx) => {
@@ -53,7 +54,9 @@ test("requirements approval relayed from the conversation: recorded as cp decide
   const d = decision(fx);
   assert.equal(d.kind, "approval");
   assert.equal(d.subject, "requirements");
-  assert.deepEqual(d.refs.map((x) => x.path), ["requirements/ticket.md", "context/foundation/prd.md"]);
+  assert.equal(d.refs.length, 1);
+  assert.match(d.refs[0].path, /^readiness\/.+\.md$/);
+  assert.equal(d.reapproval, false);
   assert.match(d.key, /^[0-9a-f]{16}$/);
   const r = ok(decide(fx, d.key, "approve", ["--text", "looks right"]));
   assert.equal(r.out.decision.key, d.key);
@@ -76,13 +79,13 @@ test("works from an agent session without a TTY: the CP_AGENT_SESSION guard and 
 test("an artifact edited while the approval was open: decide refuses the stale key and shows the new revision", withFixture((fx) => {
   toRequirementsApproval(fx);
   const d1 = decision(fx);
-  const tp = join(fx.dir, "requirements", "ticket.md");
-  writeFileSync(tp, readFileSync(tp, "utf8") + "\n<!-- edited while the question was open -->\n");
+  editTicket(fx, { scope: "- Cancel action on open orders.\n- A cancel link in the email." });
   const r = decide(fx, d1.key, "approve");
   assert.equal(r.code, 13);
   assert.equal(r.out.code, "decision-stale");
   assert.notEqual(r.out.decision.key, d1.key);
   assert.notEqual(r.out.decision.refs[0].sha256, d1.refs[0].sha256, "the current decision cites the edited ticket");
+  assert.equal(existsSync(join(fx.dir, "handoff/handoff.json")), false);
   assert.equal(existsSync(join(fx.dir, "approvals")), false, "nothing was recorded");
   ok(decide(fx, r.out.decision.key, "approve"));
   assert.equal(approvals(fx)[0].refs[0].sha256, r.out.decision.refs[0].sha256);
@@ -101,12 +104,10 @@ test("repeating a recorded decision after an interruption reuses it and writes n
 }));
 
 test("a blocking question is answered through the relay; the ledger entry records it", withFixture((fx) => {
-  ok(cp(fx, ["new", ID, "--source", "ticket:LIN-123"]));
-  ok(cp(fx, ["gate", ID, "baseline"]));
-  ok(cp(fx, ["start", ID, "ticket"]));
+  readyTicket(fx);
+  ok(newRun(fx));
   writeLedger(fx, [{ id: "Q-1", text: "Can a shipped order be cancelled?", recommendedAnswer: "No" }, { id: "Q-2" }]);
-  handoff(fx, { step: "ticket", skill: "cp-ticket", status: "needs-input", questions: ["Q-1", "Q-2"] });
-  assert.equal(cp(fx, ["gate", ID, "ticket"]).code, 10);
+  assert.equal(cp(fx, ["gate", ID, "intake"]).code, 10);
   const d = decision(fx);
   assert.equal(d.kind, "answer");
   assert.equal(d.question.id, "Q-1");
@@ -114,7 +115,7 @@ test("a blocking question is answered through the relay; the ledger entry record
   assert.equal(decide(fx, d.key, "answer").code, 2, "an answer needs --text");
   assert.equal(decide(fx, d.key, "approve", ["--text", "x"]).out.code, "bad-response");
   ok(decide(fx, d.key, "answer", ["--text", "No, only unshipped orders"]));
-  const q = JSON.parse(readFileSync(join(fx.dir, "discovery/questions.json"), "utf8")).questions[0];
+  const q = JSON.parse(readFileSync(join(fx.dir, "questions.json"), "utf8")).questions[0];
   assert.equal(q.status, "resolved");
   assert.equal(q.answer, "No, only unshipped orders");
   assert.deepEqual(q.relay, { via: "agent", key: d.key, kind: "question" });
@@ -176,7 +177,7 @@ test("a plan edited after review: the pending approval is invalidated and the ru
   assert.equal(r.out.code, "decision-stale");
   assert.equal(run(fx).stage, "planning");
   assert.match(r.out.next, /cp start order-cancel plan/);
-  assert.equal(readdirSync(join(fx.dir, "approvals")).filter((f) => f.endsWith("-plan.json")).length, 0, "no plan approval was recorded");
+  assert.equal(existsSync(join(fx.dir, "approvals")), false, "no approval was recorded");
 }));
 
 test("manual QA relayed for the current PR head", withFixture((fx) => {

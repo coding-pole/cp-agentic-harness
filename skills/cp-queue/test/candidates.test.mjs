@@ -13,7 +13,7 @@ const SOURCE_ROOT = join(ROOT, "..", "..");
 const fixture = () => {
   const root = mkdtempSync(join(tmpdir(), "cp-queue-"));
   mkdirSync(join(root, ".cp/harness/lib"), { recursive: true });
-  for (const f of ["roadmap.mjs", "markdown.mjs", "util.mjs", "yaml.mjs"]) cpSync(join(SOURCE_ROOT, "harness/lib", f), join(root, ".cp/harness/lib", f));
+  for (const f of ["roadmap.mjs", "docs.mjs", "schema.mjs", "markdown.mjs", "util.mjs", "yaml.mjs"]) cpSync(join(SOURCE_ROOT, "harness/lib", f), join(root, ".cp/harness/lib", f));
   mkdirSync(join(root, "context/foundation"), { recursive: true });
   return root;
 };

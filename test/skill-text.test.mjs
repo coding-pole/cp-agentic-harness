@@ -15,8 +15,8 @@ const HAND_A_COMMAND = /\b(?:run|runs|type|execute|paste)\b[^.\n]{0,40}`cp /i;
 const NEGATED = /\b(?:don't|do not|never|not|doesn't|can't)\s+(?:\w+\s+){0,2}?(?:run|execute|paste|type)\b/gi;
 const OPERATOR_RUNS = /the operator runs|operator runs next/i;
 const SHOWN_COMMAND = /^\s*(node \.cp\/harness\/bin\/cp\.mjs|cp) \w+/m;
-// cp-new is the one skill that never touches an attempt (it runs before a run exists); cp-queue only leads other runs.
-const NO_ATTEMPT = new Set(["cp-new", "cp-queue", "cp-run"]);
+// cp-run and cp-queue lead other runs and never open an attempt of their own.
+const NO_ATTEMPT = new Set(["cp-queue", "cp-run"]);
 
 test("there are skills to lint", () => assert.ok(files.length >= 17));
 

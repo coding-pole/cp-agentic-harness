@@ -38,7 +38,7 @@
     },
     "target": {
       "type": "string",
-      "pattern": "^context/(product|tech)/.+\\.md$"
+      "pattern": "^context/(product|tech)/([A-Za-z0-9_-][A-Za-z0-9_.-]*/)*[A-Za-z0-9_-][A-Za-z0-9_.-]*\\.md$"
     },
     "section": {
       "type": "string",

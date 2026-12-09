@@ -28,7 +28,7 @@ const PLAN = "plan.md";
 const BRIEF = "plan-brief.md";
 const HISTORY = "plan-history";
 const RESEARCH = "research.md";
-const LEDGER = "discovery/questions.json";
+const LEDGER = "questions.json";
 const LESSONS = "context/foundation/lessons.md";
 const SURFACES = "context/foundation/contract-surfaces.md";
 const PROFILE = ".cp/repository-profile.yaml";
@@ -95,10 +95,11 @@ const util = await lib("util.mjs");
 const state = await lib("state.mjs");
 const validators = await lib("validators.mjs");
 const markdown = await lib("markdown.mjs");
+const docsLib = await lib("docs.mjs");
 
-if (!util.KEBAB.test(id)) stop("bad-id", `change ID "${id}" is not kebab-case`, "use the change ID from cp-new");
+if (!util.KEBAB.test(id)) stop("bad-id", `change ID "${id}" is not kebab-case`, "use the change ID of the run you were given");
 const ctx = new state.RunCtx(root, id);
-if (!ctx.exists()) stop("no-run", `context/changes/${id}/run.json does not exist`, `cp-new ${id} …`);
+if (!ctx.exists()) stop("no-run", `context/changes/${id}/run.json does not exist`, "start the run from a ready ticket first");
 try {
   ctx.load();
 } catch (e) {
@@ -134,22 +135,33 @@ function snapshotFacts() {
   if (t) {
     for (const line of (t.sections["acceptance criteria"] || "").split("\n")) {
       const m = line.match(markdown.AC_LINE);
-      if (m) acs.push({ id: m[1], ui: /\(UI\)/i.test(line), text: line.replace(/^\s*[-*#]+\s*/, "").replace(/\*\*/g, "").trim() });
+      if (m) acs.push({ id: m[1], ui: /\(UI\)|verify:\s*ui-qa/i.test(line), text: line.replace(/^\s*[-*#]+\s*/, "").replace(/\*\*/g, "").trim() });
     }
     for (const line of (t.sections.exclusions || "").split("\n")) {
       const m = line.match(/^\s*[-*]\s+(.+)$/);
       if (m && !/^none\.?$/i.test(m[1].trim())) exclusions.push(m[1].trim());
     }
   }
+  // The documents the snapshot froze (contracts-v2 §6.2) and the NFRs among them.
+  const docs = Object.entries(run.pins.docs || {}).map(([path, pinned]) => {
+    const frozen = `${hd}/docs/${path.replace(/^context\//, "")}`;
+    return { path, frozen, pinned, current: hashOf(frozen), matches: hashOf(frozen) === pinned };
+  });
+  const nfrDoc = docs.find((d) => d.path === docsLib.DOC_PATHS.nfr);
+  const nfrs = [];
+  if (nfrDoc && existsSync(abs(nfrDoc.frozen))) {
+    for (const m of read(nfrDoc.frozen).matchAll(/^### (NFR-\d+)[^\n]*\n((?:(?!###? ).*\n?)*)/gm)) {
+      const field = (k) => (m[2].match(new RegExp(`^${k}:\\s*(.*)$`, "m")) || [])[1]?.trim() ?? null;
+      nfrs.push({ id: m[1], category: field("Category"), target: field("Target"), scope: field("Scope") });
+    }
+  }
   return {
     dir: hd,
     handoffJson: hj ? { path: hjRel, sha256: util.fileHash(abs(hjRel)) } : null,
     requirements: { path: reqRel, pinned: run.pins.requirements, current: hashOf(reqRel), matches: Boolean(run.pins.requirements) && hashOf(reqRel) === run.pins.requirements },
-    prd: { path: `${hd}/prd.md`, pinned: run.pins.prd, current: hashOf(`${hd}/prd.md`), matches: Boolean(run.pins.prd) && hashOf(`${hd}/prd.md`) === run.pins.prd },
-    roadmap: run.pins.roadmap ? { path: `${hd}/roadmap.md`, pinned: run.pins.roadmap, current: hashOf(`${hd}/roadmap.md`) } : null,
-    milestone: hj?.milestone ?? null,
-    slice: hj?.slice ?? null,
-    adrs: hj?.adrs ?? [],
+    ticket: run.source?.ref ?? null,
+    docs,
+    nfrs,
     acs,
     exclusions,
   };
@@ -373,10 +385,10 @@ function mechanicalChecks(prior) {
 
   const data = markdown.parseFrontmatter(text).data || {};
   const m7 = [];
-  if ((data.roadmap_sha256 ?? null) !== (run.pins.roadmap ?? null)) m7.push(`roadmap_sha256 is ${JSON.stringify(data.roadmap_sha256 ?? null)}, the frozen pin is ${JSON.stringify(run.pins.roadmap ?? null)}`);
-  if ((data.milestone ?? null) !== (snap.milestone ?? null)) m7.push(`milestone is ${JSON.stringify(data.milestone ?? null)}, the frozen handoff says ${JSON.stringify(snap.milestone ?? null)}`);
-  if ((data.slice ?? null) !== (snap.slice ?? null)) m7.push(`slice is ${JSON.stringify(data.slice ?? null)}, the frozen handoff says ${JSON.stringify(snap.slice ?? null)}`);
-  add("M7", "Roadmap pins match the frozen handoff", m7.length ? "fail" : "pass", m7);
+  if (data.ticket !== run.source.ref) m7.push(`ticket is ${JSON.stringify(data.ticket ?? null)}, the run's ticket is ${JSON.stringify(run.source.ref)}`);
+  const wantDocs = run.pins.docs || {}, haveDocs = data.docs || {};
+  for (const k of new Set([...Object.keys(wantDocs), ...Object.keys(haveDocs)])) if (wantDocs[k] !== haveDocs[k]) m7.push(`docs[${k}] is ${JSON.stringify(haveDocs[k] ?? null)}, the frozen pin is ${JSON.stringify(wantDocs[k] ?? null)}`);
+  add("M7", "Ticket and document pins match the frozen snapshot", m7.length ? "fail" : "pass", m7);
 
   const m8 = [];
   for (const d of phases) if (d.criteria.automated.length === 0) m8.push(`P${d.n} has no Automated Verification bullet`);
@@ -394,6 +406,12 @@ function mechanicalChecks(prior) {
   const newPaths = [];
   for (const f of fileEntries(text)) if (base && git(root, ["cat-file", "-e", `${base}:${f.path}`]) === null) newPaths.push(`${f.phase}: ${f.path} does not exist at base ${base.slice(0, 7)} (new file, or a wrong path?)`);
   add("M11", "File paths exist at the base commit", newPaths.length ? "advisory" : "pass", newPaths);
+
+  const uncited = snap.nfrs.filter((n) => !new RegExp(`\\b${n.id}\\b`).test(text));
+  const known = new Set(snap.nfrs.map((n) => n.id));
+  const unknown = [...new Set(text.match(/\bNFR-\d+\b/g) || [])].filter((id) => !known.has(id));
+  const m12 = [...uncited.map((n) => `${n.id} (${n.category ?? "no category"}, scope ${n.scope ?? "unstated"}) is neither cited nor ruled out`), ...unknown.map((id) => `${id} is cited in the plan but is not in the frozen NFR document`)];
+  add("M12", "Each NFR is cited in the plan or ruled out, and each cited NFR exists", m12.length ? "advisory" : "pass", m12);
   return res;
 }
 
@@ -504,7 +522,7 @@ function check() {
       if (f["carried from"] === undefined) errors.push(`${b.id}: only a carried finding can carry a human decision`);
       const src = (f["decided by"] || "").split(/\s+/)[0];
       const hit = hd2.find((d) => d.source === src && d.findings.includes(b.id));
-      if (!hit) errors.push(`${b.id}: ${b.decision} needs "- **Decided by**: <approvals/…json | discovery/questions.json#Q-n>" naming a human decision that mentions ${b.id}`);
+      if (!hit) errors.push(`${b.id}: ${b.decision} needs "- **Decided by**: <approvals/…json | questions.json#Q-n>" naming a human decision that mentions ${b.id}`);
     }
     const chk = f.check ? f.check.match(/M\d+/g) || [] : [];
     b.checks = chk;
@@ -634,7 +652,7 @@ function inspect() {
   if (!s.handoffJson || !s.requirements.current) stop("snapshot-missing", `${hd}/handoff.json or requirements.md is missing`, `restore the frozen ${hd}/ folder, then run /cp-plan-review ${id} again (the attempt stays open)`, base);
   if (!s.requirements.matches) stop("snapshot-tampered", `${hd}/requirements.md no longer matches the frozen hash ${short(s.requirements.pinned)}`, `restore ${hd}/requirements.md byte-for-byte, then run /cp-plan-review ${id} again`, base);
   const ledgerErrs = validators.validateLedger(ctx.ledger());
-  if (ledgerErrs.length) stop("ledger-invalid", ledgerErrs.join("; "), "repair discovery/questions.json by hand", base);
+  if (ledgerErrs.length) stop("ledger-invalid", ledgerErrs.join("; "), "repair questions.json by hand", base);
   const rf = roundFacts();
   const pf = priorFindings(rf.prior);
   const facts = {
@@ -651,7 +669,7 @@ function inspect() {
       mustAccountFor: pf.mustAccount, nextNewId: `F${pf.maxId + 1}`,
     },
     humanDecisions: humanDecisions(),
-    snapshot: { dir: s.dir, requirements: s.requirements.path, prd: s.prd.path, roadmap: s.roadmap?.path ?? null, milestone: s.milestone, slice: s.slice, adrs: s.adrs, acs: s.acs, exclusions: s.exclusions },
+    snapshot: { dir: s.dir, requirements: s.requirements.path, ticket: s.ticket, docs: s.docs.map((d) => ({ path: d.path, frozen: d.frozen })), nfrs: s.nfrs, acs: s.acs, exclusions: s.exclusions },
     baseline: baselineFacts(),
     profile: (({ profile, ...rest }) => rest)(profileFacts()),
     lessons: existsSync(join(root, LESSONS)) ? LESSONS : null,
@@ -734,8 +752,7 @@ function handoff() {
   push(inputs, PLAN);
   push(inputs, BRIEF);
   if (hashOf(`${hd}/requirements.md`) === run.pins.requirements) push(inputs, `${hd}/requirements.md`);
-  if (hashOf(`${hd}/prd.md`) === run.pins.prd) push(inputs, `${hd}/prd.md`);
-  if (run.pins.roadmap && hashOf(`${hd}/roadmap.md`) === run.pins.roadmap) push(inputs, `${hd}/roadmap.md`);
+  for (const d of snapshotFacts().docs) if (d.matches) push(inputs, d.frozen);
   push(inputs, `${hd}/handoff.json`);
   push(inputs, RESEARCH);
   push(inputs, LEDGER);
@@ -757,8 +774,6 @@ function handoff() {
   };
   const p = run.pins, pinned = {};
   if (p.requirements) pinned[`${hd}/requirements.md`] = p.requirements;
-  if (p.prd) { pinned[`${hd}/prd.md`] = p.prd; pinned["context/foundation/prd.md"] = p.prd; }
-  if (p.roadmap) pinned[`${hd}/roadmap.md`] = p.roadmap;
   if (p.plan) pinned[PLAN] = p.plan;
   const errors = validators.validateHandoff(h, {
     run, attempt: reviewAttempt, expectedSkill: SKILL,

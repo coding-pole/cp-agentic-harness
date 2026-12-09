@@ -27,7 +27,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 const SKILL_DIR = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const SKILL = "cp-impl-review";
 const PLAN = "plan.md";
-const LEDGER = "discovery/questions.json";
+const LEDGER = "questions.json";
 const PUBLICATION = "evidence/publication.json";
 const LESSONS = "context/foundation/lessons.md";
 const SURFACES = "context/foundation/contract-surfaces.md";
@@ -103,9 +103,9 @@ const common = await lib("commands/common.mjs");
 const prCmd = await lib("commands/pr.mjs");
 const feedbackLib = existsSync(join(root, ".cp/harness/lib/feedback.mjs")) ? await lib("feedback.mjs") : null;
 
-if (!util.KEBAB.test(id)) stop("bad-id", `change ID "${id}" is not kebab-case`, "use the change ID from cp-new");
+if (!util.KEBAB.test(id)) stop("bad-id", `change ID "${id}" is not kebab-case`, "use the change ID of the run you were given");
 const ctx = new state.RunCtx(root, id);
-if (!ctx.exists()) stop("no-run", `context/changes/${id}/run.json does not exist`, `cp-new ${id} …`);
+if (!ctx.exists()) stop("no-run", `context/changes/${id}/run.json does not exist`, "start the run from a ready ticket first");
 try {
   ctx.load();
 } catch (e) {
@@ -154,7 +154,7 @@ function snapshotFacts() {
   if (t) {
     for (const line of (t.sections["acceptance criteria"] || "").split("\n")) {
       const m = line.match(markdown.AC_LINE);
-      if (m) acs.push({ id: m[1], ui: /\(UI\)/i.test(line), text: line.replace(/^\s*[-*#]+\s*/, "").replace(/\*\*/g, "").trim() });
+      if (m) acs.push({ id: m[1], ui: /\(UI\)|verify:\s*ui-qa/i.test(line), text: line.replace(/^\s*[-*#]+\s*/, "").replace(/\*\*/g, "").trim() });
     }
     for (const line of (t.sections.exclusions || "").split("\n")) {
       const m = line.match(/^\s*[-*]\s+(.+)$/);
@@ -560,8 +560,8 @@ function check() {
     {
       const route = (f["fix route"] || "").trim().replace(/`/g, "").toLowerCase();
       const blockingNow = b.severity === "CRITICAL" || (b.severity === "WARNING" && b.decision === "PENDING");
-      if (route && !["code", "amendment"].includes(route)) errors.push(`${b.id}: Fix route must be code or amendment, got "${route}"`);
-      else if (!route && blockingNow) errors.push(`${b.id}: a blocking finding needs "- **Fix route**: code | amendment" (amendment only when the code follows the plan and the plan is wrong)`);
+      if (route && !["code", "amendment", "doc-change"].includes(route)) errors.push(`${b.id}: Fix route must be code, amendment or doc-change, got "${route}"`);
+      else if (!route && blockingNow) errors.push(`${b.id}: a blocking finding needs "- **Fix route**: code | amendment | doc-change" (amendment only when the code follows the plan and the plan is wrong; doc-change when a release, architecture, NFR or ADR section is what is wrong)`);
     }
     if (!REVIEWER_DECISIONS.includes(b.decision)) errors.push(`${b.id}: Decision must be PENDING, or ACCEPTED/DISMISSED with a recorded human decision (a reviewer never writes FIXED or SKIPPED)`);
     if (f["carried from"] !== undefined) {
@@ -575,7 +575,7 @@ function check() {
       if (f["carried from"] === undefined) errors.push(`${b.id}: only a carried finding can carry a human decision`);
       else if (pf.list.find((x) => x.id === b.id)?.severity === "CRITICAL") errors.push(`${b.id}: it was CRITICAL in the earlier review, so a human decision can't clear it; fix it (resolved) or keep it PENDING`);
       const srcRef = (f["decided by"] || "").split(/\s+/)[0];
-      if (!hdx.find((d) => d.source === srcRef && d.findings.includes(b.id))) errors.push(`${b.id}: ${b.decision} needs "- **Decided by**: <approvals/…json | discovery/questions.json#Q-n>" naming a human decision recorded after the first implementation review that mentions ${b.id}`);
+      if (!hdx.find((d) => d.source === srcRef && d.findings.includes(b.id))) errors.push(`${b.id}: ${b.decision} needs "- **Decided by**: <approvals/…json | questions.json#Q-n>" naming a human decision recorded after the first implementation review that mentions ${b.id}`);
     }
     b.checks = f.check ? f.check.match(/M\d+/g) || [] : [];
   }
@@ -691,7 +691,7 @@ function inspect() {
   if (!s.handoffJson || !s.requirements.current) stop("snapshot-missing", `${hd}/handoff.json or requirements.md is missing`, `restore the frozen ${hd}/ folder, then run /cp-impl-review ${id} again (the attempt stays open)`, base);
   if (!s.requirements.matches) stop("snapshot-tampered", `${hd}/requirements.md no longer matches the frozen hash ${short(s.requirements.pinned)}`, `restore ${hd}/requirements.md byte-for-byte, then run /cp-impl-review ${id} again`, base);
   const ledgerErrs = validators.validateLedger(ctx.ledger());
-  if (ledgerErrs.length) stop("ledger-invalid", ledgerErrs.join("; "), "repair discovery/questions.json by hand", base);
+  if (ledgerErrs.length) stop("ledger-invalid", ledgerErrs.join("; "), "repair questions.json by hand", base);
 
   const prof = profileFacts();
   const wf = worktreeFacts();
@@ -791,7 +791,6 @@ function handoff() {
   const push = (arr, rel) => { const hh = hashOf(rel); if (hh && !arr.some((x) => x.path === rel)) arr.push({ path: rel, sha256: hh }); };
   push(inputs, PLAN);
   if (hashOf(`${hd}/requirements.md`) === run.pins.requirements) push(inputs, `${hd}/requirements.md`);
-  if (hashOf(`${hd}/prd.md`) === run.pins.prd) push(inputs, `${hd}/prd.md`);
   push(inputs, `${hd}/handoff.json`);
   push(inputs, PUBLICATION);
   const tree = treeOf(head);
@@ -819,8 +818,6 @@ function handoff() {
   };
   const p = run.pins, pinned = {};
   if (p.requirements) pinned[`${hd}/requirements.md`] = p.requirements;
-  if (p.prd) { pinned[`${hd}/prd.md`] = p.prd; pinned["context/foundation/prd.md"] = p.prd; }
-  if (p.roadmap) pinned[`${hd}/roadmap.md`] = p.roadmap;
   if (p.plan) pinned[PLAN] = p.plan;
   const errors = validators.validateHandoff(h, {
     run, attempt: reviewAttempt, expectedSkill: SKILL,

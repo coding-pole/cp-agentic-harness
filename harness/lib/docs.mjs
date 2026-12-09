@@ -3,7 +3,6 @@
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { parseFrontmatter, sections } from "./markdown.mjs";
-import { blocksCycle } from "./roadmap.mjs";
 import { revisionHash } from "./util.mjs";
 import { validate as validateSchema } from "./schema.mjs";
 
@@ -325,4 +324,26 @@ export function listAdrs(root) {
 export function strayAdrFiles(root) {
   const dir = join(root, DOC_PATHS.adrDir);
   return existsSync(dir) ? readdirSync(dir).filter((f) => f.endsWith(".md") && !/^ADR-\d{4}-.+\.md$/.test(f)).sort() : [];
+}
+
+/** Is there a cycle among the `blocks` edges? Returns one cycle as a list of IDs (first = last), or null. */
+export function blocksCycle(parsed) {
+  const edges = new Map();
+  for (const s of parsed.slices.values()) edges.set(s.id, (s.dependencies || []).filter((d) => d.kind === "blocks").map((d) => d.ref));
+  const color = new Map(), stack = [];
+  let found = null;
+  const visit = (id) => {
+    color.set(id, 1);
+    stack.push(id);
+    for (const to of edges.get(id) || []) {
+      if (!edges.has(to)) continue;
+      if (color.get(to) === 1) { found = [...stack.slice(stack.indexOf(to)), to]; return true; }
+      if (!color.has(to) && visit(to)) return true;
+    }
+    stack.pop();
+    color.set(id, 2);
+    return false;
+  };
+  for (const id of edges.keys()) if (!color.has(id) && visit(id)) break;
+  return found;
 }

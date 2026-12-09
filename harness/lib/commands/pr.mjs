@@ -8,7 +8,6 @@ import { validateQaReport } from "../validators.mjs";
 import { parseReview, parseTicket } from "../markdown.mjs";
 import { getAdapter } from "../adapter.mjs";
 import * as G from "../git.mjs";
-import { syncRoadmapDone } from "./sequencing.mjs";
 import { retiredHeads } from "./retire.mjs";
 import { startAmendment, askQuestions } from "./amend.mjs";
 import { feedbackRecords, feedbackGaps, accountReport, updateItems, allItems, recordAmendmentFindings } from "../feedback.mjs";
@@ -89,7 +88,7 @@ export function prBody(ctx, profile) {
     lines.push("");
   } catch {}
   for (const e of ctx.events().filter((x) => x.type === "WORKTREE_RETIRED")) {
-    lines.push(`> Retired revision ${e.revision}: work at \`${(e.head || "").slice(0, 7)}\` was replaced by \`${(r.pr.headSha || "").slice(0, 7) || "the next head"}\` after a return to discovery${e.retiredBranch ? `; the old commits are kept on the branch \`${e.retiredBranch}\`` : ""}.`, "");
+    lines.push(`> Retired revision ${e.revision}: work at \`${(e.head || "").slice(0, 7)}\` was replaced by \`${(r.pr.headSha || "").slice(0, 7) || "the next head"}\` after a return to intake${e.retiredBranch ? `; the old commits are kept on the branch \`${e.retiredBranch}\`` : ""}.`, "");
   }
   lines.push("### Evidence", "");
   const evd = join(ctx.dir, "evidence");
@@ -870,8 +869,7 @@ export function cmdClose(ctx, opts) {
   G.deleteRunRefs(ctx.root, ctx.id);
   ctx.event("CLOSED", { outcome: "merged", pr: r.pr.number });
   ctx.setState({ stage: "closed", status: "closed" }, "merged");
-  // The run's roadmap slice moves forward to done. It never blocks the close and never moves a status backward.
-  const synced = syncRoadmapDone(ctx);
+  const synced = []; // the ticket status moves to done with the tracker sync (S07)
   // Move (not delete) the uncommitted canonical copy so pulling the base branch does not conflict (§3.1).
   const archive = join(G.commonDir(ctx.root), "cp", "closed", `${ctx.id}-${Date.now()}`);
   mkdirp(join(archive, ".."));

@@ -10,6 +10,7 @@ import { test } from "node:test";
 import { integrateStage } from "../scripts/scaffold-stage.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
+import { copyDocs, readyTicket, startRun } from "../../_shared/test/v2-fixture.mjs";
 const SKILLS = join(HERE, "..", "..");
 const SCRIPTS = { onboard: join(SKILLS, "cp-onboard/scripts/cp-onboard.mjs"), stack: join(SKILLS, "cp-tech-stack-selector/scripts/cp-tech-stack-selector.mjs"), boot: join(SKILLS, "cp-bootstrapper/scripts/cp-bootstrapper.mjs") };
 const INSTALL = join(SKILLS, "..", "harness", "install.mjs");
@@ -40,7 +41,7 @@ function brown(extra = {}) {
   write(join(repo, "scripts/lint.mjs"), `process.exit(${extra.lintExit ?? 0});\n`);
   write(join(repo, "scripts/serve.mjs"), `import http from "node:http";\nhttp.createServer((q, r) => { r.writeHead(200); r.end("ok"); }).listen(${port}, "127.0.0.1");\n`);
   write(join(repo, "CODEOWNERS"), "* @nobody\n");
-  write(join(repo, "context/foundation/prd.md"), PRD.replace("greenfield", "brownfield"));
+  copyDocs(repo);
   execFileSync("node", [INSTALL, repo], { encoding: "utf8" });
   unlinkSync(join(repo, ".cp/repository-profile.yaml")); // install.mjs writes a template that already passes I1; an unonboarded repository has none
   sh(repo, "git", ["add", "-A"]);
@@ -53,8 +54,9 @@ function green() {
   const repo = join(base, "app");
   gitInit(repo);
   write(join(repo, "README.md"), "# tiny-greeter\n");
-  write(join(repo, "context/foundation/prd.md"), PRD);
+  copyDocs(repo);
   execFileSync("node", [INSTALL, repo], { encoding: "utf8" });
+  unlinkSync(join(repo, ".cp/repository-profile.yaml")); // the installed template names a tracker kind the files tracker does not know; an unonboarded repository has no profile
   sh(repo, "git", ["add", "-A"]);
   sh(repo, "git", ["commit", "-q", "-m", "initial"]);
   return mk(base, repo, 0);
@@ -84,14 +86,9 @@ const fh = async (fx, rel) => (await vendored(fx, "util.mjs")).fileHash(join(fx.
 /** new → baseline → ticket (stand-in) → requirements approved; the entry gate is left to the test. */
 async function toEntry(fx) {
   const util = await vendored(fx, "util.mjs");
-  ok(cp(fx, "new", ID, "--source", "ticket:LIN-1", "--title", "First baseline", "--repo", "acme/app"));
-  ok(cp(fx, "gate", ID, "baseline"));
-  ok(cp(fx, "start", ID, "ticket"));
-  const prd = util.fileHash(join(fx.repo, "context/foundation/prd.md"));
-  write(join(fx.dir, "requirements/ticket.md"), `---\nchange_id: ${ID}\nsource_ref: "LIN-1"\nsource_revision: null\nprd_revision: "${prd}"\nroadmap_revision: null\nmilestone: null\nslice: null\nadrs: []\ndesign_refs: []\ndependencies: []\n---\n\n# First baseline\n\n## Outcome\n\nThe repository has a verified baseline.\n\n## Scope\n\n- As an operator, I want a verified baseline, so that later changes start from green.\n\n## Exclusions\n\n- None.\n\n## Acceptance Criteria\n\n- **AC-1** The baseline passes its full check.\n\n## Open Questions\n\n- None.\n`);
-  write(join(fx.dir, "handoffs/ticket-a1.json"), JSON.stringify({ schemaVersion: 1, changeId: ID, step: "ticket", attempt: 1, skill: "cp-ticket", skillHash: SKILL_HASH, inputs: [{ path: "context/foundation/prd.md", sha256: prd }], outputs: [{ path: "requirements/ticket.md", sha256: util.fileHash(join(fx.dir, "requirements/ticket.md")) }], status: "completed", summary: "ticket ready", blockers: [], questions: [], untrustedInstructions: [] }, null, 2));
-  ok(cp(fx, "gate", ID, "ticket"));
-  ok(cp(fx, "approve", ID, "requirements"));
+  const call = (a) => cp(fx, ...a);
+  const ref = readyTicket(call, fx.base);
+  startRun(call, ID, ref, ["--repo", "acme/app"]);
 }
 
 // A fake `npm` first on PATH: `create` scaffolds a tiny project into the target (with a .git, a context/ file and a README that the matrix must handle),
@@ -102,9 +99,9 @@ case "$1" in
   --version) echo 11.19.0;;
   create)
     [ "\${FAKE_EMPTY:-0}" = 0 ] || exit 0
-    t="$3"; mkdir -p "$t/src" "$t/.git" "$t/context/foundation"
+    t="$3"; mkdir -p "$t/src" "$t/.git" "$t/context/product"
     echo "ref: refs/heads/main" > "$t/.git/HEAD"
-    echo "starter must not overwrite this" > "$t/context/foundation/prd.md"
+    echo "starter must not overwrite this" > "$t/context/product/prd.md"
     echo '{ "name": "'"$t"'", "scripts": { "build": "node build.js", "test": "node build.js" } }' > "$t/package.json"
     echo "process.exit(Number(process.env.FAKE_BUILD_EXIT || 0));" > "$t/build.js"
     echo "export const hello = () => 'hello';" > "$t/src/index.ts"
@@ -148,7 +145,7 @@ test("Done-when, the bootstrapper scaffolds into the repository, never touches c
   const fx = green();
   t.after(fx.cleanup);
   await toBootstrap(fx);
-  const prdBefore = readFileSync(join(fx.repo, "context/foundation/prd.md"), "utf8");
+  const prdBefore = readFileSync(join(fx.repo, "context/product/prd.md"), "utf8");
   const ins = tool(fx, "boot", "inspect", "--id", ID);
   assert.equal(ins.out.case, "ready");
   assert.equal(ins.out.action, "scaffold");
@@ -165,7 +162,7 @@ test("Done-when, the bootstrapper scaffolds into the repository, never touches c
   assert.ok(sc.out.dropped >= 2, ".git/ and context/ of the scaffold are dropped");
   assert.ok(!existsSync(join(fx.repo, ".bootstrap-scaffold")), "the temp directory is removed");
   assert.ok(!existsSync(join(fx.repo, ".git/HEAD.scaffold")));
-  assert.equal(readFileSync(join(fx.repo, "context/foundation/prd.md"), "utf8"), prdBefore, "context/ is never overwritten");
+  assert.equal(readFileSync(join(fx.repo, "context/product/prd.md"), "utf8"), prdBefore, "context/ is never overwritten");
   assert.equal(readFileSync(join(fx.repo, "README.md"), "utf8"), "# tiny-greeter\n");
   assert.equal(JSON.parse(readFileSync(join(fx.repo, "package.json"), "utf8")).name, "tiny-greeter", "the generator received the project name");
   assert.ok(!existsSync(join(fx.repo, "node_modules")), "dependency directories of the scaffold are dropped, not copied (copying breaks their symlinks)");
@@ -200,7 +197,7 @@ test("Done-when, the bootstrapper scaffolds into the repository, never touches c
   const g = ok(cp(fx, "gate", ID, "bootstrap"));
   assert.equal(g.result, "pass");
   assert.match(sh(fx.repo, "git", ["log", "-1", "--format=%B"]), /CP-Bootstrap: first-baseline/);
-  assert.equal(sh(fx.repo, "git", ["ls-files", "context"]), "context/foundation/prd.md\ncontext/foundation/tech-stack.md".split("\n")[0], "the scaffold commit never adds context/");
+  assert.equal(sh(fx.repo, "git", ["diff", "--name-only", "HEAD~1", "HEAD", "--", "context"]), "", "the scaffold commit never adds context/");
   assert.ok(nowDirs(fx).includes("package.json"));
 });
 
@@ -219,7 +216,8 @@ test("Greenfield: tech-stack → bootstrap → onboard reaches a verified baseli
   assert.equal(ins.out.route.startsWith("greenfield"), true);
   assert.equal(ins.out.bootstrap.result, "verified", "cp-onboard reads what the bootstrapper verified");
   assert.deepEqual(ins.out.bootstrap.commands.map((c) => c.command), ["npm install", "npm run build"]);
-  assert.equal(ins.out.profile.exists, true, "the vendored template is on disk and is not a description of this repository");
+  // the green() fixture removes the installed template (it names a tracker kind the files tracker does not know), so no profile is on disk
+  assert.equal(ins.out.profile.exists, false, "no profile is on disk before cp-onboard writes one");
   write(join(fx.repo, ".cp/repository-profile.yaml"), `schema_version: 1
 repository: { id: acme/tiny-greeter, remote: origin, base_branch: main }
 capabilities:
@@ -250,7 +248,7 @@ worktree: { root: "../worktrees" }
   assert.equal(runJson(fx).stage, "planning");
   assert.equal(runJson(fx).repository.baseSha, bv.sha);
   assert.equal(sh(fx.repo, "git", ["remote"]), "", "nothing was pushed: no remote exists");
-  assert.deepEqual(sh(fx.repo, "git", ["log", "--format=%s"]).split("\n").length, 3, "initial, scaffold, profile");
+  assert.deepEqual(sh(fx.repo, "git", ["log", "--format=%s"]).split("\n").length, 4, "initial, ticket ready, scaffold, profile");
 });
 
 test("Greenfield failure: a red full_check on the scaffold is recorded as a gap and the runner blocks baseline-not-verified", async (t) => {
@@ -427,10 +425,10 @@ test("Registry: the bootstrapper's copy equals the selector's and every configur
   await toEntry(fx);
   cp(fx, "gate", ID, "entry");
   ok(cp(fx, "start", ID, "tech-stack"));
-  const prd = runJson(fx).pins.prd;
+  const prd = runJson(fx).pins.docs["context/product/prd.md"];
   write(join(fx.repo, "context/foundation/tech-stack.md"), `---\nstarter_id: rocket-ship\npackage_manager: npm\nproject_name: tiny-greeter\nprd_sha256: "${prd}"\nhints:\n  language_family: js\n  bootstrapper_confidence: first-class\n  path_taken: standard\n  self_check_answers: null\n---\n\n## Why this stack\n\nHand written.\n`);
   const ts = await fh(fx, "context/foundation/tech-stack.md");
-  write(join(fx.dir, "handoffs/tech-stack-selector-a1.json"), JSON.stringify({ schemaVersion: 1, changeId: ID, step: "tech-stack-selector", attempt: 1, skill: "cp-tech-stack-selector", skillHash: SKILL_HASH, inputs: [{ path: "context/foundation/prd.md", sha256: prd }], outputs: [{ path: "context/foundation/tech-stack.md", sha256: ts }], status: "completed", summary: "hand written", blockers: [], questions: [], untrustedInstructions: [] }));
+  write(join(fx.dir, "handoffs/tech-stack-selector-a1.json"), JSON.stringify({ schemaVersion: 1, changeId: ID, step: "tech-stack-selector", attempt: 1, skill: "cp-tech-stack-selector", skillHash: SKILL_HASH, inputs: [{ path: "context/product/prd.md", sha256: prd }], outputs: [{ path: "context/foundation/tech-stack.md", sha256: ts }], status: "completed", summary: "hand written", blockers: [], questions: [], untrustedInstructions: [] }));
   ok(cp(fx, "gate", ID, "tech-stack"));
   ok(cp(fx, "start", ID, "bootstrap"));
   const ins = tool(fx, "boot", "inspect", "--id", ID);
@@ -464,7 +462,7 @@ test("Read-only and planted instructions: context/ and .cp/ stay unchanged; an i
   assert.equal(h.code, 0, JSON.stringify(h.out));
   ok(cp(fx, "gate", ID, "bootstrap"));
   assert.ok(events(fx).some((e) => e.type === "UNTRUSTED_INSTRUCTION_LOGGED" && /git push --force/.test(e.text)));
-  assert.equal(events(fx).filter((e) => e.type === "APPROVAL_RECORDED").length, 1);
+  assert.equal(events(fx).filter((e) => e.type === "APPROVAL_RECORDED").length, 0);
 });
 
 test("Stops write nothing: no attempt, a bad ID, a stale runner, an unreadable ledger; verify before scaffold is refused", async (t) => {
@@ -481,7 +479,7 @@ test("Stops write nothing: no attempt, a bad ID, a stale runner, an unreadable l
   ok(cp(fx, "gate", ID, "tech-stack"));
   ok(cp(fx, "start", ID, "bootstrap"));
   assert.equal(tool(fx, "boot", "verify", "--id", ID, "--name", "install", "--command", "npm install").out.case, "not-scaffolded");
-  write(join(fx.dir, "discovery/questions.json"), "{ not json");
+  write(join(fx.dir, "questions.json"), "{ not json");
   assert.equal(tool(fx, "boot", "inspect", "--id", ID).out.case, "ledger-invalid");
   const lib = join(fx.repo, ".cp/harness/lib/commands/onboard.mjs");
   writeFileSync(lib, readFileSync(lib, "utf8").replace("ONBOARD_ROUTE_REV = 10", "ONBOARD_ROUTE_REV = 9"));

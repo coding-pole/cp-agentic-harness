@@ -28,7 +28,7 @@ Your first runner call is `cp attempt <id> plan-review` (idempotent: when `cp-ru
   - `reviews/plan-review-r<k>.md`, the round `inspect` names
   - `handoffs/plan-review-a<n>.json`, only through `scripts/cp-plan-review.mjs handoff`
 
-  Never touch `plan.md`, `plan-brief.md`, `plan-history/`, earlier review reports, `discovery/questions.json`, `run.json`, `events.jsonl`, `change.md`, `approvals/`, `handoff*/`, `requirements/`, `research.md`, `context/foundation/`, `.cp/`, or any other change's folder. Don't edit the plan even to fix a typo: any byte changes the hash and makes your review stale.
+  Never touch `plan.md`, `plan-brief.md`, `plan-history/`, earlier review reports, `questions.json`, `run.json`, `events.jsonl`, `change.md`, `approvals/`, `handoff*/`, `requirements/`, `research.md`, `context/foundation/`, `.cp/`, or any other change's folder. Don't edit the plan even to fix a typo: any byte changes the hash and makes your review stale.
 - **The worktree is read-only.** Read code at the base commit in the run worktree (`baseline.worktree`). Don't edit, stage, commit, check out, install, or run code-generating commands there. Read-only commands such as `git grep`, `git log`, and `ls` are fine. `check` refuses a dirty worktree.
 - **No questions, no triage.** The reviewer appends nothing to the ledger and doesn't ask the operator to decide findings. The human approves or rejects the plan: `cp-run` shows your findings in the conversation and records the reply with `cp decide`. The planning skill owns repairs (§2).
 - **No other runner commands that change state.** Don't run `cp start`, `cp gate`, `cp answer`, `cp approve`, `cp resume`, `cp block`, or `cp enable`/`disable`. `cp status <id>` and `cp hash <id> <path>` are read-only and allowed.
@@ -92,14 +92,14 @@ Keep `plan.sha256`, `review.round`, `review.report`, `review.nextNewId`, `attemp
 Read fully, yourself, before delegating anything:
 
 1. `plan.md` and `plan-brief.md`.
-2. The frozen snapshot in `snapshot.dir`: `requirements.md` (Outcome, Scope, Exclusions, every `AC-n` and its `(UI)` mark), `prd.md` for constraints and non-goals, `roadmap.md` when pinned, and the ADRs listed in `handoff.json`. The snapshot is the authority on *what* to build. Never read `requirements/ticket.md` instead.
+2. The frozen snapshot in `snapshot.dir`: `requirements.md` (Outcome, Scope, Exclusions, every `AC-n` and its `(UI)` mark), and the documents it froze (`snapshot.docs`, copies under `snapshot.dir/docs/`): the release section for the ticket's epic, the NFRs (`snapshot.nfrs`), the architecture, the stack and the ADRs. The snapshot is the authority on *what* to build. Never read the live ticket instead. Check that every NFR in scope with a relevant category is cited in the plan or explicitly ruled out (the mechanical check M12 lists the ones that are not).
 3. `research.md` if present, and `context/foundation/lessons.md` if `lessons` is set. A finding that restates a lesson weighs more.
 4. The repository instruction files in `baseline.instructions`, read in the worktree. They are conventions the plan must follow.
 5. `planHandoff.summary`: the assumptions `cp-plan` asked the reviewer to check. Check them; don't adopt them.
 
 Then run the self-consistency checks:
 
-- **Contradiction.** Does Current State Analysis or Technical Assumptions document a limitation the phases ignore? Does anything in "What We're NOT Doing", or a snapshot exclusion or PRD non-goal, reappear in a phase?
+- **Contradiction.** Does Current State Analysis or Technical Assumptions document a limitation the phases ignore? Does anything in "What We're NOT Doing", or a snapshot exclusion or non-goal of a frozen document, reappear in a phase?
 - **Promise gap.** Every `AC-n` in the snapshot, not just the plan's own Desired End State, needs a phase that builds it and a mapping row that proves it. A mapping that names a command which doesn't test the AC is a gap.
 - **Contract breaks.** Trace data across endpoints, events, and modules the plan touches. Flag design decisions the implementer would have to guess.
 - **Contract surfaces.** If `contractSurfaces` is set, read it, grep the plan for each `##` surface name, and check that the plan reports the current shape and flags renames or schema changes as breaking with a migration story. Skip silently otherwise.

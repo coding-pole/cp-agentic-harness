@@ -27,7 +27,7 @@ Your first runner call is `cp attempt <id> bootstrapper` (idempotent: when `cp-r
 - **You may write only these files:**
   - Scaffold files in the primary checkout, **only through `scripts/cp-bootstrapper.mjs scaffold`** (and the dependency directories your verification commands create, which must be git-ignored). The generator runs in an attempt-owned temporary directory outside the checkout.
   - `context/changes/<id>/bootstrap/verification.md`, `verification.json` and `bootstrap/logs/*.log`, only through `scaffold` and `verify`.
-  - `context/changes/<id>/discovery/questions.json`, only through `scripts/cp-bootstrapper.mjs ask`, which appends.
+  - `context/changes/<id>/questions.json`, only through `scripts/cp-bootstrapper.mjs ask`, which appends.
   - `context/changes/<id>/handoffs/bootstrapper-a<n>.json`, only through `scripts/cp-bootstrapper.mjs handoff`.
 
   **Never touch `context/` or `.cp/` (including `context/foundation/tech-stack.md` and the PRD), never commit, never push.** The runner compares everything under `context/` and `.cp/` with what it was when the attempt started, requires `changedFiles` to equal the working tree's difference from HEAD, and rejects the handoff otherwise.
