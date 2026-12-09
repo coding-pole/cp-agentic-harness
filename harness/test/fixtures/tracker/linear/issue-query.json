@@ -1,0 +1,11 @@
+[
+  {
+    "trashed": null, "archivedAt": null, "id": "ded0784b-c3ed-4fde-947f-0943caa3b0f8", "identifier": "RUN-2", "title": "cp-spike ticket one",
+    "url": "https://linear.app/runready/issue/RUN-2/cp-spike-ticket-one", "priority": 0, "priorityLabel": "No priority", "estimate": null,
+    "createdAt": "2026-12-09T19:12:41.008Z", "updatedAt": "2026-12-09T19:12:41.008Z",
+    "state": { "id": "601ebc4e-885e-4a1b-adc4-f0114bdf1c9a", "name": "Backlog", "color": "#bec2c8", "type": "backlog", "position": 0 }, "assignee": null,
+    "team": { "id": "05b858fa-19c8-46c4-a8fa-29a845d07c7f", "key": "RUN", "name": "RunReady", "cyclesEnabled": false, "activeCycle": null },
+    "project": { "id": "b167f701-a0a2-4a57-9df1-e40a4f782970", "name": "cp-spike MVP" },
+    "projectMilestone": { "id": "7d75e1e3-101f-4c4b-8f7d-ab0cae0d69f5", "name": "E-1 · cp-spike Orders" }, "cycle": null, "labels": [], "inverseRelations": []
+  }
+]

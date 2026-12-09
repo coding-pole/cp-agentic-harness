@@ -1,0 +1,9 @@
+{
+  "trashed": null, "archivedAt": null, "identifier": "RUN-2", "title": "cp-spike ticket one",
+  "description": "Outcome: x\n\n```cp-meta\n{\"client_id\":\"cp-spike-c-1\",\"epic\":\"E-1\"}\n```",
+  "url": "https://linear.app/runready/issue/RUN-2/cp-spike-ticket-one", "branchName": "przemyslawolszacki/run-2-cp-spike-ticket-one",
+  "state": { "name": "Backlog", "color": "#bec2c8", "type": "backlog" }, "assignee": null, "delegate": null, "priority": 0,
+  "project": { "name": "cp-spike MVP" }, "projectMilestone": { "name": "E-1 · cp-spike Orders" }, "cycle": null, "team": { "activeCycle": null },
+  "labels": [], "parent": null, "children": [], "relations": [], "inverseRelations": [], "attachments": [], "documents": [],
+  "creator": { "name": "Przemysław Olszacki", "displayName": "przemyslaw.olszacki" }, "createdAt": "2026-12-09T19:12:41.008Z", "updatedAt": "2026-12-09T19:12:41.008Z"
+}

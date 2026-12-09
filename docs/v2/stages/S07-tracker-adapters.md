@@ -1,7 +1,7 @@
 ---
 id: S07
 title: Tracker adapters and status sync
-status: todo
+status: done
 depends_on: [S03, S06]
 requirements: [R-13, R-14, R-15]
 size: L
@@ -119,4 +119,48 @@ Tickets can live in GitHub Issues or Linear as the source of truth. Planning pub
 
 ## Completion record
 
-_To be filled by the agent._
+**Commits:** none made by the agent; the orchestrator commits the stage.
+
+**Proof per acceptance criterion**
+
+- **S07-AC-1** `docs/v2/spikes/S07-linear-cli.md`: the live spike (linear-cli 4.1.0, gh 2.95.0), the exact commands and JSON shapes, and a table mapping every interface method to a command for both trackers. Decisions V2-D19 to V2-D21 are in requirements.md.
+- **S07-AC-2** `tracker-contract.test.mjs` runs the contract for `files`, `fake`, `github` and `linear` (the last two against the shims `test/bin/gh` and `test/bin/linear`); `tracker-github.test.mjs` and `tracker-linear.test.mjs` re-run it and add the argv tests: every `linear` call carries `--no-input`, every JSON read carries `--json`, a title full of shell metacharacters and a fake `--state=` arrives as one argv element and creates no file, and the process runner source uses `execFileSync` with `shell: false` and nothing else.
+- **S07-AC-3** `tracker-sync.test.mjs` "S07-AC-3 [github|linear]": a real run with each adapter shim goes draft → ready → in-progress → in-review → done, with the PR linked; the comments appear once, also when the sync for the same event is run again.
+- **S07-AC-4** "S07-AC-4 [github|linear]": the tracker is down at the last `cp ready`; the transition stands, `TRACKER_SYNC_PENDING` is recorded, `cp status` and `cp next` say "Tracker sync pending." and change nothing, `cp advance` retries (still down: says so, not blocked), then completes it and the comment is written once.
+- **S07-AC-5** `tracker-linear.test.mjs` "S07-AC-5 [linear]": exit 5 after the issue was made is read back by client ID (one issue, `created: true`), a later retry finds it; exit 5 with nothing made is a wait and the retry creates exactly one. GitHub has the same read-back from the milestone.
+- **S07-AC-6** "S07-AC-6 [github|linear]" (adapter errors and the runner): an auth failure becomes an `operator` action with the say "Log in to Linear in your terminal, then tell me to continue." (GitHub: "…GitHub…") from `cp next` and `cp advance`, and no text asks for a key or token. A missing CLI is the same kind of operator action.
+- **S07-AC-7** "S07-AC-7 [github|linear]": every status move, a comment, the PR link and a label added by a person leave the content hash alone; a real edit changes it.
+- **S07-AC-8** "S07-AC-8 [github|linear]": `cp tracker status` and `cp ticket list` write `context/tracker-cache/<kind>.json` (tickets, releases, epics, fetchedAt); `git check-ignore` confirms it is ignored and `git status` shows nothing.
+
+**Tests:** see the reply that came with this record (full suite results); new files are `tracker-github.test.mjs`, `tracker-linear.test.mjs`, `tracker-sync.test.mjs`; `tracker-contract.test.mjs` and `tracker-files.test.mjs` were extended.
+
+**Deviations from the stage file (small)**
+
+- The pending queue is derived from `TRACKER_SYNC_PENDING` events, not stored as `run.trackerSync[]` (V2-D8 says so; V2-D21).
+- The tracker cache directory carries its own `.gitignore` instead of a setup edit (setup is not in this stage's paths; V2-D21). The files tracker writes no cache.
+- A merge's pending sync is carried to `context/tracker-cache/sync-pending.jsonl`, because the run folder is archived at close.
+- `cp tracker test` rejects (`status-map-invalid`) a status_map the tracker can't honour. A missing Linear state with a fallback type is a warning (V2-D20).
+- `linear api` is used only for the client-ID lookup; the spike found `team states`, `issue relation` and `issue view` (children, relations) in 4.1.0.
+- The project lock (S03-F1) and the intent-first events are applied in `ticket.mjs` (`cp ticket create|update|ready`) and, with the maintainer's approval, around the freeze's tracker writes in `plan-state.mjs`.
+
+**Decisions:** V2-D19 (dependencies read from both forms, the native one authoritative, cp-meta the mirror and fallback; decided by the maintainer), V2-D20 (Linear state fallback by type), V2-D21 (sync state from events, queue file, self-ignoring cache).
+
+**Smaller choices:** the stage comments read "Started: context/changes/<id>/plan.md (change <id>)", "Draft pull request opened: <url>" (not on GitHub, where the PR link already is a comment), "PR ready for review: <url>", "Merged", "Abandoned: <reason>. The ticket is ready again."; an auth problem found while waiting becomes an operator action only when nothing else waits on the user (`wait` or `done`), otherwise it is added to the `say`; the `sync.comments` and `sync.pr_link` profile flags are honoured; `kind: none` maps to the files tracker (S06-F1); the fake tracker gained `createTicketResult` (S03-F1); GitHub labels are created lazily on the first write and by `cp tracker setup-labels`.
+
+**Fix round (review findings F1 to F5, V2-D19 change)**
+
+- **F1** `TRACKER_WRITE_INTENDED` for a run sync now carries the whole payload (`status`, `comment`, `prUrl`, event, ticket). `pendingSyncs` treats an intent with no later `COMPLETED` or `PENDING` for the same event as pending (code `interrupted`), so the next `cp advance` redoes it; the redo is idempotent (comment marker check, status no-op). Project-level writes (`cp ticket ready`, `trackedWrite`) record an `intent` line in `sync-pending.jsonl` (with a `redo` payload for backlog writes) and a `done` line after; an orphaned intent is replayed by `retryProjectSyncs`, now under the project lock. Tests: "S07-F1 [github|linear]" (intent kept, completion removed, status reverted on Linear, next `cp advance` completes it, one comment) and the project-level orphan test.
+- **F2** stale-lock takeover renames the lock directory to a unique name, checks the owner it moved, and only then creates its own; a live lock grabbed by mistake is put back. Test: six processes start on a stale lock and make 30 read-modify-write updates without a lost one.
+- **F3** the GitHub PR-link marker is `cp:pr:<16 hex of sha256(url)>`; PR URLs containing `<`, `>` or `"` are refused on both trackers. I did not restrict to `github.com` URLs: GitHub Enterprise hosts and the shim use other hosts. Test: linking twice writes one comment.
+- **F4** Linear `findByClient` pages with `pageInfo` (50 per page) until the pages run out, then requires the exact client ID. Test with a page size of 2 and the exact match on the last page.
+- **F5** the freeze's tracker writes run inside `withProjectLock`.
+- **V2-D19** both adapters read the native form first (`dependencySource`, `dependenciesIgnored` on the ticket); tests for a hand-added relation or line, a hand-removed one, and an unreadable native form falling back to cp-meta. Linear `updateTicket` prunes relations only when the update names `meta.dependencies`; the shim learned `issue relation delete`.
+
+**Notes for later stages**
+
+- S09: `cp tracker test` returns `statuses`, `states` (Linear) or `labels` and `missingLabels` (GitHub), and `warnings[]`; `cp tracker setup-labels` is idempotent. A login problem arrives as `result: wait`, `code: tracker-auth`, with `say`.
+- S10: read `context/tracker-cache/<kind>.json` (`schemaVersion: 1`, `kind`, `fetchedAt`, `releases[]`, `epics[{release,id,tickets}]`, `tickets[]` summaries). It is rewritten by `cp tracker status|test` and `cp ticket list` (unfiltered), not by every read.
+- S11: pilot with real credentials; the shims are recorded from the spike but cannot prove GitHub's search or Linear's rate limits.
+- Linear's `issue create` and `milestone create` have no `--json`; the adapter parses `Created issue <KEY>` and falls back to a lookup by client ID. If a later linear-cli changes that text, creation fails closed with `tracker-response-invalid`.
+- Tests are slow (each flow test runs a whole run, 15 to 20 seconds); `tracker-sync.test.mjs` takes about two minutes.
+

@@ -1,4 +1,5 @@
 // verifying → publishing → pr-checks → ready-for-human-approval → closed.
+import { syncStatus, carryPending } from "../tracker/sync.mjs";
 import { existsSync, readdirSync, openSync, closeSync, readFileSync, renameSync } from "node:fs";
 import { join } from "node:path";
 import { spawn, spawnSync } from "node:child_process";
@@ -302,6 +303,7 @@ export function finishPublish(ctx, ad, profile, { repo, branch, base, head }) {
   ctx.finishAttempt(pr.adopted ? `adopted PR #${pr.number}` : `PR #${pr.number}`);
   ctx.setState({ stage: "pr-checks" }, "head = verified candidate");
   ctx.wait("ci-pending", `CI pending on ${sha7(head)}`, `cp ci ${ctx.id}`, "ci");
+  syncStatus(ctx, "published", { prUrl: pr.url }); // the run state is durable; a tracker failure is queued, never raised
   return result("I7", "pass", { evidence: [{ path: "evidence/publication.json" }], reasons: [`PR #${pr.number}${pr.adopted ? " (adopted)" : ""} at ${sha7(head)}`], next: `cp ci ${ctx.id}; cp start ${ctx.id} impl-review (fresh session); cp qa-env ${ctx.id} up + cp start ${ctx.id} qa when ui-qa ACs exist` });
 }
 
@@ -804,6 +806,7 @@ export function cmdReady(ctx) {
       ctx.event("PR_MARKED_READY", { number: r.pr.number, head });
       ctx.finishAttempt("ready");
       ctx.setState({ stage: "ready-for-human-approval", status: "done" }, "all evidence on the head, no blocking finding");
+      syncStatus(ctx, "pr-ready", { prUrl: r.pr.url });
       return result("I9", "pass", { reasons: [`PR #${r.pr.number} is ready for human approval; the harness never merges`], next: `a human approves and merges; then cp close ${ctx.id}` });
     }
     // Final context-only commit with the readiness record (§3.1), push, then CI on the new head.
@@ -840,6 +843,7 @@ export function cmdClose(ctx, opts) {
     G.deleteRunRefs(ctx.root, ctx.id);
     ctx.event("CLOSED", { outcome: "abandoned", reason: String(opts.reason) });
     ctx.setState({ stage: "closed", status: "closed", currentStep: null }, "abandoned by the operator");
+    syncStatus(ctx, "abandoned", { reason: opts.reason }); // the ticket goes back to ready, with a comment
     return result("close", "pass", { reasons: ["run closed; state and worktree kept"] });
   }
   if (r.stage !== "ready-for-human-approval") throw reject("out-of-order", `cp close (merge outcome) needs stage ready-for-human-approval; use --abandon to end the run from ${r.stage}`);
@@ -869,7 +873,9 @@ export function cmdClose(ctx, opts) {
   G.deleteRunRefs(ctx.root, ctx.id);
   ctx.event("CLOSED", { outcome: "merged", pr: r.pr.number });
   ctx.setState({ stage: "closed", status: "closed" }, "merged");
-  const synced = []; // the ticket status moves to done with the tracker sync (S07)
+  // The ticket moves to done. A failed sync is carried to the project queue, because the run folder moves away below.
+  const sync = syncStatus(ctx, "merged");
+  const synced = sync.pending ? (carryPending(ctx.root, ctx, "merged"), ["the ticket status is still pending in the tracker; it is retried by the next command"]) : [];
   // Move (not delete) the uncommitted canonical copy so pulling the base branch does not conflict (§3.1).
   const archive = join(G.commonDir(ctx.root), "cp", "closed", `${ctx.id}-${Date.now()}`);
   mkdirp(join(archive, ".."));

@@ -1,0 +1,5 @@
+{
+  "auth": { "exit": 4, "stderr": "✗ Failed to view issue: You need to authenticate to access this operation." },
+  "unavailable": { "exit": 5, "stderr": "✗ Linear could not be reached: request timed out" },
+  "notFound": { "exit": 3, "stderr": "✗ Failed to view issue: Issue not found: RUN-999" }
+}

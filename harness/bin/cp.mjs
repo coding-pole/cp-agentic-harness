@@ -50,7 +50,8 @@ const USAGE = `cp ${RUNNER_VERSION} — gate runner for cp-workflow@2
   cp ticket ready --ref <ref> --hash <h> [--ref <ref> --hash <h> …] --relay conversation   batch: each ticket is validated on its own
   cp doc-change propose --from <file> | show <D<n>> | apply <D<n>> --relay conversation | reject <D<n>>   a change above ticket level, outside a run
   cp doc-change propose --run <id> --from <file>   the same inside a run: written to the run's doc-changes/, decided with cp decide
-  cp tracker status|test                 backlog kind, reachability, counts per status (test = read-only round trip)
+  cp tracker status|test|setup-labels    backlog kind, reachability, counts per status (test = read-only round trip and status_map check;
+                                         setup-labels creates the epic and cp:* labels on GitHub, idempotent)
   cp plan-state show|init|set-stage|accept|question|answer|freeze <release> …   planning state, document acceptance and the package freeze
   cp next <id>                           the one action the run waits on (skill, decision, wait, operator, done)
   cp advance <id>                        run every runner-owned step allowed now, then return the action it stopped at
@@ -138,6 +139,7 @@ async function dispatch(cmd, pos, opts) {
 
 import { assertEnabled } from "../lib/state.mjs";
 import { qaStatesLine } from "../lib/markdown.mjs";
+import { pendingSyncs, PENDING_SAY } from "../lib/tracker/sync.mjs";
 
 function print(out, opts, ctxState) {
   // cp next and cp advance return the action object itself (schemas/action.schema.json).
@@ -185,7 +187,14 @@ async function main() {
     const stateId = cmd === "new" ? out.changeId : cmd === "doc-change" && opts.run && opts.run !== true ? opts.run : pos[0];
     if (cmd !== "ui" && stateId && cmd !== "ticket" && cmd !== "plan-state" && cmd !== "docs" && cmd !== "tracker") {
       const ctx = new RunCtx(primaryRoot(), stateId);
-      if (ctx.exists()) { ctx.load(); state = { stage: ctx.run.stage, status: ctx.run.status }; }
+      if (ctx.exists()) {
+        ctx.load(); state = { stage: ctx.run.stage, status: ctx.run.status };
+        // `cp status` says when a tracker sync is waiting to be retried (S07-AC-4); it never changes anything.
+        if (cmd === "status" && out.gate === "status") {
+          const pending = pendingSyncs(ctx);
+          if (pending.length) { out = { ...out, say: `${decorate(out, state).say} ${PENDING_SAY}`, trackerSync: { pending: pending.map((p) => ({ event: p.event, code: p.code })) } }; }
+        }
+      }
     }
   } catch {}
   print(out, opts, state);

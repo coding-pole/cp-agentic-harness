@@ -18,6 +18,8 @@ import { canonical, checkReady, contentHash, diffCanonical } from "../ticket.mjs
 import { readRecord, readinessPaths, refKey, previousFrom } from "../readiness.mjs";
 import { DOC_PATHS, resolveDocRef } from "../docs.mjs";
 import { getTracker, loadProfileSettings } from "../tracker/index.mjs";
+import { trackerDown } from "../tracker/exec.mjs";
+import { syncStatus } from "../tracker/sync.mjs";
 import { entryOnboardingBlock, greenfieldState, lastBaseline } from "./onboard.mjs";
 import { onLightRoute, fallBackToFull } from "./light.mjs";
 import { result, loadProfile, PROFILE_PATH, resolveWorktreeRoot, openBlockingQuestions } from "./common.mjs";
@@ -49,7 +51,7 @@ const openTracker = (root) => {
 /** The ticket as the tracker holds it now. A tracker that cannot be reached is a wait, never a crash. */
 function readTicket(ctx, tracker, ref) {
   try { return model(tracker.getTicket(ref)); } catch (e) {
-    if (e instanceof CpError && e.code === "tracker-unavailable") return { unavailable: e.message };
+    if (trackerDown(e)) return { unavailable: e.message, auth: e.code === "tracker-auth", say: e.extra?.say ?? null };
     throw e;
   }
 }
@@ -181,9 +183,19 @@ function pinnedDocPaths(root, t, unplanned) {
 
 // ---------------------------------------------------------------- the intake gate
 
+/** The run waits for the tracker: a login is the operator's, an outage is external. Returns the blocker code. */
+function trackerWait(ctx, message, { auth = false, say = null } = {}) {
+  if (auth) {
+    ctx.wait("tracker-auth", `the tracker needs a login: ${message}`, "the user logs in to the tracker in their own terminal; the next advance retries", "operator", { say });
+    return "tracker-auth";
+  }
+  ctx.wait("tracker-unavailable", `the tracker cannot be reached: ${message}`, "the tracker is reachable again; the next advance retries", "external");
+  return "tracker-unavailable";
+}
+
 function dependencyStatus(tracker, dep) {
   try { return tracker.getTicket(dep).status; } catch (e) {
-    if (e instanceof CpError && e.code === "tracker-unavailable") throw e;
+    if (trackerDown(e)) throw e;
     return null;
   }
 }
@@ -212,8 +224,8 @@ export function gateIntake(ctx, opts = {}) {
   const ref = r.source.ref;
   const t = readTicket(ctx, tracker, ref);
   if (t.unavailable) {
-    ctx.wait("tracker-unavailable", `the tracker cannot be reached: ${t.unavailable}`, "the tracker is reachable again; the next advance retries", "external");
-    return result("intake", "wait", { code: "tracker-unavailable", reasons: [t.unavailable] });
+    const code = trackerWait(ctx, t.unavailable, t);
+    return result("intake", "wait", { code, reasons: [t.unavailable] });
   }
   if (openBlockingQuestions(ctx).length) {
     const q = openBlockingQuestions(ctx)[0];
@@ -242,8 +254,8 @@ export function gateIntake(ctx, opts = {}) {
   for (const dep of t.meta?.dependencies || []) {
     let status;
     try { status = dependencyStatus(tracker, dep); } catch (e) {
-      ctx.wait("tracker-unavailable", `the tracker cannot be reached: ${e.message}`, "the tracker is reachable again; the next advance retries", "external");
-      return result("intake", "wait", { code: "tracker-unavailable", reasons: [e.message] });
+      const code = trackerWait(ctx, e.message, { auth: e.code === "tracker-auth", say: e.extra?.say });
+      return result("intake", "wait", { code, reasons: [e.message] });
     }
     if (status !== "done") unmet.push(`${dep} (${status ?? "unknown"})`);
   }
@@ -313,11 +325,6 @@ function freezeSnapshot(ctx, t, ev, docPaths, approvalFile, tracker) {
   r.pins.docs = docs;
   r.source.revision = ev.now;
   ctx.event("FROZEN", { dir: dirName, ticket: t.ref, contentHash: ev.now, requirements: hj.requirements.sha256, docs, ...(approvalFile ? { approval: approvalFile } : {}) });
-  // The ticket is claimed. The real status sync is S07: a failure never blocks the run (a pending sync is an event).
-  try { tracker.setStatus(t.ref, "in-progress"); } catch (e) {
-    if (!(e instanceof CpError && e.code === "tracker-unavailable")) throw e;
-    ctx.event("TRACKER_SYNC_PENDING", { ticket: t.ref, status: "in-progress", why: e.message });
-  }
   if (!r.lightRoute && t.meta?.light_candidate === true) {
     r.lightRoute = { status: "candidate", kind: "tweak", reason: "The ticket is marked as a light candidate." };
     ctx.event("LIGHT_ROUTE", { ...r.lightRoute });
@@ -328,6 +335,8 @@ function freezeSnapshot(ctx, t, ev, docPaths, approvalFile, tracker) {
     ctx.event("INVALIDATED", { what: ["plan", "plan-approval", "reviews", "evidence"], why: `new snapshot ${dirName}` });
   }
   ctx.setState({ stage: "entry", status: "active", currentStep: null }, k === 1 ? "ready ticket; snapshot frozen" : "re-groomed ticket; snapshot frozen again");
+  // The ticket is claimed. The run state is durable now, so the status sync runs and never blocks the run (S07).
+  syncStatus(ctx, "started");
   return result("intake", "pass", { evidence: [hj.requirements], reasons: [`snapshot frozen as ${dirName}/`], next: "advance" });
 }
 

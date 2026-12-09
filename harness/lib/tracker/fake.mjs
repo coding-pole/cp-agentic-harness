@@ -71,16 +71,19 @@ export class FakeTracker {
       .map((t) => ({ ref: this.ref(t.key), key: t.key, title: t.title, release: t.release, epic: t.meta.epic, status: t.status })));
   }
 
-  createTicket({ release, epic = null, title, body, meta = {}, sections, status = "draft" }) {
+  createTicket(args) { return this.createTicketResult(args).ref; }
+
+  /** Idempotent by meta.client_id; returns { ref, created } so a retry can tell it found the first result. */
+  createTicketResult({ release, epic = null, title, body, meta = {}, sections, status = "draft" }) {
     return this.op("createTicket", { release, title }, (s) => {
       const clientId = meta.client_id ?? null;
-      if (clientId) { const hit = Object.values(s.tickets).find((t) => t.clientId === clientId); if (hit) return this.ref(hit.key); }
+      if (clientId) { const hit = Object.values(s.tickets).find((t) => t.clientId === clientId); if (hit) return { ref: this.ref(hit.key), created: false }; }
       const n = (s.seq[release] || 0) + 1;
       s.seq[release] = n;
       const key = `${releaseKey(release)}-${String(n).padStart(3, "0")}`;
       const parsed = sections ? { sections } : parseTicket(`# ${title}\n\n${body}`);
       s.tickets[key] = { key, release, title, sections: parsed.sections, meta: normMeta({ ...meta, epic }), clientId, status, comments: [], pr: null, updatedAt: new Date().toISOString() };
-      return this.ref(key);
+      return { ref: this.ref(key), created: true };
     }, { write: true });
   }
 

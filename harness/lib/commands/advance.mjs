@@ -19,6 +19,7 @@ import { cmdResume } from "./resume.mjs";
 import { pendingDecision } from "./decision.mjs";
 import { legacyCarryPending } from "./amend.mjs";
 import { STEP_ALIASES } from "./onboard.mjs";
+import { retryPending, pendingSyncs, PENDING_SAY } from "../tracker/sync.mjs";
 
 const MAX_ITERATIONS = 20;
 const FRESH = new Set(["plan-review", "impl-review", "qa"]);
@@ -67,6 +68,7 @@ const OPERATOR_TEXT = {
   "advance-limit": "The runner stopped after many steps in a row without reaching a stop point.",
   stalled: "The runner could not move this change forward on its own.",
   "plan-not-approvable": "The plan cannot be approved in its current state.",
+  "tracker-auth": "Log in to the ticket tracker in your terminal, then tell me to continue.",
 };
 
 /** Make runner text safe for the user: no command syntax, no flags, no file-style command lines. */
@@ -276,6 +278,13 @@ export function buildAction(ctx, mem = { ci: new Set(), envUp: new Set(), retrie
       }
       case "grooming-required":
         return r.stage === "intake" ? { action: skillAction("groom") } : { action: operatorFor(ctx, b.code, b.detail) };
+      case "tracker-auth": {
+        // Only a login in the user's own terminal clears it. The gate is retried once per advance, then the user is told.
+        const key = "intake:tracker-auth";
+        if (r.stage !== "intake" || mem.retried.has(key)) return { action: operatorAction("tracker-auth", plain(b.facts?.say || OPERATOR_TEXT["tracker-auth"])) };
+        mem.retried.add(key);
+        return op("gate-intake");
+      }
       case "dependency-unmet": case "tracker-unavailable": {
         // Both clear outside the run: the intake gate is retried once per advance, then the user is told.
         const key = `intake:${b.code}`;
@@ -310,11 +319,24 @@ export function buildAction(ctx, mem = { ci: new Set(), envUp: new Set(), retrie
 
 // ---------------------------------------------------------------- cp next
 
+/**
+ * A tracker sync that is still pending is said, never blocking. A login problem becomes an operator action when nothing else
+ * waits on the user, otherwise it is added to what the user is told.
+ */
+export function withSyncState(action, pending) {
+  if (!pending.length) return action;
+  const login = pending.find((p) => p.code === "tracker-auth");
+  const loginSay = plain(login?.say || OPERATOR_TEXT["tracker-auth"]);
+  if (login && ["wait", "done"].includes(action.kind)) return { ...operatorAction("tracker-auth", loginSay), ...(action.did ? { did: action.did } : {}) };
+  return { ...action, say: `${action.say} ${PENDING_SAY}${login ? ` ${loginSay}` : ""}` };
+}
+
 export function cmdNext(ctx) {
   const plan = buildAction(ctx);
-  if (plan.action) return { action: plan.action };
+  const pending = pendingSyncs(ctx);
   // A runner-owned step is not a stop point: say so, and the agent calls advance.
-  return { action: waitAction("runner-step", `The runner will ${OP_TEXT[plan.op]} when the work continues.`, 0) };
+  if (!plan.action) return { action: withSyncState(waitAction("runner-step", `The runner will ${OP_TEXT[plan.op]} when the work continues.`, 0), pending) };
+  return { action: withSyncState(plan.action, pending) };
 }
 
 // ---------------------------------------------------------------- cp advance
@@ -369,6 +391,9 @@ export async function cmdAdvance(ctx) {
   const mem = { ci: new Set(), envUp: new Set(), retried: new Set() };
   const did = [];
   let action = null;
+  // Pending tracker syncs are retried first. A failure never blocks the run: it is said afterwards.
+  const sync = retryPending(ctx);
+  if (sync.retried) did.push("Finished updating the ticket in the tracker.");
   for (let i = 0; i < MAX_ITERATIONS && !action; i++) {
     const plan = buildAction(ctx, mem);
     if (plan.action) { action = plan.action; break; }
@@ -379,7 +404,7 @@ export async function cmdAdvance(ctx) {
     if (signature(ctx) === before) action = stuckAction(ctx, out);
   }
   if (!action) action = operatorFor(ctx, "advance-limit");
-  return { action: { ...action, ...(did.length ? { did } : {}) } };
+  return { action: withSyncState({ ...action, ...(did.length ? { did } : {}) }, pendingSyncs(ctx)) };
 }
 
 // ---------------------------------------------------------------- cp attempt

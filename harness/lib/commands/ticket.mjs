@@ -6,6 +6,8 @@ import { git, toplevel } from "../git.mjs";
 import { canonical, checkReady, contentHash, parseAcs, SECTION_KEYS } from "../ticket.mjs";
 import { assertRelease } from "../tracker/files.mjs";
 import { getTracker, loadProfileSettings } from "../tracker/index.mjs";
+import { trackerDown } from "../tracker/exec.mjs";
+import { retryProjectSyncs, syncTicketStatus, trackedWrite, withProjectLock, writeTrackerCache } from "../tracker/sync.mjs";
 import { approvedChangePaths } from "./doc-change.mjs";
 import { previousFrom, readRecord, readinessPaths, readinessState, refKey, writeRecord } from "../readiness.mjs";
 
@@ -53,11 +55,14 @@ function cmdCreate(root, opts) {
   const epic = input.epic && input.epic !== "none" ? input.epic : null;
   const clientId = input.clientId ?? opts["client-id"] ?? null;
   assertRelease(release);
-  tracker.ensureRelease({ id: release, title: input.releaseTitle || release });
-  if (epic) tracker.ensureEpic({ release, epicId: epic, title: input.epicTitle || epic });
   const sections = { ...Object.fromEntries(SECTION_KEYS.map((k) => [k, ""])), ...inputSections(input.sections) };
   const args = { release, epic, title, sections, meta: { ...(input.meta || {}), ...(clientId ? { client_id: clientId } : {}) } };
-  const { ref, created } = tracker.createTicketResult ? tracker.createTicketResult(args) : { ref: tracker.createTicket(args), created: true };
+  // Backlog writes are serialized across processes and recorded intent-first (S03-F1).
+  const { ref, created } = withProjectLock(root, () => {
+    trackedWrite(root, tracker, release, "ensureRelease", { id: release }, () => tracker.ensureRelease({ id: release, title: input.releaseTitle || release }), { id: release, title: input.releaseTitle || release });
+    if (epic) trackedWrite(root, tracker, release, "ensureEpic", { epicId: epic }, () => tracker.ensureEpic({ release, epicId: epic, title: input.epicTitle || epic }), { release, epicId: epic, title: input.epicTitle || epic });
+    return trackedWrite(root, tracker, release, "createTicket", { clientId: clientId ?? null }, () => (tracker.createTicketResult ? tracker.createTicketResult(args) : { ref: tracker.createTicket(args), created: true }), args);
+  });
   const t = model(tracker.getTicket(ref));
   return ok("ticket create", created ? `Created ticket ${t.id} (${t.title}).` : `Ticket ${t.id} already exists for this request; nothing new was created.`,
     { ref, key: t.id, created, contentHash: contentHash(t), status: t.status });
@@ -73,8 +78,10 @@ function cmdUpdate(root, ref, opts) {
   if (input.sections) patch.sections = { ...cur.sections, ...inputSections(input.sections) };
   const meta = { ...(input.meta || {}), ...(input.epic !== undefined ? { epic: input.epic } : {}) };
   if (Object.keys(meta).length) patch.meta = meta;
-  if (patch.meta?.epic) tracker.ensureEpic({ release: cur.release, epicId: patch.meta.epic });
-  tracker.updateTicket(ref, patch);
+  withProjectLock(root, () => {
+    if (patch.meta?.epic) trackedWrite(root, tracker, cur.release, "ensureEpic", { epicId: patch.meta.epic }, () => tracker.ensureEpic({ release: cur.release, epicId: patch.meta.epic }), { release: cur.release, epicId: patch.meta.epic });
+    trackedWrite(root, tracker, cur.release, "updateTicket", { ticket: ref }, () => tracker.updateTicket(ref, patch), { ref, patch });
+  });
   const t = model(tracker.getTicket(ref));
   const r = readinessState(root, t);
   return ok("ticket update", `Updated ${t.id}.${r.state === "changed-since-ready" ? " It was ready before, so it needs to be confirmed as ready again." : ""}`,
@@ -100,6 +107,7 @@ function cmdList(root, opts) {
   const f = {};
   for (const k of ["release", "epic", "status"]) if (typeof opts[k] === "string") f[k] = opts[k];
   const tickets = tracker.listTickets(f);
+  if (!Object.keys(f).length) writeTrackerCache(root, tracker, { tickets });
   return ok("ticket list", `${tickets.length} ticket(s).`, { tickets });
 }
 
@@ -129,7 +137,12 @@ function commitReady(root, ref, files) {
 }
 
 /** Record readiness for one ticket against the hash the user was shown. Throws a reject for a failed check or a stale hash. */
-export function readyOne(root, tracker, ref, hash, extraFiles = [], { source = "cp ticket ready", relay = "conversation", amendedAcs = [] } = {}) {
+export function readyOne(root, tracker, ref, hash, extraFiles = [], opts = {}) {
+  // Readiness writes are serialized across processes (S03-F1): the check, the record, the status and the commit are one step.
+  return withProjectLock(root, () => readyOneLocked(root, tracker, ref, hash, extraFiles, opts));
+}
+
+function readyOneLocked(root, tracker, ref, hash, extraFiles, { source = "cp ticket ready", relay = "conversation", amendedAcs = [] } = {}) {
   const t = model(tracker.getTicket(ref));
   const c = checkReady(t, context(root, tracker, t.ref));
   // An approved plan amendment may change the text of the ACs it declares; every other ID keeps its text.
@@ -142,7 +155,8 @@ export function readyOne(root, tracker, ref, hash, extraFiles = [], { source = "
     throw reject("ready-stale", `${t.id} changed after the content the user confirmed (confirmed ${hash.slice(0, 19)}, now ${now.slice(0, 19)}).`, { reasons: [`current content hash ${now}`], say: `${t.id} changed since it was shown. Show the current version and ask for confirmation again.`, diff: r.diff || null, canonical: canonical(t), contentHash: now, key: t.id });
   }
   const record = writeRecord(root, t, { source, relay });
-  const status = tracker.setStatus(t.ref, "ready");
+  // The record is durable, so the tracker status follows; a tracker outage queues it and never undoes the readiness.
+  const status = syncTicketStatus(root, tracker, t.release || loadProfileSettings(root).backlog.unplanned_release, t.ref, "ready");
   const p = readinessPaths(root, t.ref);
   const files = [p.relJson, p.relMd, ...extraFiles];
   if (tracker.kind === "files") { const f = tracker.locate(t.ref).path; files.push(relative(root, f)); }
@@ -185,6 +199,8 @@ function cmdReady(root, ref, opts) {
 }
 
 export function cmdTicket(root, sub, pos, opts) {
+  // Queued tracker writes of earlier commands (a ready status the tracker missed) are retried first and never block this one.
+  try { const { settings, tracker } = open(root); retryProjectSyncs(root, tracker, settings); } catch (e) { if (!(e instanceof CpError)) throw e; }
   switch (sub) {
     case "create": return cmdCreate(root, opts);
     case "update": return cmdUpdate(root, pos[0], opts);
@@ -196,24 +212,53 @@ export function cmdTicket(root, sub, pos, opts) {
   }
 }
 
+const STATUS_KEYS = ["draft", "ready", "in-progress", "in-review", "done"];
+
+/** Validate the profile's status_map as data: known harness statuses, non-empty names, and cp:* labels for GitHub. */
+export function validateStatusMap(settings) {
+  const map = settings.tracker.status_map || {};
+  const problems = [];
+  for (const [k, v] of Object.entries(map)) {
+    if (!STATUS_KEYS.includes(k)) problems.push(`status_map has "${k}", which is not a ticket status (use ${STATUS_KEYS.join(", ")}).`);
+    else if (typeof v !== "string" || !v.trim() || v.length > 60 || /[\u0000-\u001f]/.test(v)) problems.push(`status_map.${k} must be a state or label name.`);
+  }
+  const kind = settings.tracker.kind;
+  if (kind === "github") for (const k of ["draft", "ready", "in-progress", "in-review"]) { const v = settings.tracker.status_map?.[k]; if (typeof v === "string" && !/^cp:[A-Za-z0-9._-]+$/.test(v)) problems.push(`For GitHub, status_map.${k} must be a cp:* label (got "${v.slice(0, 40)}"); the default is cp:${k}.`); }
+  if (kind === "linear" && !settings.tracker.linear?.team) problems.push("tracker.linear.team is missing.");
+  if (kind === "github" && !settings.tracker.github?.repo && !settings.repository) problems.push("tracker.github.repo is missing and the profile has no repository ID to default to.");
+  return problems;
+}
+
 export function cmdTracker(root, sub) {
-  if (sub !== "status" && sub !== "test") throw usage("cp tracker status|test");
+  if (!["status", "test", "setup-labels"].includes(sub)) throw usage("cp tracker status|test|setup-labels");
   const { settings, tracker } = open(root);
   const kind = process.env.CP_TRACKER === "fake" ? "fake" : settings.tracker.kind;
   try {
+    if (sub === "setup-labels") {
+      if (typeof tracker.setupLabels !== "function") return ok("tracker setup-labels", `The ${kind} tracker has no labels to set up.`, { kind, labels: [] });
+      const labels = tracker.setupLabels();
+      return ok("tracker setup-labels", `The ${kind} labels are in place (${labels.length}).`, { kind, labels });
+    }
     tracker.ping();
+    const releases = tracker.listReleases();
     const tickets = tracker.listTickets();
+    writeTrackerCache(root, tracker, { tickets, releases });
     if (sub === "test") {
-      tracker.listReleases();
+      const mapProblems = validateStatusMap(settings);
+      if (mapProblems.length) return { gate: "tracker test", result: "reject", code: "status-map-invalid", message: mapProblems.join(" "), reasons: mapProblems, say: `The tracker's status mapping needs fixing. ${mapProblems.join(" ")}`, kind, reachable: true };
       if (tickets[0]) tracker.getTicket(tickets[0].ref);
-      return ok("tracker test", `The ${kind} tracker works: read ${tickets.length} ticket(s).`, { kind, reachable: true, readOnly: true });
+      let detail = { problems: [] };
+      if (typeof tracker.describe === "function") detail = tracker.describe();
+      const blocked = Object.entries(detail.statuses || {}).filter(([, v]) => v === null).map(([k]) => k);
+      if (blocked.length) return { gate: "tracker test", result: "reject", code: "status-map-invalid", message: detail.problems.join(" "), reasons: detail.problems, say: `The tracker has no workflow state for ${blocked.join(", ")}. ${detail.problems.join(" ")}`, kind, reachable: true, ...detail };
+      return ok("tracker test", `The ${kind} tracker works: read ${tickets.length} ticket(s).${detail.problems.length ? ` ${detail.problems.join(" ")}` : ""}`, { kind, reachable: true, readOnly: true, warnings: detail.problems, ...(detail.statuses ? { statuses: detail.statuses } : {}), ...(detail.states ? { states: detail.states } : {}), ...(detail.labels ? { labels: detail.labels, missingLabels: detail.missing } : {}) });
     }
     const counts = {};
     for (const t of tickets) counts[t.status] = (counts[t.status] || 0) + 1;
     return ok("tracker status", `The ${kind} tracker is reachable with ${tickets.length} ticket(s).`, { kind, reachable: true, counts, total: tickets.length });
   } catch (e) {
-    if (e instanceof CpError && e.code === "tracker-unavailable") {
-      return { gate: `tracker ${sub}`, result: "wait", code: "tracker-unavailable", say: `The ${kind} tracker can't be reached right now.`, kind, reachable: false, message: e.message, reasons: [] };
+    if (trackerDown(e)) {
+      return { gate: `tracker ${sub}`, result: "wait", code: e.code, say: e.extra?.say || `The ${kind} tracker can't be reached right now.`, kind, reachable: false, message: e.message, reasons: [] };
     }
     throw e;
   }

@@ -87,7 +87,13 @@ test("profile v2 settings have defaults and a v1 profile means files", () => {
   const v2 = profileSettings({ tracker: { kind: "github" }, backlog: { unplanned_release: "misc" }, parallel: { max_active_runs: 3 }, qa: { port_range: [4300, 4399] } });
   assert.deepEqual([v2.tracker.kind, v2.backlog.unplanned_release, v2.parallel.max_active_runs, v2.qa.port_range], ["github", "misc", 3, [4300, 4399]]);
   assert.ok(getTracker({ kind: "ignored" }, tempRoot()) instanceof FilesTracker);
-  assert.throws(() => getTracker({ tracker: { kind: "linear" } }, tempRoot()), (e) => e.code === "tracker-unsupported");
+  // S06-F1: kind none is the files tracker. github and linear are real adapters now and need their settings.
+  assert.ok(getTracker({ tracker: { kind: "none" } }, tempRoot()) instanceof FilesTracker);
+  assert.equal(profileSettings({ tracker: { kind: "none" } }).tracker.kind, "files");
+  assert.throws(() => getTracker({ tracker: { kind: "linear" } }, tempRoot()), (e) => e.code === "tracker-config");
+  assert.equal(getTracker({ tracker: { kind: "linear", linear: { team: "ENG" } } }, tempRoot()).kind, "linear");
+  assert.equal(getTracker({ tracker: { kind: "github", github: { repo: "o/r" } } }, tempRoot()).kind, "github");
+  assert.equal(getTracker({ tracker: { kind: "github" }, repository: { id: "acme/app" } }, tempRoot()).repo, "acme/app");
 });
 
 test("CP_TRACKER=fake selects the fake tracker with CP_TRACKER_STATE", () => {

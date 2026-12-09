@@ -9,6 +9,7 @@
 | S04 | 2026-12-09 | (this commit) | 911 tests, 909 pass, 2 skipped, 0 fail (implementer full run); targeted 18+69+15 | 0 | V2-D12 accepted (planning ledger + backlog-draft format) | S04-F1..F3 |
 | S05 | 2026-12-09 | (this commit) | harness 555/555 (fixer); skills+setup+ui 364 tests, 362 pass, 2 skipped, 0 fail (orchestrator) | 1 | V2-D13 confirmed (applied doc change needs re-acceptance), V2-D14 accepted (batch ready, ready-partial) | S05-F1 |
 | S06 | 2026-12-09 | (this commit) | 715 tests, 713 pass, 2 skipped, 0 fail (orchestrator, before fix round); fix-round targeted 25+20+58 | 1 | V2-D15 (source.revision, edited ticket reopens intake), V2-D16 (in-run groom), V2-D17 (in-run doc changes), V2-D18 (advisory NFR checks) | S06-F1..F4 |
+| S07 | 2026-12-09 | (this commit) | harness 531/531, setup 64/64, ui 30 pass + 2 skipped (fixer); skills 175/175 (orchestrator) | 1 | V2-D19 changed by maintainer (deps read from tracker native form first, cp-meta mirror/fallback), V2-D20 confirmed (status fallback by type), V2-D21 confirmed (sync state from events) | S07-F1 |
 
 ## Follow-ups
 
@@ -28,3 +29,4 @@
 - **S06-F2:** V2-D18 makes the NFR citation checks advisory (cp-plan warning, plan-review M12 note). The reviewer suggests making an uncited security, privacy or compliance NFR a blocking M12 finding. Needs a maintainer decision.
 - **S06-F3 (S08/S10):** `harness/test/ac7.test.mjs` has 11 listed v1-string exclusions (roadmap.mjs and others), and each one is checked to still be needed. S08/S10 remove them. `roadmap.mjs` stays until the UI data layer and cp-queue move off it.
 - **S06-F4:** one-off flakes seen: flow AS-06 `reconcile-ambiguous` (not reproduced), ui/data `ENOTEMPTY` temp cleanup. If they recur, log the git state in the block detail.
+- **S07-F1:** live-spike leftovers: in Linear team RUN (runready), issues RUN-2..4 and project `cp-spike MVP` are canceled; in GitHub `coding-pole/cp-harness-scratch`, issues #1-2 and milestone `cp-spike mvp` are closed, and the labels `epic` and `cp:*` remain. The scratch repo can be deleted. PR URLs aren't limited to github.com (GHE); URLs containing `<>"` are refused. Both Linear and GitHub are reached through argv-only execFile with recorded shims in tests.

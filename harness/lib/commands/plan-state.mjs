@@ -13,6 +13,7 @@ import { renderSections } from "../ticket.mjs";
 import { refKey } from "../readiness.mjs";
 import { CLIENT_ID, assertRelease } from "../tracker/files.mjs";
 import { getTracker, loadProfileSettings } from "../tracker/index.mjs";
+import { withProjectLock } from "../tracker/sync.mjs";
 
 const DOCS = ["prd", "release", "nfr", "stack", "architecture"];
 const STAGES = ["vision", "release", "nfr", "tech", "backlog", "freeze", "frozen"];
@@ -479,33 +480,36 @@ function cmdFreeze(root, rel) {
   saveState(root, st);
   event(root, rel, "FREEZE_STARTED", { tickets: order.length, already: st.backlog.published.length });
 
-  event(root, rel, "TRACKER_WRITE_INTENDED", { op: "ensureRelease", id: rel });
-  tracker.ensureRelease({ id: rel, title });
-  event(root, rel, "TRACKER_WRITE_COMPLETED", { op: "ensureRelease", id: rel });
-  for (const e of epics) {
-    event(root, rel, "TRACKER_WRITE_INTENDED", { op: "ensureEpic", epicId: e.id });
-    tracker.ensureEpic({ release: rel, epicId: e.id, title: e.title });
-    event(root, rel, "TRACKER_WRITE_COMPLETED", { op: "ensureEpic", epicId: e.id });
-  }
-
-  const done = new Map(st.backlog.published.map((p) => [p.clientId, p.ref]));
   let created = 0;
-  for (const t of order) {
-    if (done.has(t.clientId)) continue;
-    const sections = { outcome: t.outcome, scope: t.scope, exclusions: "", acceptanceCriteria: "", technicalNotes: "", openQuestions: "" };
-    const args = {
-      release: rel, epic: t.epic, title: t.title, body: renderSections(sections), sections, status: "draft",
-      meta: { client_id: t.clientId, dependencies: t.dependsOn.map((d) => refKey(done.get(d))), doc_refs: docRefsFor(root, rel, t.epic), light_candidate: t.light },
-    };
-    event(root, rel, "TRACKER_WRITE_INTENDED", { op: "createTicket", clientId: t.clientId });
-    const r = tracker.createTicketResult ? tracker.createTicketResult(args) : { ref: tracker.createTicket(args), created: true };
-    event(root, rel, "TRACKER_WRITE_COMPLETED", { op: "createTicket", clientId: t.clientId, ref: r.ref, created: r.created });
-    st.backlog.published.push({ clientId: t.clientId, ref: r.ref });
-    done.set(t.clientId, r.ref);
-    created++;
-    saveState(root, st);
-    crashPoint(`plan-freeze-after-${st.backlog.published.length}`);
-  }
+  // The freeze's tracker writes are serialized with every other backlog writer of this repository.
+  withProjectLock(root, () => {
+    event(root, rel, "TRACKER_WRITE_INTENDED", { op: "ensureRelease", id: rel });
+    tracker.ensureRelease({ id: rel, title });
+    event(root, rel, "TRACKER_WRITE_COMPLETED", { op: "ensureRelease", id: rel });
+    for (const e of epics) {
+      event(root, rel, "TRACKER_WRITE_INTENDED", { op: "ensureEpic", epicId: e.id });
+      tracker.ensureEpic({ release: rel, epicId: e.id, title: e.title });
+      event(root, rel, "TRACKER_WRITE_COMPLETED", { op: "ensureEpic", epicId: e.id });
+    }
+
+    const done = new Map(st.backlog.published.map((p) => [p.clientId, p.ref]));
+    for (const t of order) {
+      if (done.has(t.clientId)) continue;
+      const sections = { outcome: t.outcome, scope: t.scope, exclusions: "", acceptanceCriteria: "", technicalNotes: "", openQuestions: "" };
+      const args = {
+        release: rel, epic: t.epic, title: t.title, body: renderSections(sections), sections, status: "draft",
+        meta: { client_id: t.clientId, dependencies: t.dependsOn.map((d) => refKey(done.get(d))), doc_refs: docRefsFor(root, rel, t.epic), light_candidate: t.light },
+      };
+      event(root, rel, "TRACKER_WRITE_INTENDED", { op: "createTicket", clientId: t.clientId });
+      const r = tracker.createTicketResult ? tracker.createTicketResult(args) : { ref: tracker.createTicket(args), created: true };
+      event(root, rel, "TRACKER_WRITE_COMPLETED", { op: "createTicket", clientId: t.clientId, ref: r.ref, created: r.created });
+      st.backlog.published.push({ clientId: t.clientId, ref: r.ref });
+      done.set(t.clientId, r.ref);
+      created++;
+      saveState(root, st);
+      crashPoint(`plan-freeze-after-${st.backlog.published.length}`);
+    }
+  });
 
   st.stage = "frozen";
   saveState(root, st);

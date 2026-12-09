@@ -1,0 +1,5 @@
+{
+  "auth": { "exit": 1, "stderr": "HTTP 401: Bad credentials (https://api.github.com/graphql)\nTry authenticating with:  gh auth login -h github.com" },
+  "unavailable": { "exit": 1, "stderr": "error connecting to api.github.com" },
+  "notFound": { "exit": 1, "stderr": "GraphQL: Could not resolve to an issue or pull request with the number of 999. (repository.issue)" }
+}
