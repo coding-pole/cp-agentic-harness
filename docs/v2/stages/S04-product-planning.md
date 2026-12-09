@@ -1,7 +1,7 @@
 ---
 id: S04
 title: Product planning mode
-status: todo
+status: done
 depends_on: [S01, S03]
 requirements: [R-1, R-2, R-3, R-4, R-5, R-6, R-7, R-12]
 size: XL
@@ -123,4 +123,40 @@ A user can say "let's plan the MVP" (or "plan the next release", or "document th
 
 ## Completion record
 
-_To be filled by the agent._
+**Proof**
+
+- S04-AC-1: pass. `plan-state.test.mjs`: "S04-AC-1: init returns the required documents per kind, and refuses an existing release unless --resume", "S04-AC-1: freeze refuses while a required document is draft, changed since accepted, or a blocking question is open", "a hand-written acceptance that plan-state never recorded does not pass the freeze".
+- S04-AC-2: pass. `plan-state.test.mjs`: "S04-AC-2: accept refuses a document with validator errors and changes nothing", "S04-AC-2: accept records version, history and hash; an edit shows as changed since accepted; re-accept bumps the version".
+- S04-AC-3: pass. `planning-flow.test.mjs`: "S04-AC-3: a freeze interrupted after k of n tickets publishes only the remaining n-k, and ends with exactly one commit" (crash point `plan-freeze-after-2`, fake tracker write log shows 4 `createTicket` calls with 4 distinct titles, one `CP-Freeze: mvp` commit); "a ticket written to the tracker whose answer was lost is found again by its client ID" (fake `partial` knob).
+- S04-AC-4: pass. `test/skill-text.test.mjs` (lint over every `cp-*` SKILL.md, now including the six new skills) and each new skill's test ("it uses runner.md and interview.md, and both are the shared files", "boundaries: says what it writes, and that it never accepts").
+- S04-AC-5: pass. `planning-flow.test.mjs`: "S04-AC-5: a detailed vision is refused as a PRD; the detail is carried to the release scope and the short PRD passes"; `skills/cp-vision/test/cp-vision.test.mjs`: "the skill routes feature detail to the release scope and tells the user where it went".
+- S04-AC-6: pass. `skills/*/scripts/evidence-check.mjs` (identical in `cp-vision`, `cp-nfr`, `cp-architecture`, `cp-tech-stack-selector`); `skills/<each>/test/evidence-check.test.mjs` (5 tests: passes with path/ticket evidence, fails without it, prose, missing paths, escapes by `..`, absolute paths and symlinks, no section).
+- S04-AC-7: pass. Each of `cp-product`, `cp-vision`, `cp-release`, `cp-nfr`, `cp-architecture`, `cp-backlog` has `test/<name>.test.mjs` (frontmatter, shared references, boundaries, skill-specific checks). `cp-tech-stack-selector/test/planning-mode.test.mjs` covers the changed skill.
+- S04-AC-8: pass. `planning-flow.test.mjs`: "AS-v2-1: plan an MVP end to end (greenfield, fake tracker)…" and "AS-v2-2: brownfield reverse documents cite evidence, are accepted, and release planning continues to the freeze"; plus "a later release reuses the accepted documents…".
+
+**Deviations**
+
+- `harness/bin/cp.mjs` is outside the Deliverables table but had to change to register `cp plan-state` (the same small edit S02 and S03 made); the boolean flags `blocking`, `withdraw` and `resume` were added to its flag table.
+- In `cp-tech-stack-selector` the Deliverables row names only `SKILL.md`. I also added files inside that skill's folder: `references/planning-mode.md`, `references/interview.md` (copy of the shared file), `scripts/evidence-check.mjs` (for `--reverse`, S04-AC-6) and `test/planning-mode.test.mjs`, `test/evidence-check.test.mjs`. The skill's v1 script and tests are untouched.
+- The six new skills each carry copies of `references/runner.md` (required by the existing runner-ref test) and `references/interview.md` (identical to the shared files, checked by tests).
+
+**Decisions (implementation choices)**
+
+- V2-D12 (logged in requirements.md): the planning ledger and the backlog-draft ticket format. Both need a maintainer's look, but neither changes a contract text.
+- `plan-state` commands: `show|init|set-stage|accept|question|answer|freeze <rel>`. `accept <rel> backlog` accepts the draft (state `backlog.drafted`/`accepted` as the sha256 of the file). `question` takes `--text --recommended --blocking --owner`; `answer` takes `PQ-n --text` or `--withdraw`. `init --resume` returns the existing state when kind and context match (`release-mismatch` otherwise).
+- Reject codes: `release-invalid`, `release-exists`, `planning-not-started`, `doc-missing`, `doc-invalid`, `backlog-missing`, `backlog-invalid`, `docs-invalid`, `doc-not-accepted`, `backlog-not-accepted`, `questions-open`, `staged-changes`, `git-unavailable`, `use-freeze`, `already-frozen`, `question-unknown`, `question-closed`, `release-mismatch`.
+- Acceptance: the first acceptance keeps the document's version (adding a history entry only when none exists for it); an acceptance after an earlier one that changed the text bumps `version` by 1 and appends a history entry (`change` from `--note`, default "Revised"; `by_change: planning:<rel>`). The recorded revision is `docRevisionOfText` computed after version and history are written. Accepting the architecture also accepts every ADR with `adr_status: proposed` (status, `adr_status`, `## Status` body, revision).
+- Freeze guard: the freeze requires `cp docs check --release` clean with no `notAccepted`, a state entry matching the current revision for the release document and for every required document (a `kind: release` planning may reuse prd/nfr/stack/architecture accepted in an earlier planning without a state entry), an accepted and unchanged backlog draft, and no open blocking question. It publishes in epic order, dependencies first, tickets get `meta.client_id` = the draft ticket ID, `dependencies` = the real keys of already published blockers, `doc_refs` = `releases/<rel>.md#e-n`, and the sections `outcome` and `scope` (the other four empty). The commit uses pathspecs (the accepted documents, all ADRs, `context/planning/<rel>`, and in files mode `context/backlog/<rel>` plus `context/backlog/.clients.json`), `--allow-empty`, trailer `CP-Freeze: <rel>`, and refuses when one of those paths is already staged. A re-run on a `frozen` state only adopts or makes the missing commit. Crash points for tests: `plan-freeze-after-<k>` and `plan-freeze-before-commit`.
+- Planning events (`context/planning/<rel>/events.jsonl`) are free-form lines `{type, at, release, …}` (`PLANNING_STARTED`, `DOC_ACCEPTED`, `TRACKER_WRITE_INTENDED/COMPLETED`, …). They are not validated by `event.schema.json`, which requires `changeId`.
+- Skills never run commands for the user. The skill-text lint requires `cp attempt` before `cp advance`; planning skills satisfy it by saying they call neither (planning has no run). The document skills hand back after validating with `cp docs check` and never accept.
+- Feature detail that `cp-vision` sets aside travels through the ledger as a non-blocking question starting with "Carry to the release scope:"; `cp-release` takes it into capabilities and resolves it.
+- Reverse mode adds a `## Current State` section after the required sections (allowed by the validators); the stack in reverse mode omits `prd_revision` and `release_revision` because the PRD isn't accepted yet.
+- `cp-tech-stack-selector` keeps its v1 run mode (change ID, `context/foundation/tech-stack.md`, handoff) unchanged; planning mode (no change ID) is documented in `SKILL.md` and `references/planning-mode.md` and writes `context/tech/stack.md` straight from the template, pinned through `prd_revision` and `release_revision`.
+
+**Notes for later stages**
+
+- S05: grooming starts from the published draft tickets: `outcome` and `scope` are filled, `exclusions`, `acceptanceCriteria`, `technicalNotes` and `openQuestions` are empty; `meta.light_candidate` and `doc_refs` (`releases/<rel>.md#e-n`) are set. The planning `state.json` holds `published[]` (clientId → ref) and a frozen release.
+- S06/S07: the v1 selector script still writes `context/foundation/tech-stack.md` in run mode; S06 should drop run mode or point the script at `context/tech/stack.md`. S07 should reuse the planning `TRACKER_WRITE_INTENDED/COMPLETED` events written by `freeze`, and give `FakeTracker`/real adapters `createTicketResult` (the fake is already idempotent by `client_id`).
+- S10: the planning question ledger (`questions.json`: `{schemaVersion: 1, release, questions[]}`, ids `PQ-n`, fields as in the v1 ledger) has no schema file yet (S00 note). Add `planning-questions.schema.json` if the UI reads it.
+- S11 migration can reuse `plan-state accept` for migrated documents (it needs an initialised planning state for the release) and `freeze` for the migrated backlog.
+- The skill folders each install their own `references/interview.md`; `setup.mjs` only adds `runner.md`, so the copies in the skill folders are what installs.

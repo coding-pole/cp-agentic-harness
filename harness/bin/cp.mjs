@@ -15,9 +15,10 @@ import { cmdRevise } from "../lib/commands/revise.mjs";
 import { cmdUi } from "../lib/commands/ui.mjs";
 import { cmdDocsCheck } from "../lib/commands/docs.mjs";
 import { cmdTicket, cmdTracker } from "../lib/commands/ticket.mjs";
+import { cmdPlanState } from "../lib/commands/plan-state.mjs";
 import { cmdNext, cmdAdvance, cmdAttempt, decorate } from "../lib/commands/advance.mjs";
 
-const BOOLEAN = new Set(["reject", "ticket-only", "manual", "abandon", "clear", "json", "help", "amend", "dry-run", "agent", "open", "sample"]);
+const BOOLEAN = new Set(["reject", "ticket-only", "manual", "abandon", "clear", "json", "help", "amend", "dry-run", "agent", "open", "sample", "blocking", "withdraw", "resume"]);
 
 function parseArgs(argv) {
   const pos = [], opts = {};
@@ -42,6 +43,7 @@ const USAGE = `cp ${RUNNER_VERSION} — gate runner for cp-workflow@1
   cp ticket create --from <file> | update <ref> --from <file> | show <ref> | list [--release R --epic E --status S] | check <ref>
   cp ticket ready <ref> --hash <contentHash> --relay conversation   record the user's confirmation that the ticket is ready
   cp tracker status|test                 backlog kind, reachability, counts per status (test = read-only round trip)
+  cp plan-state show|init|set-stage|accept|question|answer|freeze <release> …   planning state, document acceptance and the package freeze
   cp next <id>                           the one action the run waits on (skill, decision, wait, operator, done)
   cp advance <id>                        run every runner-owned step allowed now, then return the action it stopped at
   cp attempt <id> <step> [P<N>|R<n>]     a stage skill opens its own attempt (idempotent; same checks as cp start)
@@ -79,6 +81,7 @@ async function dispatch(cmd, pos, opts) {
     }
     case "ticket": return cmdTicket(root, pos[0], pos.slice(1), opts);
     case "tracker": return cmdTracker(root, pos[0]);
+    case "plan-state": return cmdPlanState(root, pos[0], pos.slice(1), opts);
     case "new": return cmdNew(root, id, opts);
     case "light": { const ctx = load(); assertEnabled(root, id); return cmdLight(ctx, opts); }
     case "next": return cmdNext(load());
