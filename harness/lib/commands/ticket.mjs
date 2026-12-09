@@ -6,6 +6,7 @@ import { git, toplevel } from "../git.mjs";
 import { canonical, checkReady, contentHash, parseAcs, SECTION_KEYS } from "../ticket.mjs";
 import { assertRelease } from "../tracker/files.mjs";
 import { getTracker, loadProfileSettings } from "../tracker/index.mjs";
+import { approvedChangePaths } from "./doc-change.mjs";
 import { previousFrom, readRecord, readinessPaths, readinessState, refKey, writeRecord } from "../readiness.mjs";
 
 const need = (v, what) => { if (v === undefined || v === true || v === "") throw usage(what); return String(v); };
@@ -46,7 +47,10 @@ function cmdCreate(root, opts) {
   const title = String(input.title || "").trim();
   if (!title) throw usage("the input needs a title");
   const release = input.release || settings.backlog.unplanned_release;
-  const epic = input.epic ?? null;
+  const adHoc = input.adHoc === true || opts["ad-hoc"] === true;
+  if (input.epic === "none" && release !== settings.backlog.unplanned_release) throw usage(`epic "none" is only allowed in the ${settings.backlog.unplanned_release} release`);
+  if (adHoc && !input.epic) throw usage(`an ad-hoc ticket needs an epic of ${release}, or epic "none" in the ${settings.backlog.unplanned_release} release`);
+  const epic = input.epic && input.epic !== "none" ? input.epic : null;
   const clientId = input.clientId ?? opts["client-id"] ?? null;
   assertRelease(release);
   tracker.ensureRelease({ id: release, title: input.releaseTitle || release });
@@ -124,24 +128,57 @@ function commitReady(root, ref, files) {
   }
 }
 
-function cmdReady(root, ref, opts) {
-  need(ref, "cp ticket ready <ref> --hash <contentHash> --relay conversation");
-  const hash = need(opts.hash, "cp ticket ready needs --hash <the content hash shown to the user>");
-  if (opts.relay !== "conversation") throw usage("cp ticket ready needs --relay conversation: only a reply the user gave in the conversation can make a ticket ready");
-  const { tracker } = open(root);
+/** Record readiness for one ticket against the hash the user was shown. Throws a reject for a failed check or a stale hash. */
+function readyOne(root, tracker, ref, hash, extraFiles = []) {
   const t = model(tracker.getTicket(ref));
   const c = checkReady(t, context(root, tracker, t.ref));
   if (!c.ok) throw reject("not-ready", `${t.id} is not ready: ${c.errors.length} problem(s).`, { reasons: toReasons(c.errors), say: `${t.id} cannot be marked ready yet. ${c.errors.map((e) => e.say).join(" ")}` });
   const now = contentHash(t);
-  if (hash !== now) throw reject("ready-stale", `${t.id} changed after the content the user confirmed (confirmed ${hash.slice(0, 19)}, now ${now.slice(0, 19)}).`, { reasons: [`current content hash ${now}`], say: `${t.id} changed since it was shown. Show the current version and ask for confirmation again.` });
+  if (hash !== now) {
+    const r = readinessState(root, t);
+    throw reject("ready-stale", `${t.id} changed after the content the user confirmed (confirmed ${hash.slice(0, 19)}, now ${now.slice(0, 19)}).`, { reasons: [`current content hash ${now}`], say: `${t.id} changed since it was shown. Show the current version and ask for confirmation again.`, diff: r.diff || null, canonical: canonical(t), contentHash: now, key: t.id });
+  }
   const record = writeRecord(root, t, { source: "cp ticket ready", relay: "conversation" });
   const status = tracker.setStatus(t.ref, "ready");
   const p = readinessPaths(root, t.ref);
-  const files = [p.relJson, p.relMd];
+  const files = [p.relJson, p.relMd, ...extraFiles];
   if (tracker.kind === "files") { const f = tracker.locate(t.ref).path; files.push(relative(root, f)); }
   const commit = commitReady(root, t.ref, files);
   return ok("ticket ready", `${t.id} is ready.${commit.committed ? " Recorded with a local commit." : ` No commit made (${commit.reason}).`}`,
     { ref: t.ref, key: t.id, contentHash: now, record: p.relJson, status, commit, acIds: record.acIds });
+}
+
+const asList = (v) => (v === undefined || v === true ? [] : Array.isArray(v) ? v : [v]);
+
+function cmdReady(root, ref, opts) {
+  if (opts.relay !== "conversation") throw usage("cp ticket ready needs --relay conversation: only a reply the user gave in the conversation can make a ticket ready");
+  const refs = asList(opts.ref), hashes = asList(opts.hash);
+  const { tracker } = open(root);
+  const docPaths = approvedChangePaths(root);
+  if (!refs.length) {
+    need(ref, "cp ticket ready <ref> --hash <contentHash> --relay conversation");
+    if (hashes.length !== 1) throw usage("cp ticket ready needs --hash <the content hash shown to the user>");
+    return readyOne(root, tracker, ref, hashes[0], docPaths);
+  }
+  if (ref) throw usage("give the tickets either as a positional reference or as --ref/--hash pairs, not both");
+  if (refs.length !== hashes.length) throw usage("every --ref needs its own --hash");
+  if (new Set(refs).size !== refs.length) throw usage("a ticket appears twice in the batch");
+  const results = [];
+  let carried = false;
+  refs.forEach((r, i) => {
+    try {
+      const out = readyOne(root, tracker, r, hashes[i], carried ? [] : docPaths);
+      carried = true;
+      results.push({ ref: out.ref, key: out.key, result: "pass", contentHash: out.contentHash, record: out.record, commit: out.commit });
+    } catch (e) {
+      if (!(e instanceof CpError) || e.result !== "reject") throw e;
+      results.push({ ref: r, key: e.extra.key || refKey(r), result: "reject", code: e.code, say: e.extra.say || e.message, reasons: e.extra.reasons || [], ...(e.extra.diff !== undefined ? { diff: e.extra.diff, canonical: e.extra.canonical, contentHash: e.extra.contentHash } : {}) });
+    }
+  });
+  const good = results.filter((r) => r.result === "pass"), bad = results.filter((r) => r.result === "reject");
+  if (!bad.length) return ok("ticket ready", `${good.length} ticket(s) are ready.`, { results, readyCount: good.length });
+  return { gate: "ticket ready", result: "reject", code: "ready-partial", message: `${good.length} of ${results.length} ticket(s) were marked ready; ${bad.length} were not.`, reasons: bad.map((b) => `${b.key}: ${b.code}`),
+    say: `${good.length} of ${results.length} ticket(s) are ready. Not ready: ${bad.map((b) => `${b.key} (${b.code})`).join(", ")}.`, results, readyCount: good.length };
 }
 
 export function cmdTicket(root, sub, pos, opts) {

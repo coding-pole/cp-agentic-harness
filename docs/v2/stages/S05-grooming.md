@@ -1,7 +1,7 @@
 ---
 id: S05
 title: Grooming and ad-hoc ticket intake
-status: todo
+status: done
 depends_on: [S01, S03]
 requirements: [R-8, R-9, R-10, R-11, R-12]
 size: M
@@ -85,4 +85,34 @@ Turn draft tickets into ready tickets in a conversation, for one ticket, a list,
 
 ## Completion record
 
-_To be filled by the agent._
+**Proof**
+
+- S05-AC-1: pass. `harness/test/groom.test.mjs`: "S05-AC-1: batch grooming of n tickets ends with n readiness records bound to the hashes shown; a failing ticket gets none" (3 ready + 1 failing check: 3 records, none for the failing one, each record's `contentHash` equals the hash shown).
+- S05-AC-2: pass. `groom.test.mjs`: "S05-AC-2: a stale hash is refused with its diff, and the others are recorded".
+- S05-AC-3: pass. `groom.test.mjs`: "S05-AC-3: apply changes only the target section, bumps version, appends history by groom:<ref>" and "S05-AC-3: apply refuses when the document changed since the proposal, and a tampered patch" (`doc-change-stale`, `patch-tampered`).
+- S05-AC-4: pass. `groom.test.mjs`: "S05-AC-4: an ad-hoc ticket needs an epic, or an explicit none only in the unplanned release, and passes the check before readiness".
+- S05-AC-5: pass. `skills/cp-groom/test/cp-groom.test.mjs` ("S05-AC-5: never ready without the user's reply, batch questions once, a change above ticket level goes through a doc-change proposal") and `test/skill-text.test.mjs` (lint now covers `cp-groom`).
+- S05-AC-6: pass. `groom.test.mjs`: "AS-v2-3 and AS-v2-6: batch grooming and an ad-hoc bug become ready tickets with the fake tracker" (runner level, `CP_TRACKER=fake`).
+
+**Deviations**
+
+- `harness/bin/cp.mjs` changed beyond registering the command (accepted for registering `doc-change`): the options `ref` and `hash` may now repeat and collect into an array (all other options keep "last wins"), and `ad-hoc` is a boolean flag. Needed for the batch `cp ticket ready --ref … --hash …`.
+- `harness/lib/commands/doc-change.mjs` carries its own small `appendHistory` (same shape as the one in `plan-state.mjs`, which is not exported) because `plan-state.mjs` is outside the Deliverables. It can be exported and shared later.
+- The skill folder also carries `references/runner.md` and `references/interview.md` (copies of the shared files, checked by the test), as the S04 skills do.
+
+**Decisions (implementation choices)**
+
+- `cp doc-change propose --from <json>`: input `{ref, doc, release|adr, section, reason, level_justification, new_text}`. The target path is derived from `doc` (and `release` or `adr`), never taken from the input. `section` is a `##` or `###` heading, or an id (`E-2`, `NFR-3`) matching the start of a heading. The patch is a one-hunk unified diff of the whole file, written by the runner; `apply` reads it back, requires every context and removed line to match, and checks that the text before and after the section is byte-identical. `level` equals the `doc` kind. `change_id` is `groom-<ticket key>`; the ticket ref is kept on a `Ticket:` line in the body (the schema has no field), and `by_change` is `groom:<ref>`.
+- `apply` needs `--relay conversation`. It refuses with `doc-change-stale` (document revision differs from `base_revision`), `patch-tampered`, `patch-mismatch`, `patch-outside-section`, `doc-invalid-after-change` (the change would add a validator error) and `doc-change-closed`. `apply` never re-stamps `accepted_revision`: an accepted document shows as changed-since-accepted and needs `cp plan-state accept` again before the next freeze (contracts-v2 §4.9, architecture §3.3). Apply is crash-safe: if the document already carries the change (patch new side present, history names `groom:<ref>`) while `D<n>` is still `proposed`, a retry only completes the status write. Nothing is committed by `apply`: the next `cp ticket ready` commit carries every approved doc change (target, `D<n>.md`, `.patch`).
+- `cp ticket ready` batch: `--ref/--hash` pairs, each validated on its own, one readiness commit per ticket; the approved doc changes ride on the first ticket that passes. When any ticket is refused, the result is `reject` / `ready-partial` (exit 13) with `results[]` (per ticket: `pass`, or `reject` with `code`, `say`, and for a stale hash `diff`, `canonical` and the current `contentHash`); the others stay recorded. The single positional form is unchanged.
+- Stale diff: the runner doesn't keep the text the user was shown, so the `diff` is against the last readiness snapshot when there is one; otherwise `diff` is null and `canonical` holds the current text for the skill to show.
+- `cp ticket create --ad-hoc` (or `adHoc: true` in the input) requires `epic`: an epic of the release, or `"none"`, and `"none"` is accepted only in the unplanned release (`backlog.unplanned_release`). A plain create keeps the S03 behaviour. In the ad-hoc case an `epic` the release document doesn't define is refused by the tracker (`epic-unknown`).
+
+**Notes for later stages**
+
+- S06: for `cp-groom <ref> --in-run <id>`, `cp-run` owns the attempt; the skill only grooms and returns. The in-run doc change (worktree target, `pins.docs`) is yours; reuse `doc-change.mjs` (`propose` and `apply` take the root, so call them against the worktree) and extend the target resolution if the run's documents live elsewhere.
+- Files mode leaves an untracked `context/backlog/<rel>/.seq` counter after a create; it is not committed by the ready commit.
+- `cp ticket ready` for a ticket in the fake or a real tracker commits only `context/readiness/*` (and approved doc changes), as in S03.
+
+
+**Fix round (F1-F3)**: F1 apply no longer re-stamps `accepted_revision` (test "F1"); F2 idempotent retry after a crash between the document and status writes (test "F2"); F3 doc changes attach to the first passing ticket of a batch (test "F3"). V2-D13 and V2-D14 are confirmed by the maintainer.

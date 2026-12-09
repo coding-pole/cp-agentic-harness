@@ -15,21 +15,27 @@ import { cmdRevise } from "../lib/commands/revise.mjs";
 import { cmdUi } from "../lib/commands/ui.mjs";
 import { cmdDocsCheck } from "../lib/commands/docs.mjs";
 import { cmdTicket, cmdTracker } from "../lib/commands/ticket.mjs";
+import { cmdDocChange } from "../lib/commands/doc-change.mjs";
 import { cmdPlanState } from "../lib/commands/plan-state.mjs";
 import { cmdNext, cmdAdvance, cmdAttempt, decorate } from "../lib/commands/advance.mjs";
 
-const BOOLEAN = new Set(["reject", "ticket-only", "manual", "abandon", "clear", "json", "help", "amend", "dry-run", "agent", "open", "sample", "blocking", "withdraw", "resume"]);
+const BOOLEAN = new Set(["reject", "ticket-only", "manual", "abandon", "clear", "json", "help", "amend", "dry-run", "agent", "open", "sample", "blocking", "withdraw", "resume", "ad-hoc"]);
 
+// Options that may repeat (a batch of --ref/--hash pairs for cp ticket ready); every other repeated option keeps its last value.
+const REPEATABLE = new Set(["ref", "hash"]);
 function parseArgs(argv) {
   const pos = [], opts = {};
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a.startsWith("--")) {
       const [k, v] = a.slice(2).split(/=(.*)/s);
-      if (v !== undefined) opts[k] = v;
-      else if (BOOLEAN.has(k)) opts[k] = true;
-      else if (i + 1 < argv.length && !argv[i + 1].startsWith("--")) opts[k] = argv[++i];
-      else opts[k] = true;
+      let val;
+      if (v !== undefined) val = v;
+      else if (BOOLEAN.has(k)) val = true;
+      else if (i + 1 < argv.length && !argv[i + 1].startsWith("--")) val = argv[++i];
+      else val = true;
+      if (REPEATABLE.has(k) && k in opts) opts[k] = [].concat(opts[k], val);
+      else opts[k] = val;
     } else pos.push(a);
   }
   return { pos, opts };
@@ -42,6 +48,8 @@ const USAGE = `cp ${RUNNER_VERSION} — gate runner for cp-workflow@1
   cp docs check [--release <rel>]        validate the product and tech documents and the required set for a release
   cp ticket create --from <file> | update <ref> --from <file> | show <ref> | list [--release R --epic E --status S] | check <ref>
   cp ticket ready <ref> --hash <contentHash> --relay conversation   record the user's confirmation that the ticket is ready
+  cp ticket ready --ref <ref> --hash <h> [--ref <ref> --hash <h> …] --relay conversation   batch: each ticket is validated on its own
+  cp doc-change propose --from <file> | show <D<n>> | apply <D<n>> --relay conversation | reject <D<n>>   a change above ticket level, outside a run
   cp tracker status|test                 backlog kind, reachability, counts per status (test = read-only round trip)
   cp plan-state show|init|set-stage|accept|question|answer|freeze <release> …   planning state, document acceptance and the package freeze
   cp next <id>                           the one action the run waits on (skill, decision, wait, operator, done)
@@ -80,6 +88,7 @@ async function dispatch(cmd, pos, opts) {
       return cmdDocsCheck(root, { release: opts.release === true ? undefined : opts.release });
     }
     case "ticket": return cmdTicket(root, pos[0], pos.slice(1), opts);
+    case "doc-change": return cmdDocChange(root, pos[0], pos.slice(1), opts);
     case "tracker": return cmdTracker(root, pos[0]);
     case "plan-state": return cmdPlanState(root, pos[0], pos.slice(1), opts);
     case "new": return cmdNew(root, id, opts);
