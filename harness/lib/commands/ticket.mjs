@@ -1,0 +1,180 @@
+// cp ticket create|update|show|list|check|ready, and cp tracker status|test. Project-level (no change ID).
+import { existsSync, readFileSync } from "node:fs";
+import { relative } from "node:path";
+import { CpError, reject, usage } from "../util.mjs";
+import { git, toplevel } from "../git.mjs";
+import { canonical, checkReady, contentHash, parseAcs, SECTION_KEYS } from "../ticket.mjs";
+import { assertRelease } from "../tracker/files.mjs";
+import { getTracker, loadProfileSettings } from "../tracker/index.mjs";
+import { previousFrom, readRecord, readinessPaths, readinessState, refKey, writeRecord } from "../readiness.mjs";
+
+const need = (v, what) => { if (v === undefined || v === true || v === "") throw usage(what); return String(v); };
+const ok = (gate, say, extra = {}) => ({ gate, result: "pass", say, ...extra });
+
+function readJsonFile(path) {
+  if (!existsSync(path)) throw usage(`file not found: ${path}`);
+  try { return JSON.parse(readFileSync(path, "utf8")); } catch (e) { throw usage(`${path} is not valid JSON: ${e.message}`); }
+}
+
+const open = (root) => {
+  const settings = loadProfileSettings(root);
+  return { settings, tracker: getTracker(settings, root) };
+};
+
+/** The model ticket for a tracker view. */
+const model = (v) => ({ ref: v.ref, id: v.key, release: v.release, title: v.title, sections: v.sections, unknownSections: v.unknownSections || [], meta: v.meta, status: v.status });
+
+function context(root, tracker, ref) {
+  const rec = readRecord(root, ref);
+  return { root, ticketExists: (dep) => tracker.hasTicket(dep), previous: previousFrom(rec) };
+}
+
+const toReasons = (errors) => errors.map((e) => `${e.code}: ${e.say}`);
+
+/** Normalise the JSON input: only known section keys, string values. */
+function inputSections(s = {}) {
+  const out = {};
+  for (const k of SECTION_KEYS) if (k in s) out[k] = Array.isArray(s[k]) ? s[k].join("\n") : String(s[k] ?? "");
+  const bad = Object.keys(s).filter((k) => !SECTION_KEYS.includes(k));
+  if (bad.length) throw usage(`unknown section(s) in --from: ${bad.join(", ")} (use ${SECTION_KEYS.join(", ")})`);
+  return out;
+}
+
+function cmdCreate(root, opts) {
+  const input = readJsonFile(need(opts.from, "cp ticket create --from <file.json>"));
+  const { settings, tracker } = open(root);
+  const title = String(input.title || "").trim();
+  if (!title) throw usage("the input needs a title");
+  const release = input.release || settings.backlog.unplanned_release;
+  const epic = input.epic ?? null;
+  const clientId = input.clientId ?? opts["client-id"] ?? null;
+  assertRelease(release);
+  tracker.ensureRelease({ id: release, title: input.releaseTitle || release });
+  if (epic) tracker.ensureEpic({ release, epicId: epic, title: input.epicTitle || epic });
+  const sections = { ...Object.fromEntries(SECTION_KEYS.map((k) => [k, ""])), ...inputSections(input.sections) };
+  const args = { release, epic, title, sections, meta: { ...(input.meta || {}), ...(clientId ? { client_id: clientId } : {}) } };
+  const { ref, created } = tracker.createTicketResult ? tracker.createTicketResult(args) : { ref: tracker.createTicket(args), created: true };
+  const t = model(tracker.getTicket(ref));
+  return ok("ticket create", created ? `Created ticket ${t.id} (${t.title}).` : `Ticket ${t.id} already exists for this request; nothing new was created.`,
+    { ref, key: t.id, created, contentHash: contentHash(t), status: t.status });
+}
+
+function cmdUpdate(root, ref, opts) {
+  need(ref, "cp ticket update <ref> --from <file.json>");
+  const input = readJsonFile(need(opts.from, "cp ticket update <ref> --from <file.json>"));
+  const { tracker } = open(root);
+  const cur = tracker.getTicket(ref);
+  const patch = {};
+  if (input.title !== undefined) patch.title = String(input.title);
+  if (input.sections) patch.sections = { ...cur.sections, ...inputSections(input.sections) };
+  const meta = { ...(input.meta || {}), ...(input.epic !== undefined ? { epic: input.epic } : {}) };
+  if (Object.keys(meta).length) patch.meta = meta;
+  if (patch.meta?.epic) tracker.ensureEpic({ release: cur.release, epicId: patch.meta.epic });
+  tracker.updateTicket(ref, patch);
+  const t = model(tracker.getTicket(ref));
+  const r = readinessState(root, t);
+  return ok("ticket update", `Updated ${t.id}.${r.state === "changed-since-ready" ? " It was ready before, so it needs to be confirmed as ready again." : ""}`,
+    { ref, key: t.id, contentHash: contentHash(t), readiness: r.state, ...(r.diff ? { diff: r.diff } : {}) });
+}
+
+function cmdShow(root, ref) {
+  need(ref, "cp ticket show <ref>");
+  const { tracker } = open(root);
+  const t = model(tracker.getTicket(ref));
+  const ctx = context(root, tracker, t.ref);
+  const r = readinessState(root, t, ctx);
+  const c = checkReady(t, ctx);
+  return ok("ticket show", `${t.id}: ${t.title} (${t.status}, readiness ${r.state}).`, {
+    ref: t.ref, key: t.id, release: t.release, title: t.title, status: t.status, meta: t.meta, sections: t.sections,
+    acs: parseAcs(t.sections.acceptanceCriteria).acs, contentHash: contentHash(t), canonical: canonical(t),
+    readiness: r.state, ...(r.diff ? { diff: r.diff } : {}), check: { ok: c.ok, errors: c.errors },
+  });
+}
+
+function cmdList(root, opts) {
+  const { tracker } = open(root);
+  const f = {};
+  for (const k of ["release", "epic", "status"]) if (typeof opts[k] === "string") f[k] = opts[k];
+  const tickets = tracker.listTickets(f);
+  return ok("ticket list", `${tickets.length} ticket(s).`, { tickets });
+}
+
+function cmdCheck(root, ref) {
+  need(ref, "cp ticket check <ref>");
+  const { tracker } = open(root);
+  const t = model(tracker.getTicket(ref));
+  const c = checkReady(t, context(root, tracker, t.ref));
+  if (!c.ok) {
+    throw reject("not-ready", `${t.id} is not ready: ${c.errors.length} problem(s).`, { reasons: toReasons(c.errors), say: `${t.id} is not ready yet. ${c.errors.map((e) => e.say).join(" ")}` });
+  }
+  return ok("ticket check", `${t.id} passes the readiness check.`, { ref: t.ref, key: t.id, contentHash: contentHash(t) });
+}
+
+function commitReady(root, ref, files) {
+  const top = toplevel(root);
+  if (!top) return { committed: false, reason: "not a git checkout" };
+  const paths = files.filter((p) => existsSync(`${root}/${p}`));
+  try {
+    git(root, ["add", "--", ...paths]);
+    if (git(root, ["diff", "--cached", "--name-only", "--", ...paths]) === "") return { committed: false, reason: "nothing to commit" };
+    git(root, ["commit", "-m", `cp: ${refKey(ref)} ready\n\nCP-Ready: ${ref}`, "--", ...paths]);
+    return { committed: true, sha: git(root, ["rev-parse", "HEAD"]) };
+  } catch (e) {
+    return { committed: false, reason: `the local commit failed: ${e.message}` };
+  }
+}
+
+function cmdReady(root, ref, opts) {
+  need(ref, "cp ticket ready <ref> --hash <contentHash> --relay conversation");
+  const hash = need(opts.hash, "cp ticket ready needs --hash <the content hash shown to the user>");
+  if (opts.relay !== "conversation") throw usage("cp ticket ready needs --relay conversation: only a reply the user gave in the conversation can make a ticket ready");
+  const { tracker } = open(root);
+  const t = model(tracker.getTicket(ref));
+  const c = checkReady(t, context(root, tracker, t.ref));
+  if (!c.ok) throw reject("not-ready", `${t.id} is not ready: ${c.errors.length} problem(s).`, { reasons: toReasons(c.errors), say: `${t.id} cannot be marked ready yet. ${c.errors.map((e) => e.say).join(" ")}` });
+  const now = contentHash(t);
+  if (hash !== now) throw reject("ready-stale", `${t.id} changed after the content the user confirmed (confirmed ${hash.slice(0, 19)}, now ${now.slice(0, 19)}).`, { reasons: [`current content hash ${now}`], say: `${t.id} changed since it was shown. Show the current version and ask for confirmation again.` });
+  const record = writeRecord(root, t, { source: "cp ticket ready", relay: "conversation" });
+  const status = tracker.setStatus(t.ref, "ready");
+  const p = readinessPaths(root, t.ref);
+  const files = [p.relJson, p.relMd];
+  if (tracker.kind === "files") { const f = tracker.locate(t.ref).path; files.push(relative(root, f)); }
+  const commit = commitReady(root, t.ref, files);
+  return ok("ticket ready", `${t.id} is ready.${commit.committed ? " Recorded with a local commit." : ` No commit made (${commit.reason}).`}`,
+    { ref: t.ref, key: t.id, contentHash: now, record: p.relJson, status, commit, acIds: record.acIds });
+}
+
+export function cmdTicket(root, sub, pos, opts) {
+  switch (sub) {
+    case "create": return cmdCreate(root, opts);
+    case "update": return cmdUpdate(root, pos[0], opts);
+    case "show": return cmdShow(root, pos[0]);
+    case "list": return cmdList(root, opts);
+    case "check": return cmdCheck(root, pos[0]);
+    case "ready": return cmdReady(root, pos[0], opts);
+    default: throw usage("cp ticket create|update|show|list|check|ready ...");
+  }
+}
+
+export function cmdTracker(root, sub) {
+  if (sub !== "status" && sub !== "test") throw usage("cp tracker status|test");
+  const { settings, tracker } = open(root);
+  const kind = process.env.CP_TRACKER === "fake" ? "fake" : settings.tracker.kind;
+  try {
+    tracker.ping();
+    const tickets = tracker.listTickets();
+    if (sub === "test") {
+      tracker.listReleases();
+      if (tickets[0]) tracker.getTicket(tickets[0].ref);
+      return ok("tracker test", `The ${kind} tracker works: read ${tickets.length} ticket(s).`, { kind, reachable: true, readOnly: true });
+    }
+    const counts = {};
+    for (const t of tickets) counts[t.status] = (counts[t.status] || 0) + 1;
+    return ok("tracker status", `The ${kind} tracker is reachable with ${tickets.length} ticket(s).`, { kind, reachable: true, counts, total: tickets.length });
+  } catch (e) {
+    if (e instanceof CpError && e.code === "tracker-unavailable") {
+      return { gate: `tracker ${sub}`, result: "wait", code: "tracker-unavailable", say: `The ${kind} tracker can't be reached right now.`, kind, reachable: false, message: e.message, reasons: [] };
+    }
+    throw e;
+  }
+}

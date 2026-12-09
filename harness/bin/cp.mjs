@@ -14,6 +14,7 @@ import { revisionLines } from "../lib/revision-summary.mjs";
 import { cmdRevise } from "../lib/commands/revise.mjs";
 import { cmdUi } from "../lib/commands/ui.mjs";
 import { cmdDocsCheck } from "../lib/commands/docs.mjs";
+import { cmdTicket, cmdTracker } from "../lib/commands/ticket.mjs";
 import { cmdNext, cmdAdvance, cmdAttempt, decorate } from "../lib/commands/advance.mjs";
 
 const BOOLEAN = new Set(["reject", "ticket-only", "manual", "abandon", "clear", "json", "help", "amend", "dry-run", "agent", "open", "sample"]);
@@ -38,6 +39,9 @@ const USAGE = `cp ${RUNNER_VERSION} — gate runner for cp-workflow@1
   cp new <id> --source ticket:<ref>|spec:<path>|idea:<text> [--title T] [--repo owner/repo]
   cp light <id> --kind tweak|rename|ui|test --reason "<why the scope and verification are clear>"
   cp docs check [--release <rel>]        validate the product and tech documents and the required set for a release
+  cp ticket create --from <file> | update <ref> --from <file> | show <ref> | list [--release R --epic E --status S] | check <ref>
+  cp ticket ready <ref> --hash <contentHash> --relay conversation   record the user's confirmation that the ticket is ready
+  cp tracker status|test                 backlog kind, reachability, counts per status (test = read-only round trip)
   cp next <id>                           the one action the run waits on (skill, decision, wait, operator, done)
   cp advance <id>                        run every runner-owned step allowed now, then return the action it stopped at
   cp attempt <id> <step> [P<N>|R<n>]     a stage skill opens its own attempt (idempotent; same checks as cp start)
@@ -73,6 +77,8 @@ async function dispatch(cmd, pos, opts) {
       if (pos[0] !== "check") throw new CpError("usage", "usage", "cp docs check [--release <rel>] --json");
       return cmdDocsCheck(root, { release: opts.release === true ? undefined : opts.release });
     }
+    case "ticket": return cmdTicket(root, pos[0], pos.slice(1), opts);
+    case "tracker": return cmdTracker(root, pos[0]);
     case "new": return cmdNew(root, id, opts);
     case "light": { const ctx = load(); assertEnabled(root, id); return cmdLight(ctx, opts); }
     case "next": return cmdNext(load());

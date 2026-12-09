@@ -1,7 +1,7 @@
 ---
 id: S03
 title: Backlog store, ticket v2, readiness records, file adapter
-status: todo
+status: done
 depends_on: [S02]
 requirements: [R-7, R-9, R-10, R-13, R-14]
 size: L
@@ -109,4 +109,45 @@ GitHub and Linear come in S07 on top of the same interface.
 
 ## Completion record
 
-_To be filled by the agent._
+**Proof**
+
+- S03-AC-1: pass. `ticket.test.mjs`: "hash is stable under whitespace, status, ID, section order in source and an added empty optional section", "hash changes on title, section text, an AC and meta".
+- S03-AC-2: pass. `ticket.test.mjs`: "each DoR rule has its own error code" (16 cases), "renumbered AC is refused; a retired ID is allowed".
+- S03-AC-3: pass. `readiness.test.mjs`: "ready writes the record only for the current hash; a stale hash writes nothing" (`ready-stale`, exit 13, no files), plus the missing-hash and missing-relay usage errors and "ready refuses a ticket that fails the check".
+- S03-AC-4: pass. `readiness.test.mjs`: "readinessState reports ready, changed-since-ready with a diff, status-only edits stay ready".
+- S03-AC-5: pass. `tracker-files.test.mjs`: "IDs are per release and never reused after a delete" (MVP-003 deleted, next is MVP-004; survives losing `.seq`), "status is derived from cancelled flag, readiness record and runs".
+- S03-AC-6: pass. `readiness.test.mjs`: "cp ticket create is idempotent by clientId"; `tracker-files.test.mjs`: crash-retry test; contract test "createTicket is idempotent by client_id".
+- S03-AC-7: pass. `tracker-contract.test.mjs` runs the same 10 contract tests against `files` and `fake`, and exports `runContract(name, make)`, `ADAPTERS`, `tempRoot` and `FULL` for S07.
+- S03-AC-8: pass. Full `npm test` (summary in the stage report).
+
+**Deviations:** none from architecture. Small additions beyond the stage file: `cp ticket` also prints in the standard `--json` shape through `cp.mjs`; the ready commit is skipped (and says so) without a git checkout, as specified, but the CLI itself requires a git repository because `cp.mjs` resolves the primary checkout first.
+
+**Decisions (implementation choices)**
+
+- V2-D11 (logged in requirements.md, accepted by the maintainer): hidden `context/backlog/.clients.json` for `clientId` idempotency in the files adapter.
+- Ticket key for a file ticket is the release ID upper-cased with hyphens removed plus a 3-digit number (`v1-beta` gives `V1BETA-001`), so it fits the `ticketKey` schema pattern. `.seq` holds the high-water mark; the next ID is max(`.seq`, highest existing file) + 1, and `.seq` moves before the ticket file is written.
+- Canonical rendering: `# title`, the six sections in fixed order with every line trimmed (both ends), blank runs collapsed and HTML comments removed, then a fenced `cp-meta` block with `epic`, sorted `dependencies`, `doc_refs`, `design_refs` and `light_candidate`. `light_candidate` is hashed (stage file lists it; architecture §3.3 does not). Status, ID and release are excluded.
+- `cp ticket ready` requires `--hash` and `--relay conversation` (usage error otherwise). Order: readiness check (`not-ready`), then hash (`ready-stale`), then record, `setStatus`, local commit. The commit uses explicit pathspecs (`git commit -- <paths>`, V2-D6) and a `CP-Ready: <ref>` trailer; a failed commit is reported in the result, not raised. A re-confirmation writes a new `approvedAt`, so it commits again.
+- Derived status (files): `cancelled: true` first, then a run in `context/changes/*/run.json` whose `source.ref` is the ticket (stage `closed` with status `done` is `done`; `closed` otherwise is an abandoned run and ignored; `pr-checks` and `ready-for-human-approval` are `in-review`; any stage other than `intake` and `requirements-approval` is `in-progress`), then a matching readiness record (`ready`), else `draft`. `setStatus` on the files adapter stores only `cancelled`.
+- `readinessState(root, ticket, ctx?)` returns `no-record`, `ready`, `changed-since-ready` (with `diff`) or, only when `ctx` is passed and a matching record no longer passes `checkReady`, `not-ready` (with `errors`).
+- Check codes: `title-missing`, `outcome-missing`, `scope-missing`, `exclusions-missing`, `ac-missing`, `ac-id-invalid`, `ac-id-duplicate`, `verify-missing`, `verify-invalid`, `ac-text-missing`, `open-questions`, `dependency-unknown`, `doc-ref-unresolved`, `epic-unknown`, `ac-renumbered`. The renumber check compares each AC in the previous snapshot with the same ID now; a retired ID is allowed.
+- `cp ticket create|update --from <file.json>`: `{release, epic, title, sections, meta, clientId}`; sections use the keys `outcome, scope, exclusions, acceptanceCriteria, technicalNotes, openQuestions`. A missing `release` becomes `backlog.unplanned_release`. `ensureRelease` and `ensureEpic` run first, so an unknown epic is refused at creation.
+- The fake tracker keeps refs in the `files:` form so its records satisfy `readiness.schema.json`. Knobs in the state file: `fail { op | "*" }` (raises `tracker-unavailable` before acting), `partial { op }` (acts, then raises); `foreignEdit(ref, patch)` simulates an edit by someone else.
+- `getTracker(profile, root)` accepts raw or already-normalised profile settings. `loadProfileSettings(root)` reads `.cp/repository-profile.yaml` as data with defaults (`files`, `unplanned`, 1, none), without v1 schema validation, so v1 and v2 profiles both load. `github` and `linear` raise `tracker-unsupported` until S07.
+- The test helpers (`tempRoot`, `FULL`, `ADAPTERS`, `runContract`) live in `tracker-contract.test.mjs`; its tests register only when it is the test entry point, so other files can import it.
+
+**Notes for later stages**
+
+- S04/S05: `createTicket` takes `sections` (or a `body` of sections Markdown) plus `meta.client_id`. `cp ticket show` returns the canonical text and hash a skill should show the user before `cp ticket ready`.
+- S06: intake can call `readinessState(root, ticket, ctx)`; the snapshot is `context/readiness/<key>.md`. Run state is read from `run.json` `source.ref`, `stage` and `status`.
+- S07: run `runContract` from `tracker-contract.test.mjs` for `github` and `linear`; the `TRACKER_WRITE_INTENDED/COMPLETED` events and the project lock for readiness and backlog writes (architecture §3.4, §10) are not implemented in S03 because the planning and run event streams do not exist yet.
+- S10: ticket comments of the files adapter live in `<ID>.comments.md` next to the ticket; `.seq` and `.clients.json` are hidden files in the backlog.
+
+**Fix round (review findings F1-F6)**
+
+- F1: release IDs are validated at every entry point (`releaseDir`, `nextId`, `ensureRelease`, `createTicket`, `cp ticket create`) against the `releaseId` pattern of `ticket-v2.schema.json`; a bad one is `release-invalid`. Tests: "F1" in `tracker-files.test.mjs` and `readiness.test.mjs` (CLI).
+- F2: the clientId index is read into a `Map`; `clientId` must match `^[A-Za-z0-9_][A-Za-z0-9._:-]{0,127}$` (`client-id-invalid`); a stored ID that is not a ticket ID, or an unreadable index, is `clients-index-corrupt`. Test covers `constructor`, `__proto__`, `toString`.
+- F3: `createTicketResult()` returns `{ ref, created }`; `createTicket` returns the ref; the CLI uses `created` from it.
+- F4: `parseAcs` treats only unindented bullets as ACs and folds indented lines into the AC above; the canonical form is unchanged.
+- F5: unknown `##` headings are returned as `unknownSections` and `checkReady` reports `section-unknown` (added to the check codes).
+- F6 (Out of scope / handoff): S07 owns the `TRACKER_WRITE_INTENDED/COMPLETED` events and the project lock for readiness and backlog writes. S03 does not implement either.
