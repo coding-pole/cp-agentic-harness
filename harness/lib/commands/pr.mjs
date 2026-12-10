@@ -1,10 +1,12 @@
 // verifying → publishing → pr-checks → ready-for-human-approval → closed.
 import { syncStatus, carryPending } from "../tracker/sync.mjs";
-import { existsSync, readdirSync, openSync, closeSync, readFileSync, renameSync } from "node:fs";
+import { existsSync, readdirSync, openSync, closeSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:net";
 import { join } from "node:path";
 import { spawn, spawnSync } from "node:child_process";
 import { CpError, reject, readText, readJson, fileHash, atomicWrite, nowIso, crashPoint, sha7, mkdirp, revisionHash } from "../util.mjs";
-import { assertEnabled } from "../state.mjs";
+import { assertEnabled, changeDir } from "../state.mjs";
+import { withProjectLock } from "../lock.mjs";
 import { validateQaReport } from "../validators.mjs";
 import { parseReview, parseTicket } from "../markdown.mjs";
 import { getAdapter } from "../adapter.mjs";
@@ -35,6 +37,7 @@ export function cmdVerify(ctx) {
   if (!G.isClean(wt)) throw reject("worktree-dirty", "the worktree has uncommitted changes; the candidate must be exactly a commit");
   const head = G.headSha(wt);
   const tree = codeTree(ctx, head);
+  repinDocsAfterRebase(ctx, wt, head, profile);
   const fc = profile.capabilities.full_check;
   const n = ctx.events().filter((e) => e.type === "CHECK_STARTED").length + 1;
   ctx.beginAttempt({ id: `verify-${sha7(head)}-${n}`, kind: "verify", intent: "repository.full_check", details: { candidate: head, command: fc.command } }, "CHECK_STARTED");
@@ -474,7 +477,7 @@ async function qaEnvProblem(ctx, tree) {
   try { env = readJson(ctx.abs(rel)); } catch { return `${rel} is missing`; }
   if (env.codeTreeHash !== tree) return "the environment runs another code tree";
   if (env.health !== "pass") return "the environment health check failed";
-  if (env.baseUrl !== prof.profile.qa.base_url) return "the environment serves another base URL";
+  if (env.baseUrl !== withPort(prof.profile.qa.base_url, portRange(prof.profile) ? env.port ?? null : null)) return "the environment serves another base URL";
   const live = await probeUrl(env.readyUrl);
   return live.ok ? null : `${env.readyUrl} does not answer (${live.detail})`;
 }
@@ -562,7 +565,11 @@ function ownsGroup(env) {
  * group that a later `down` did not already stop and that is still ours. Returns { stopped, skipped }.
  */
 export function stopEnvs(ctx, profile, qaWt) {
-  if (profile.qa.stop?.command) spawnSync("sh", ["-c", profile.qa.stop.command], { cwd: existsSync(qaWt) ? qaWt : ctx.root, stdio: "ignore" });
+  if (profile.qa.stop?.command) {
+    // With a port range the stop command may name ${port}: it gets the port of the latest environment this run started.
+    const lastPort = [...ctx.events()].reverse().find((e) => e.type === "QA_ENV_RECORDED" && e.action === "up" && e.port != null)?.port ?? null;
+    spawnSync("sh", ["-c", withPort(profile.qa.stop.command, portRange(profile) ? lastPort : null)], { cwd: existsSync(qaWt) ? qaWt : ctx.root, stdio: "ignore" });
+  }
   const evs = ctx.events().filter((e) => e.type === "QA_ENV_RECORDED");
   const lastDown = evs.map((e, i) => (e.action === "down" ? i : -1)).reduce((a, b) => Math.max(a, b), -1);
   const evd = join(ctx.dir, "evidence");
@@ -599,6 +606,73 @@ async function waitHealthy(url, timeoutMs, failed = () => null) {
   return { ok: false, detail: `not healthy after ${Math.round(timeoutMs / 1000)}s: ${last}` };
 }
 
+// ---------------------------------------------------------------- QA ports (S08)
+
+const PORT_TOKEN = "${port}";
+const withPort = (text, port) => (port === null || port === undefined ? String(text) : String(text).split(PORT_TOKEN).join(String(port)));
+
+/** `qa.port_range` as [lo, hi], or null when the profile has none (the v1 single environment). A malformed range is refused. */
+export function portRange(profile) {
+  const r = profile?.qa?.port_range;
+  if (r === undefined || r === null) return null;
+  const ok = Array.isArray(r) && r.length === 2 && r.every((n) => Number.isInteger(n) && n >= 1 && n <= 65535) && r[0] <= r[1];
+  if (!ok) throw reject("qa-port-range-invalid", "qa.port_range must be two ports, [first, last], between 1 and 65535 with first <= last");
+  return [r[0], r[1]];
+}
+
+const portsDir = (ctx) => join(G.commonDir(ctx.root), "cp", "qa-ports");
+const portFile = (ctx, port) => join(portsDir(ctx), `${port}.json`);
+
+/** Does the run that holds a port reservation still exist and not stand closed? A reservation of a vanished or closed run is stale. */
+function holderLive(ctx, id) {
+  if (typeof id !== "string" || !/^[a-z][a-z0-9]*(-[a-z0-9]+)*$/.test(id)) return false;
+  try { return readJson(join(changeDir(ctx.root, id), "run.json")).stage !== "closed"; } catch { return false; }
+}
+
+const portFree = (port) => new Promise((resolve) => {
+  const srv = createServer();
+  srv.once("error", () => resolve(false));
+  srv.listen(port, "127.0.0.1", () => srv.close(() => resolve(true)));
+});
+
+/**
+ * The lowest port of the range that no other run holds and nothing listens on. The reservation (`<git-common>/cp/qa-ports/<port>.json`)
+ * is created exclusively under the project lock `qa-ports`, so two runs starting at once never get the same port.
+ */
+async function allocatePort(ctx, [lo, hi]) {
+  mkdirp(portsDir(ctx));
+  return withProjectLock(ctx.root, "qa-ports", async () => {
+    for (let p = lo; p <= hi; p++) {
+      const f = portFile(ctx, p);
+      if (existsSync(f)) {
+        let h = null;
+        try { h = readJson(f); } catch { /* unreadable: stale */ }
+        if (h && holderLive(ctx, h.changeId) && h.changeId !== ctx.id) continue;
+        rmSync(f, { force: true });
+      }
+      try { writeFileSync(f, JSON.stringify({ changeId: ctx.id, at: nowIso() }), { flag: "wx" }); } catch { continue; }
+      if (await portFree(p)) return p;
+      rmSync(f, { force: true });
+    }
+    return null;
+  });
+}
+
+/** Free the ports this run reserved (qa-env down, restart). Returns them. */
+function releasePorts(ctx) {
+  const dir = portsDir(ctx);
+  if (!existsSync(dir)) return [];
+  const freed = [];
+  for (const n of readdirSync(dir)) {
+    const m = /^(\d{1,5})\.json$/.exec(n);
+    if (!m) continue;
+    let h = null;
+    try { h = readJson(join(dir, n)); } catch { /* unreadable */ }
+    if (h?.changeId === ctx.id) { rmSync(join(dir, n), { force: true }); freed.push(Number(m[1])); }
+  }
+  return freed;
+}
+
 export async function cmdQaEnv(ctx, action) {
   const r = ctx.run;
   if (!["up", "down"].includes(action)) throw new CpError("usage", "usage", "cp qa-env <change-id> up|down");
@@ -611,7 +685,8 @@ export async function cmdQaEnv(ctx, action) {
   if (action === "down") {
     // Stopping is always safe, in any stage. Stop every environment this run started.
     const { stopped, skipped } = stopEnvs(ctx, profile, qaWt);
-    ctx.event("QA_ENV_RECORDED", { action: "down", head, stopped, ...(skipped.length ? { skipped } : {}) });
+    const freed = releasePorts(ctx);
+    ctx.event("QA_ENV_RECORDED", { action: "down", head, stopped, ...(skipped.length ? { skipped } : {}), ...(freed.length ? { freedPorts: freed } : {}) });
     return result("qa-env", "pass", { reasons: ["QA environment stopped"] });
   }
   assertEnabled(ctx.root, ctx.id);
@@ -620,13 +695,28 @@ export async function cmdQaEnv(ctx, action) {
   // the health check for code at another head. Stop it first, then refuse if something still answers.
   const { stopped, skipped } = stopEnvs(ctx, profile, qaWt);
   if (stopped.length || skipped.length) ctx.event("QA_ENV_RECORDED", { action: "down", head, why: "restart: cp qa-env up stops earlier environments first", stopped, ...(skipped.length ? { skipped } : {}) });
+  releasePorts(ctx);
+  // With `qa.port_range` every run gets its own port (architecture §10); without it the one environment of v1 stays.
+  const range = portRange(profile);
+  let port = null;
+  if (range) {
+    port = await allocatePort(ctx, range);
+    if (port === null) {
+      ctx.wait("qa-env-busy", `no free port in qa.port_range ${range[0]}-${range[1]}: every port is taken by another run's environment or by another process`,
+        `an environment of another change is stopped (cp qa-env <id> down) or the range is widened, then cp qa-env ${ctx.id} up`, "operator");
+      return result("qa-env", "wait", { code: "qa-env-busy", reasons: ["no budget used", "no free port in the range"] });
+    }
+  }
+  const st = { ...profile.qa.start, command: withPort(profile.qa.start.command, port), ready_url: withPort(profile.qa.start.ready_url, port) };
+  const baseUrl = withPort(profile.qa.base_url, port);
   const busyUntil = Date.now() + 5000;
-  let busy = await probeUrl(profile.qa.start.ready_url);
-  while (busy.ok && Date.now() < busyUntil) { await new Promise((res) => setTimeout(res, 200)); busy = await probeUrl(profile.qa.start.ready_url); }
+  let busy = await probeUrl(st.ready_url);
+  while (busy.ok && Date.now() < busyUntil) { await new Promise((res) => setTimeout(res, 200)); busy = await probeUrl(st.ready_url); }
   if (busy.ok) {
     // A wait, not a reject: the restart above may already have stopped earlier environments.
-    ctx.wait("qa-env-busy", `${profile.qa.start.ready_url} already answers before the app was started (${busy.detail})${skipped.length ? `; not stopped because not provably ours: ${skipped.map((x) => `pid ${x.pid} (${x.why})`).join(", ")}` : ""}`,
-      `stop the process that answers ${profile.qa.start.ready_url}, then cp qa-env ${ctx.id} up`, "operator");
+    releasePorts(ctx);
+    ctx.wait("qa-env-busy", `${st.ready_url} already answers before the app was started (${busy.detail})${skipped.length ? `; not stopped because not provably ours: ${skipped.map((x) => `pid ${x.pid} (${x.why})`).join(", ")}` : ""}`,
+      `stop the process that answers ${st.ready_url}, then cp qa-env ${ctx.id} up`, "operator");
     return result("qa-env", "wait", { code: "qa-env-busy", reasons: ["no budget used"] });
   }
   if (existsSync(qaWt)) {
@@ -637,7 +727,6 @@ export async function cmdQaEnv(ctx, action) {
     G.worktreeAddDetached(ctx.root, qaWt, head);
   }
   const tree = codeTree(ctx, head);
-  const st = profile.qa.start;
   ctx.beginAttempt({ id: `qa-env-${sha7(head)}-${Date.now()}`, kind: "qa-env", intent: `start the app at ${sha7(head)}`, details: { head, command: st.command } }, "QA_ENV_INTENDED");
   const logRel = `evidence/qa-env-${sha7(head)}.log`;
   mkdirp(join(ctx.dir, "evidence"));
@@ -655,11 +744,11 @@ export async function cmdQaEnv(ctx, action) {
   if (health.ok && exitedBadly()) health = { ok: false, detail: `${health.detail}, but ${exitedBadly()}` };
   const rec = {
     schemaVersion: 1, changeId: ctx.id, headSha: head, codeTreeHash: tree, profileHash: r.repository.profileHash, command: st.command,
-    baseUrl: profile.qa.base_url, readyUrl: st.ready_url, health: health.ok ? "pass" : "fail", worktree: qaWt, pid: child.pid ?? null,
-    logArtifact: logRel, startedAt, checkedAt: nowIso(), detail: health.detail,
+    baseUrl, readyUrl: st.ready_url, health: health.ok ? "pass" : "fail", worktree: qaWt, pid: child.pid ?? null,
+    logArtifact: logRel, startedAt, checkedAt: nowIso(), detail: health.detail, ...(port !== null ? { port } : {}),
   };
   ctx.writeJson(envRel, rec, "evidence-qa-env");
-  ctx.event("QA_ENV_RECORDED", { action: "up", head, health: rec.health });
+  ctx.event("QA_ENV_RECORDED", { action: "up", head, health: rec.health, ...(port !== null ? { port } : {}) });
   ctx.finishAttempt(rec.health);
   if (!health.ok) {
     ctx.wait("qa-env-unavailable", `app did not become healthy: ${health.detail}`, `fix the environment, then cp qa-env ${ctx.id} up`, "operator");
@@ -779,6 +868,89 @@ export function readinessGaps(ctx, profile, head, tree) {
   return gaps;
 }
 
+// ---------------------------------------------------------------- docs-drifted (S08)
+
+/** The base branch as it is now: the fetched ref, else the remote-tracking ref, else the local branch; the one the others lead to. */
+function baseTip(ctx, profile, wt) {
+  const base = ctx.run.repository.baseBranch, remote = profile.repository.remote;
+  const refs = [];
+  try { const f = getAdapter().fetch({ cwd: ctx.root, remote, branch: base }); if (f) refs.push(f); } catch { /* offline: compare with what is local */ }
+  refs.push(`refs/remotes/${remote}/${base}`, `refs/heads/${base}`);
+  const shas = [...new Set(refs.map((x) => G.revParse(wt, x)).filter(Boolean))];
+  return shas.find((c) => shas.every((o) => o === c || G.isAncestor(wt, o, c))) ?? shas[0] ?? null;
+}
+
+/**
+ * The pinned documents against the base branch (architecture §10). `advanced`: the base changed the document after the run's fork
+ * point and the branch does not hold that change. `stale`: the branch holds the base's current version (it was rebased) but the pin
+ * is still the old one. A document the run changed itself (a doc change moves its pin) is compared against the run's own pin only.
+ */
+export function docsDrift(ctx, profile, head) {
+  const pins = ctx.run.pins.docs || {};
+  const out = { advanced: [], stale: [], base: null };
+  const wt = worktreePath(ctx);
+  const tip = baseTip(ctx, profile, wt);
+  if (!tip || !Object.keys(pins).length) return out;
+  const mb = G.git(wt, ["merge-base", head, tip], { allowFail: true });
+  const blob = (rev, p) => { const c = rev ? G.git(wt, ["show", `${rev}:${p}`], { allowFail: true, raw: true }) : null; return c === null ? null : revisionHash(c); };
+  out.base = tip;
+  for (const [p, pin] of Object.entries(pins)) {
+    const B = blob(tip, p), M = blob(mb, p), H = blob(head, p);
+    if (B === null && M === null) continue; // not on the base branch: nothing to compare
+    if (B !== M) out.advanced.push(p);
+    else if (H !== null && H === B && pin !== B) out.stale.push(p);
+  }
+  return out;
+}
+
+/** Merge the base into the run's branch (a clean tree is required). Returns { head } or, on a conflict (merge aborted), { conflicts }. */
+function mergeBase(ctx, wt, tip) {
+  if (!G.isClean(wt)) throw reject("worktree-dirty", "the worktree has uncommitted changes; the base cannot be merged into it");
+  const merged = G.git(wt, ["merge", "--no-edit", "-m", `Merge ${ctx.run.repository.baseBranch} into ${ctx.run.worktree.branch}`, tip], { allowFail: true });
+  if (merged === null) {
+    const conflicts = (G.git(wt, ["diff", "--name-only", "--diff-filter=U"], { allowFail: true }) || "").split("\n").filter(Boolean);
+    G.git(wt, ["merge", "--abort"], { allowFail: true });
+    return { conflicts: conflicts.length ? conflicts : ["(unknown)"] };
+  }
+  const head = G.headSha(wt);
+  // The merge is the new checkpoint: the base's own changes are not the repair's to approve or to scope-check (§1 keeps skills from committing).
+  ctx.run.worktree.lastCheckpoint = head;
+  ctx.run.worktree.verifiedSha = null;
+  ctx.run.worktree.verifiedTree = null;
+  ctx.save();
+  return { head };
+}
+
+const lastIdx = (evs, type) => evs.map((e, i) => (e.type === type ? i : -1)).reduce((a, b) => Math.max(a, b), -1);
+/** A docs-drifted finding the pins have not been re-taken for yet. */
+const driftOpen = (ctx) => { const evs = ctx.events(); return lastIdx(evs, "DOCS_DRIFTED") > lastIdx(evs, "DOCS_REPINNED"); };
+
+/**
+ * Re-take pins.docs from the branch's own documents and drop the reviews: re-taking the pins alone never clears the drift, a fresh
+ * implementation review of the new head does (S00-F2). Returns the re-pinned paths.
+ */
+function repin(ctx, wt, head, paths, why) {
+  const pins = { ...(ctx.run.pins.docs || {}) };
+  const moved = [];
+  for (const p of paths) {
+    const c = G.git(wt, ["show", `${head}:${p}`], { allowFail: true, raw: true });
+    if (c !== null && revisionHash(c) !== pins[p]) { pins[p] = revisionHash(c); moved.push(p); }
+  }
+  ctx.run.pins.docs = pins;
+  ctx.event("DOCS_REPINNED", { paths: moved, head, why });
+  ctx.event("INVALIDATED", { what: ["reviews"], why: `pinned documents re-taken after a rebase: ${moved.join(", ") || "none changed"}` });
+  ctx.save();
+  return moved;
+}
+
+/** After a repair that rebased: the branch holds the base's documents, so the pins follow it (cp verify), before the review. */
+function repinDocsAfterRebase(ctx, wt, head, profile) {
+  if (!driftOpen(ctx)) return;
+  const d = docsDrift(ctx, profile, head);
+  if (d.advanced.length) return; // not rebased yet; cp ready sends it back to a repair
+  repin(ctx, wt, head, Object.keys(ctx.run.pins.docs || {}), "re-taken after the rebase repair");
+}
+
 export function cmdReady(ctx) {
   assertEnabled(ctx.root, ctx.id);
   const r = ctx.run;
@@ -788,6 +960,22 @@ export function cmdReady(ctx) {
   if (open) throw reject("attempt-open", `attempt ${open.id} is unfinished; finish it or cp resume ${ctx.id}`);
   const profile = loadProfile(ctx).profile;
   const head = r.pr.headSha;
+  // A merged PR may have changed a document this run pinned (R-20): a repair rebases, then the pins are re-taken and the review repeats.
+  const drift = docsDrift(ctx, profile, head);
+  if (drift.advanced.length) {
+    const wt = worktreePath(ctx);
+    // A skill never commits (§1), so the runner brings the base into the branch itself: a merge keeps every pushed commit, which the
+    // plain push of the publish step needs. A conflict is left for the repair step: nothing is merged, and the agent resolves it.
+    const sync = mergeBase(ctx, wt, drift.base);
+    ctx.event("DOCS_DRIFTED", { paths: drift.advanced, base: drift.base, head, ...(sync.conflicts ? { conflicts: sync.conflicts } : { mergedHead: sync.head }) });
+    return routeRepair(ctx, "check", sync.conflicts
+      ? `docs-drifted: ${drift.advanced.join(", ")} changed on ${r.repository.baseBranch} after this change pinned it, and merging ${r.repository.baseBranch} conflicts in ${sync.conflicts.join(", ")}; resolve the conflict and keep the documents as the base has them`
+      : `docs-drifted: ${drift.advanced.join(", ")} changed on ${r.repository.baseBranch} after this change pinned it; ${r.repository.baseBranch} is merged into the branch (${sha7(sync.head)}), the pins are re-taken and the review repeats`, []);
+  }
+  if (drift.stale.length || driftOpen(ctx)) {
+    if (drift.stale.length && !driftOpen(ctx)) ctx.event("DOCS_DRIFTED", { paths: drift.stale, base: drift.base, head });
+    repin(ctx, worktreePath(ctx), head, drift.stale.length ? drift.stale : Object.keys(r.pins.docs || {}), "re-taken at readiness");
+  }
   const tree = codeTree(ctx, head);
   const gaps = readinessGaps(ctx, profile, head, tree);
   if (gaps.length) {

@@ -9,6 +9,7 @@ import { parseFrontmatter, setFrontmatterScalars } from "../markdown.mjs";
 import { validate } from "../schema.mjs";
 import { DOC_KINDS, DOC_PATHS, docRevisionOfText, validateDoc } from "../docs.mjs";
 import { assertRelease } from "../tracker/files.mjs";
+import { withProjectLock } from "../lock.mjs";
 
 export const DOC_CHANGES_DIR = "context/planning/doc-changes";
 const D_ID = /^D[1-9][0-9]{0,5}$/;
@@ -241,10 +242,13 @@ export function alreadyApplied(c, text, by = `groom:${c.ref || c.fm.change_id}`)
 function cmdApply(root, id, opts) {
   need(id, "cp doc-change apply <D<n>> --relay conversation");
   if (opts.relay !== "conversation") throw usage("cp doc-change apply needs --relay conversation: only a reply the user gave in the conversation can approve a document change");
-  const c = load(root, id);
-  if (c.fm.status !== "proposed") throw reject("doc-change-closed", `${c.fm.id} is already ${c.fm.status}`, { say: `${c.fm.id} was already ${c.fm.status}.` });
-  if (c.patchSha !== c.fm.patch_sha256) throw reject("patch-tampered", `${c.fm.id}'s patch no longer matches its recorded hash`, { say: "The proposed change was edited after it was written. Propose it again." });
-  return applyCore(root, c, mdPath(root, c.fm.id), `groom:${c.ref || c.fm.change_id}`);
+  // The project lock `backlog` serializes this with every other backlog and document writer of the repository (architecture §10).
+  return withProjectLock(root, "backlog", () => {
+    const c = load(root, id);
+    if (c.fm.status !== "proposed") throw reject("doc-change-closed", `${c.fm.id} is already ${c.fm.status}`, { say: `${c.fm.id} was already ${c.fm.status}.` });
+    if (c.patchSha !== c.fm.patch_sha256) throw reject("patch-tampered", `${c.fm.id}'s patch no longer matches its recorded hash`, { say: "The proposed change was edited after it was written. Propose it again." });
+    return applyCore(root, c, mdPath(root, c.fm.id), `groom:${c.ref || c.fm.change_id}`);
+  });
 }
 
 /**

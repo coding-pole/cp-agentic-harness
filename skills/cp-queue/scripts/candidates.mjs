@@ -1,164 +1,159 @@
 #!/usr/bin/env node
-// Local, read-only candidate discovery. It does not invoke cp or modify the repository.
-// Usage: node candidates.mjs --root <primary repo> [--list <JSON file>]
-import { existsSync, readFileSync, readdirSync, realpathSync, statSync } from "node:fs";
-import { join, resolve, dirname, relative, sep } from "node:path";
+// Candidate discovery for cp-queue (read-only). Candidates come from the backlog through `cp ticket list --status ready`; every
+// ticket's blocking dependencies are followed (closure), the active runs are counted against `parallel.max_active_runs`, and a
+// set of independent tickets to start now is proposed. It never changes a ticket or a run.
+// Usage: node candidates.mjs --root <primary repo> [--cp <path to cp.mjs>]
+import { existsSync, readFileSync, readdirSync, realpathSync } from "node:fs";
+import { join, resolve } from "node:path";
 import { execFileSync } from "node:child_process";
 import { pathToFileURL } from "node:url";
-import { chooseRun, evaluateRoadmapCandidates, isActive, isArchived, isParked } from "./roadmap-candidates.mjs";
+
+/** Stages in which a run is active for the parallel limit: from intake up to and including pr-checks (the runner's rule). */
+export const ACTIVE_STAGES = new Set(["intake", "requirements-approval", "entry", "planning", "research", "plan-review", "plan-approval", "implementing", "verifying", "publishing", "pr-checks"]);
+const REF = /^(files|github|linear):(#?[1-9][0-9]*|[A-Z][A-Z0-9]*-[0-9]+)$/;
 
 function args(argv) {
   const out = {};
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
-    if (a !== "--root" && a !== "--list") throw new Error(`unknown argument: ${a}`);
+    if (a !== "--root" && a !== "--cp") throw new Error(`unknown argument: ${a}`);
     const value = argv[++i];
     if (!value || value.startsWith("--")) throw new Error(`missing value for ${a}`);
     out[a.slice(2)] = value;
   }
   return out;
 }
-const text = (p) => readFileSync(p, "utf8");
-const json = (p) => JSON.parse(text(p));
-const safeReadJson = (p) => { try { return json(p); } catch { return null; } };
-const identity = (kind, ref) => `${kind}:${ref}`;
-const commonGitDir = (root) => {
-  try { return execFileSync("git", ["rev-parse", "--path-format=absolute", "--git-common-dir"], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim(); }
-  catch { return join(root, ".git"); }
-};
-const mergedEvidence = (dir) => {
-  const ev = join(dir, "events.jsonl");
-  if (!existsSync(ev)) return null;
-  for (const line of text(ev).split(/\r?\n/).filter(Boolean)) {
-    try {
-      const e = JSON.parse(line);
-      if (e.type === "CLOSED" && e.outcome === "merged") return { kind: "merged-event", path: "events.jsonl", at: e.at ?? null };
-    } catch { /* ignore malformed event lines */ }
-  }
-  return null;
-};
 
-function collectRuns(root) {
-  const dirs = [];
-  const changes = join(root, "context/changes");
-  if (existsSync(changes)) for (const name of readdirSync(changes)) dirs.push({ dir: join(changes, name), archived: false });
-  const archive = join(commonGitDir(root), "cp/closed");
-  if (existsSync(archive)) for (const name of readdirSync(archive)) dirs.push({ dir: join(archive, name), archived: true });
+const safeJson = (p) => { try { return JSON.parse(readFileSync(p, "utf8")); } catch { return null; } };
+
+/** Every run folder of the project: { id, ref, stage, status, pr }. */
+export function collectRuns(root) {
+  const dir = join(root, "context/changes");
+  if (!existsSync(dir)) return [];
   const runs = [];
-  for (const item of dirs) {
-    const p = join(item.dir, "run.json");
-    if (!existsSync(p)) continue;
-    const run = safeReadJson(p);
-    if (!run?.source || !["ticket", "spec", "idea"].includes(run.source.kind) || typeof run.source.ref !== "string") continue;
-    runs.push({
-      id: run.changeId ?? item.dir.split(/[\\/]/).at(-1), kind: run.source.kind, ref: run.source.ref,
-      status: run.status ?? null, stage: run.stage ?? null, archived: item.archived,
-      pr: run.pr ?? null,
-      merged: mergedEvidence(item.dir), path: resolve(p),
-    });
+  for (const name of readdirSync(dir)) {
+    const run = safeJson(join(dir, name, "run.json"));
+    if (!run || typeof run.source?.ref !== "string") continue;
+    runs.push({ id: run.changeId ?? name, ref: run.source.ref, stage: run.stage ?? null, status: run.status ?? null, pr: run.pr ?? null });
   }
   return runs;
 }
 
-function validateList(data) {
-  if (!data || data.schemaVersion !== 1 || !Array.isArray(data.candidates)) throw new Error("--list must be JSON {schemaVersion:1,candidates:[...]}");
-  const seen = new Set();
-  return data.candidates.map((c, i) => {
-    if (!c || !["ticket", "spec"].includes(c.kind) || typeof c.ref !== "string" || !c.ref.trim()) throw new Error(`candidates[${i}] requires kind ticket|spec and non-empty ref`);
-    const key = identity(c.kind, c.ref.trim());
-    if (seen.has(key)) throw new Error(`duplicate candidate identity: ${key}`);
-    seen.add(key);
-    if (c.dependencies !== undefined && !Array.isArray(c.dependencies)) throw new Error(`candidates[${i}].dependencies must be an array`);
-    return { order: i + 1, kind: c.kind, ref: c.ref.trim(), title: typeof c.title === "string" ? c.title : null, dependencies: c.dependencies ?? [] };
-  });
+/** Ticket references whose run closed with a merged PR (archived runs and folders still in context/changes). */
+export function mergedRefs(root) {
+  const dirs = [];
+  let common = join(root, ".git");
+  try { common = execFileSync("git", ["rev-parse", "--path-format=absolute", "--git-common-dir"], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim(); } catch { /* keep the default */ }
+  for (const base of [join(common, "cp", "closed"), join(root, "context", "changes")]) if (existsSync(base)) for (const n of readdirSync(base)) dirs.push(join(base, n));
+  const out = new Set();
+  for (const d of dirs) {
+    const run = safeJson(join(d, "run.json"));
+    if (!run || typeof run.source?.ref !== "string" || !existsSync(join(d, "events.jsonl"))) continue;
+    for (const l of readFileSync(join(d, "events.jsonl"), "utf8").split("\n")) {
+      try { const e = JSON.parse(l); if (e.type === "CLOSED" && e.outcome === "merged") out.add(run.source.ref); } catch { /* a partial line */ }
+    }
+  }
+  return out;
 }
 
-function explicitList(root, file, runs) {
-  const candidates = validateList(json(resolve(file)));
-  const matchingRuns = (kind, ref) => runs.filter((r) => identity(r.kind, r.ref) === identity(kind, ref));
-  const listIds = new Set(candidates.map((c) => identity(c.kind, c.ref)));
-  return candidates.map((c) => {
-    const duplicate = chooseRun(matchingRuns(c.kind, c.ref));
-    const dependencyEvidence = [];
-    const blockers = [];
-    for (const dep of c.dependencies) {
-      if (!dep || typeof dep.ref !== "string" || !dep.ref.trim()) { blockers.push("invalid dependency entry"); continue; }
-      const kind = dep.kind;
-      if (kind === "external") {
-        const evidence = dep.evidence;
-        const evidencePath = typeof evidence?.path === "string" ? resolve(root, evidence.path) : null;
-        const realPath = evidencePath && existsSync(evidencePath) ? realpathSync(evidencePath) : null;
-        const rel = realPath ? relative(root, realPath) : "";
-        const quotePresent = Boolean(evidencePath && rel && rel !== ".." && !rel.startsWith(`..${sep}`) && statSync(realPath).isFile() && typeof evidence.quote === "string" && evidence.quote.trim() && text(realPath).includes(evidence.quote));
-        if (evidence?.status === "satisfied" && typeof evidence.authority === "string" && evidence.authority.trim() && quotePresent) {
-          dependencyEvidence.push({ ref: dep.ref, status: "satisfied", source: "explicit", authority: evidence.authority, citation: `${rel}${evidence.anchor ? `#${evidence.anchor}` : ""}`, quote: evidence.quote });
-        } else blockers.push(`external dependency ${dep.ref} lacks authoritative evidence (status=satisfied, authority, existing local path and exact quote)`);
-        continue;
-      }
-      if (!["ticket", "spec"].includes(kind)) { blockers.push(`dependency ${dep.ref} has invalid kind; use ticket, spec or external`); continue; }
-      const depKey = identity(kind, dep.ref);
-      const knownMatches = matchingRuns(kind, dep.ref);
-      const known = chooseRun(knownMatches, true);
-      if (known?.merged) dependencyEvidence.push({ ref: depKey, status: "satisfied", source: known.merged });
-      else if (known && isActive(known)) blockers.push(`dependency ${depKey} has active run ${known.id}`);
-      else if (known && isParked(known)) blockers.push(`dependency ${depKey} has parked run ${known.id} (${known.status})`);
-      else if (listIds.has(depKey)) blockers.push(`dependency ${depKey} is in this ordered list but has no merged-run evidence`);
-      else blockers.push(`dependency ${depKey} is unknown and has no explicit external evidence`);
-    }
-    return {
-      order: c.order, kind: c.kind, ref: c.ref, title: c.title,
-      state: duplicate ? (duplicate.merged || isArchived(duplicate) ? "archived" : isActive(duplicate) ? "deduplicated" : "parked") : blockers.length ? "parked" : "ready",
-      duplicateRun: duplicate ? { id: duplicate.id, status: duplicate.status, stage: duplicate.stage, archived: duplicate.archived } : null,
-      dependencies: dependencyEvidence, blockers,
-      source: { type: "ordered-list", file: resolve(file) },
-    };
-  });
+/** Call the runner through argv only and parse the last JSON line. */
+function callCp(cpPath, root, argv) {
+  const out = execFileSync(process.execPath, [cpPath, ...argv, "--json"], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], env: process.env });
+  const lines = out.trim().split("\n").filter(Boolean);
+  return JSON.parse(lines[lines.length - 1]);
 }
 
-function roadmapCandidates(root, roadmapLib, runs) {
-  const p = join(root, "context/foundation/roadmap.md");
-  if (!existsSync(p)) return { roadmap: { path: "context/foundation/roadmap.md", exists: false, errors: ["roadmap missing"] }, candidates: [] };
-  const eventsByRun = new Map();
-  const claimsSlice = (run, slice) => {
-    if (!eventsByRun.has(run.path)) {
-      const file = join(dirname(run.path), "events.jsonl");
-      const claims = new Set();
-      if (existsSync(file)) for (const line of text(file).split(/\r?\n/)) {
-        try {
-          const event = JSON.parse(line);
-          if (event.type === "SLICE_SELECTED") claims.add(event.slice);
-        } catch { /* a partial event does not remove earlier selections */ }
-      }
-      eventsByRun.set(run.path, claims);
-    }
-    return eventsByRun.get(run.path).has(slice);
+/**
+ * Pure policy. `tickets` are the ready tickets in backlog order ({ ref, key, title, release, epic }); `info(ref)` returns
+ * { status, dependencies } of any ticket, or null when it is unknown; `runs` are the project's runs; `max` is the parallel limit.
+ */
+export function evaluate({ tickets, info, runs, max, merged = new Set() }) {
+  const active = runs.filter((r) => ACTIVE_STAGES.has(r.stage));
+  const open = (ref) => runs.find((r) => r.ref === ref && r.stage !== "closed") ?? null;
+  const memo = new Map();
+  const get = (ref) => {
+    if (!memo.has(ref)) { const i = info(ref); memo.set(ref, i && merged.has(ref) ? { ...i, status: "done" } : i); }
+    return memo.get(ref);
   };
-  const { candidates, errors, frontmatter } = evaluateRoadmapCandidates(text(p), roadmapLib, runs, claimsSlice);
-  return { roadmap: { path: "context/foundation/roadmap.md", exists: true, version: Number.isInteger(frontmatter.version) ? frontmatter.version : null, status: frontmatter.status ?? null, errors }, candidates };
+  // Dependency closure: every ticket a ticket transitively waits for and that is not done.
+  const closure = (ref) => {
+    const seen = new Set(), stack = [...(get(ref)?.dependencies ?? [])];
+    while (stack.length) {
+      const d = stack.pop();
+      if (seen.has(d)) continue;
+      const i = get(d);
+      if (i?.status === "done") continue;
+      seen.add(d);
+      for (const n of i?.dependencies ?? []) stack.push(n);
+    }
+    return seen;
+  };
+  const candidates = tickets.map((t, i) => {
+    const deps = (get(t.ref)?.dependencies ?? []).map((d) => {
+      const di = get(d), run = open(d);
+      return { ref: d, status: di?.status ?? "unknown", activeRun: run ? run.id : null };
+    });
+    const blockers = [];
+    for (const d of deps) {
+      if (d.status === "done") continue;
+      blockers.push(d.activeRun ? `dependency ${d.ref} is in the active change ${d.activeRun}` : `dependency ${d.ref} is ${d.status}, not done`);
+    }
+    const own = open(t.ref);
+    const state = merged.has(t.ref) ? "merged" : own ? "active" : blockers.length ? "blocked" : "eligible";
+    return { order: i + 1, ref: t.ref, key: t.key ?? null, title: t.title ?? null, release: t.release ?? null, epic: t.epic ?? null, state, dependencies: deps, blockers, ...(own ? { run: { id: own.id, stage: own.stage, status: own.status } } : {}), closure: [...closure(t.ref)] };
+  });
+  // The independent set: eligible tickets in backlog order, up to the free slots, none depending (through the closure) on another chosen one.
+  const free = Math.max(0, max - active.length);
+  const chosen = [];
+  for (const c of candidates) {
+    if (chosen.length >= free) break;
+    if (c.state !== "eligible") continue;
+    const related = chosen.some((o) => c.closure.includes(o.ref) || o.closure.includes(c.ref));
+    if (!related) chosen.push(c);
+  }
+  return {
+    candidates: candidates.map(({ closure: _c, ...rest }) => rest),
+    parallel: { maxActiveRuns: max, activeRuns: active.length, freeSlots: free },
+    proposed: chosen.map((c) => c.ref),
+  };
 }
 
-try {
+async function main() {
   const a = args(process.argv.slice(2));
-  if (!a.root) throw new Error("usage: node candidates.mjs --root <primary repo> [--list <JSON file>]");
+  if (!a.root) throw new Error("usage: node candidates.mjs --root <primary repo> [--cp <path to cp.mjs>]");
   const root = realpathSync(a.root);
-  const parserPath = join(root, ".cp/harness/lib/roadmap.mjs");
-  if (!existsSync(parserPath)) throw new Error(`vendored runner roadmap parser missing: ${parserPath}`);
-  const roadmapLib = await import(pathToFileURL(parserPath).href);
-  if (typeof roadmapLib.roadmapSnapshot !== "function" || typeof roadmapLib.validateRoadmapText !== "function") {
-    throw new Error("vendored runner roadmap validator is incompatible");
+  const cpPath = resolve(a.cp ?? join(root, ".cp/harness/bin/cp.mjs"));
+  if (!existsSync(cpPath)) throw new Error(`the runner is missing: ${cpPath}`);
+  const trackerLib = join(root, ".cp/harness/lib/tracker/index.mjs");
+  let max = 1;
+  if (existsSync(trackerLib)) {
+    const lib = await import(pathToFileURL(trackerLib).href);
+    max = lib.loadProfileSettings(root).parallel.max_active_runs;
   }
+  const listed = callCp(cpPath, root, ["ticket", "list", "--status", "ready"]);
+  const tickets = (listed.tickets ?? []).filter((t) => REF.test(String(t.ref)));
+  const infoCache = new Map();
+  const info = (ref) => {
+    if (!REF.test(String(ref))) return { status: "unknown", dependencies: [] };
+    if (!infoCache.has(ref)) {
+      try {
+        const s = callCp(cpPath, root, ["ticket", "show", ref]);
+        infoCache.set(ref, { status: s.status ?? "unknown", dependencies: Array.isArray(s.meta?.dependencies) ? s.meta.dependencies.map(String) : [] });
+      } catch { infoCache.set(ref, null); }
+    }
+    return infoCache.get(ref);
+  };
   const runs = collectRuns(root);
-  let result;
-  if (a.list) {
-    const candidates = explicitList(root, a.list, runs);
-    result = { schemaVersion: 1, mode: "ordered-list", readOnly: true, candidates, summary: { ready: candidates.filter((x) => x.state === "ready").length, parked: candidates.filter((x) => x.state === "parked").length, deduplicated: candidates.filter((x) => x.state === "deduplicated").length, archived: candidates.filter((x) => x.state === "archived").length } };
-  } else {
-    const found = roadmapCandidates(root, roadmapLib, runs);
-    result = { schemaVersion: 1, mode: "roadmap", readOnly: true, roadmap: found.roadmap, candidates: found.candidates, summary: { ready: found.candidates.filter((x) => x.state === "ready").length, parked: found.candidates.filter((x) => x.state === "parked").length, deduplicated: found.candidates.filter((x) => x.state === "deduplicated").length, archived: found.candidates.filter((x) => x.state === "archived").length } };
-  }
-  result.readyRuns = runs.filter((run) => !run.archived && run.stage === "ready-for-human-approval").map(({ id, pr }) => ({ id, pr }));
-  process.stdout.write(JSON.stringify(result, null, 2) + "\n");
-} catch (e) {
-  process.stderr.write(`${e.message}\n`);
-  process.exitCode = 2;
+  const result = evaluate({ tickets, info, runs, max, merged: mergedRefs(root) });
+  const eligible = result.candidates.filter((c) => c.state === "eligible").length;
+  process.stdout.write(JSON.stringify({
+    schemaVersion: 2, mode: "backlog", readOnly: true, ...result,
+    summary: { ready: tickets.length, eligible, blocked: result.candidates.filter((c) => c.state === "blocked").length, merged: result.candidates.filter((c) => c.state === "merged").length, active: result.candidates.filter((c) => c.state === "active").length },
+    activeRuns: runs.filter((r) => ACTIVE_STAGES.has(r.stage)).map(({ id, ref, stage, status }) => ({ id, ref, stage, status })),
+    readyRuns: runs.filter((r) => r.stage === "ready-for-human-approval").map(({ id, pr }) => ({ id, pr })),
+  }, null, 2) + "\n");
+}
+
+if (import.meta.url === pathToFileURL(process.argv[1]).href) {
+  main().catch((e) => { process.stderr.write(`${e.message}\n`); process.exitCode = 2; });
 }

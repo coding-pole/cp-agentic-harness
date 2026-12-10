@@ -12,7 +12,7 @@ const V1 = new RegExp(["foundation/prd" + "\\.md", "roadmap" + "\\.md", "cp-" + 
 // Narrowly scoped exclusions: each is a functional dependency that S08 (UI) or S10 (queue) replaces, so it stays working until then.
 // Nothing else may match. Add to this list only with a reason and the stage that removes the dependency.
 const EXCLUDED = new Map([
-  ["harness/lib/roadmap.mjs", "the UI data layer and cp-queue still read the v1 roadmap through it (S08, S10)"],
+  ["harness/lib/roadmap.mjs", "the UI data layer still reads the v1 roadmap through it (S10)"],
   ["harness/ui/data/index.mjs", "UI data layer reads context/foundation (S08)"],
   ["harness/ui/data/roadmap-candidates.mjs", "UI roadmap candidates (S08)"],
   ["harness/ui/adapters/index.mjs", "UI adapters (S08)"],
@@ -20,9 +20,6 @@ const EXCLUDED = new Map([
   ["harness/ui/sample/fixture.mjs", "UI sample data (S08)"],
   ["harness/ui/test/fingerprint.test.mjs", "UI fingerprint test (S08)"],
   ["harness/ui/test/server.test.mjs", "UI server test (S08)"],
-  ["skills/cp-queue/scripts/candidates.mjs", "queue candidate source (S10)"],
-  ["skills/cp-queue/scripts/roadmap-candidates.mjs", "queue roadmap candidates (S10)"],
-  ["skills/cp-queue/test/candidates.test.mjs", "tests of the queue candidates (S10)"],
 ]);
 
 function* walk(dir) {

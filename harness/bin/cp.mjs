@@ -2,7 +2,8 @@
 // cp — the Coding Pole gate runner (cp-workflow@2). No dependencies; Node >= 20.
 // Run from the target repository's primary checkout:  node .cp/harness/bin/cp.mjs <command> …
 import { CpError, EXIT } from "../lib/util.mjs";
-import { RunCtx, primaryRoot, assertId, RUNNER_VERSION } from "../lib/state.mjs";
+import { RunCtx, primaryRoot, assertId, changeDir, RUNNER_VERSION } from "../lib/state.mjs";
+import { withRunLock, withProjectLock } from "../lib/lock.mjs";
 import { cmdNew, gateIntake, gateEntry, cmdAnswer } from "../lib/commands/intake.mjs";
 import { cmdStart, cmdGateSkill, cmdCheckpoint, cmdApprove } from "../lib/commands/steps.mjs";
 import { cmdVerify, cmdPublish, cmdCi, cmdQaEnv, cmdQaManual, cmdReady, cmdClose } from "../lib/commands/pr.mjs";
@@ -83,6 +84,8 @@ async function dispatch(cmd, pos, opts) {
   const root = primaryRoot();
   const id = pos[0];
   const load = () => { assertId(id); return new RunCtx(root, id).load(); };
+  // Every state-changing command of a run holds the run lock, and reads run.json only after taking it (architecture §10).
+  const locked = (fn) => { assertId(id); return withRunLock(changeDir(root, id), () => fn(load())); };
   switch (cmd) {
     case "docs": {
       if (pos[0] !== "check") throw new CpError("usage", "usage", "cp docs check [--release <rel>] --json");
@@ -92,45 +95,47 @@ async function dispatch(cmd, pos, opts) {
     case "doc-change": {
       if (opts.run === undefined) return cmdDocChange(root, pos[0], pos.slice(1), opts);
       // Inside a run the document is read in the run's worktree and the proposal belongs to the run.
-      const ctx = (assertId(opts.run), new RunCtx(root, opts.run).load());
-      assertEnabled(root, ctx.id);
-      if (!ctx.run.worktree.path) throw new CpError("reject", "no-worktree", "the run has no work area yet; a document change is proposed once the work area exists");
-      return cmdDocChange(ctx.run.worktree.path, pos[0], pos.slice(1), opts, { dir: ctx.dir, id: ctx.id, ref: ctx.run.source.ref });
+      assertId(opts.run);
+      return withRunLock(changeDir(root, opts.run), () => {
+        const ctx = new RunCtx(root, opts.run).load();
+        assertEnabled(root, ctx.id);
+        if (!ctx.run.worktree.path) throw new CpError("reject", "no-worktree", "the run has no work area yet; a document change is proposed once the work area exists");
+        return cmdDocChange(ctx.run.worktree.path, pos[0], pos.slice(1), opts, { dir: ctx.dir, id: ctx.id, ref: ctx.run.source.ref });
+      });
     }
     case "tracker": return cmdTracker(root, pos[0]);
     case "plan-state": return cmdPlanState(root, pos[0], pos.slice(1), opts);
-    case "new": return cmdNew(root, opts);
-    case "next": return cmdNext(load());
-    case "advance": return cmdAdvance(load());
-    case "attempt": return cmdAttempt(load(), pos[1], pos[2], opts);
+    case "new": return withProjectLock(root, "runs", () => cmdNew(root, opts));
+    case "next": return locked(cmdNext);
+    case "advance": return locked(cmdAdvance);
+    case "attempt": return locked((c) => cmdAttempt(c, pos[1], pos[2], opts));
     case "status": return cmdStatus(load());
     case "hash": return cmdHash(load(), pos[1]);
-    case "start": return cmdStart(load(), pos[1], pos[2], opts);
-    case "gate": {
-      const ctx = load();
+    case "start": return locked((c) => cmdStart(c, pos[1], pos[2], opts));
+    case "gate": return locked((ctx) => {
       if (pos[1] === "intake") { assertEnabled(root, id); return gateIntake(ctx); }
       if (pos[1] === "entry") { assertEnabled(root, id); return gateEntry(ctx); }
       if (!pos[1]) throw new CpError("usage", "usage", "cp gate <id> intake|entry|<step>");
       return cmdGateSkill(ctx, pos[1]);
-    }
-    case "checkpoint": return cmdCheckpoint(load());
-    case "answer": return cmdAnswer(load(), pos[1], opts);
+    });
+    case "checkpoint": return locked(cmdCheckpoint);
+    case "answer": return locked((c) => cmdAnswer(c, pos[1], opts));
     case "decision": return cmdDecision(load());
-    case "decide": return cmdDecide(load(), opts);
-    case "approve": return cmdApprove(load(), pos[1], opts);
-    case "verify": return cmdVerify(load());
-    case "publish": return cmdPublish(load());
-    case "ci": return cmdCi(load());
-    case "qa-env": return cmdQaEnv(load(), pos[1]);
+    case "decide": return locked((c) => cmdDecide(c, opts));
+    case "approve": return locked((c) => cmdApprove(c, pos[1], opts));
+    case "verify": return locked(cmdVerify);
+    case "publish": return locked(cmdPublish);
+    case "ci": return locked(cmdCi);
+    case "qa-env": return locked((c) => cmdQaEnv(c, pos[1]));
     case "qa":
       if (!opts.manual) throw new CpError("usage", "usage", "cp qa <id> --manual …  (UI QA runs through the cp-qa skill: cp start <id> qa)");
-      return cmdQaManual(load(), opts);
-    case "ready": return cmdReady(load());
-    case "block": return cmdBlock(load(), opts);
-    case "resume": return cmdResume(load(), opts);
-    case "close": return cmdClose(load(), opts);
-    case "revise": return cmdRevise(load(), opts);
-    case "retire": return cmdRetire(load(), opts);
+      return locked((c) => cmdQaManual(c, opts));
+    case "ready": return locked(cmdReady);
+    case "block": return locked((c) => cmdBlock(c, opts));
+    case "resume": return locked((c) => cmdResume(c, opts));
+    case "close": return locked((c) => cmdClose(c, opts));
+    case "revise": return locked((c) => cmdRevise(c, opts));
+    case "retire": return locked((c) => cmdRetire(c, opts));
     case "disable": return cmdKill(root, id, true, opts, RunCtx);
     case "enable": return cmdKill(root, id, false, opts, RunCtx);
     default: throw new CpError("usage", "usage", USAGE);

@@ -7,16 +7,14 @@ import { fileURLToPath } from "node:url";
 import { execFileSync } from "node:child_process";
 import {
   makeFixture, cp, run, fake, setFake, toPrChecks, skillImplReview, ciGreen, ok,
-  ID, readyTicket, newRun, writeLedger,
+  ID, readyTicket, newRun, writeLedger, CP,
 } from "./helpers.mjs";
 
 const SECOND = "refund-order";
 const candidateScript = fileURLToPath(new URL("../../skills/cp-queue/scripts/candidates.mjs", import.meta.url));
 
 function readQueue(fx) {
-  return JSON.parse(execFileSync(process.execPath, [
-    candidateScript, "--root", fx.repo, "--list", join(fx.base, "queue.json"),
-  ], { encoding: "utf8" }));
+  return JSON.parse(execFileSync(process.execPath, [candidateScript, "--root", fx.repo, "--cp", CP], { encoding: "utf8", env: { ...process.env, CP_ADAPTER: "fake", CP_FAKE_STATE: fx.fake } }));
 }
 
 test("queue: final-head CI readies the first PR; a second ticket parks and resumes on its current decision key", () => {
@@ -48,14 +46,12 @@ test("queue: final-head CI readies the first PR; a second ticket parks and resum
     const SECOND_REF = readyTicket(fx, { title: "Refund an order" });
     mkdirSync(join(fx.repo, ".cp", "harness"));
     symlinkSync(fileURLToPath(new URL("../lib", import.meta.url)), join(fx.repo, ".cp", "harness", "lib"), "dir");
-    writeFileSync(join(fx.base, "queue.json"), JSON.stringify({ schemaVersion: 1, candidates: [
-      { kind: "ticket", ref: FIRST_REF },
-      { kind: "ticket", ref: SECOND_REF },
-      { kind: "ticket", ref: "files:MVP-099", dependencies: [{ kind: "ticket", ref: FIRST_REF }] },
-    ] }));
     const queue = readQueue(fx);
     assert.deepEqual(queue.readyRuns.map(({ id }) => id), [ID]);
-    assert.deepEqual(queue.candidates.map(({ state }) => state), ["deduplicated", "ready", "parked"]);
+    assert.notEqual(FIRST_REF, SECOND_REF);
+    // The first ticket is in review (not ready any more); the second is eligible, and a run waiting for review holds no slot.
+    assert.deepEqual(queue.candidates.map(({ ref, state }) => [ref, state]), [[SECOND_REF, "eligible"]]);
+    assert.deepEqual(queue.proposed, [SECOND_REF]);
 
     // Start a distinct run in the same fixture repository and fake remote.
     const secondDir = join(fx.repo, "context", "changes", SECOND);
@@ -70,7 +66,7 @@ test("queue: final-head CI readies the first PR; a second ticket parks and resum
 
     assert.equal(cp(fx, ["gate", SECOND, "intake"]).code, 10, "the second ticket parks on its blocker");
     assert.equal(JSON.parse(readFileSync(join(secondDir, "run.json"), "utf8")).blocker.code, "question-open");
-    assert.equal(readQueue(fx).candidates[1].state, "parked");
+    assert.deepEqual(readQueue(fx).candidates.map(({ state }) => state), ["active"], "the parked run keeps its ticket out of the proposals");
     const decision = ok(cp(fx, ["decision", SECOND])).out.decision;
     assert.equal(decision.kind, "answer");
     assert.equal(decision.question.id, "Q-1");
@@ -90,7 +86,8 @@ test("queue: final-head CI readies the first PR; a second ticket parks and resum
     ok(cp(fx, ["close", ID]));
     const afterMerge = readQueue(fx);
     assert.deepEqual(afterMerge.readyRuns, []);
-    assert.deepEqual(afterMerge.candidates.map(({ state }) => state), ["archived", "deduplicated", "ready"]);
+    assert.deepEqual(afterMerge.candidates.map(({ ref, state }) => [ref, state]), [[FIRST_REF, "merged"], [SECOND_REF, "active"]], "a merged ticket is not offered again");
+    assert.deepEqual(afterMerge.proposed, []);
   } finally {
     fx.cleanup();
   }

@@ -1,133 +1,95 @@
+// cp-queue candidate discovery (S08-AC-6): built on `cp ticket list --status ready`, with dependency closure and the selection of an
+// independent set. The policy is tested as pure data; one test drives the script against a real backlog.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, cpSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { execFileSync } from "node:child_process";
+import { evaluate } from "../scripts/candidates.mjs";
+import { makeFixture, readyTicket, draftTicket, cpRaw, CP } from "../../../harness/test/helpers.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const ROOT = join(HERE, "..");
-const SCRIPT = join(ROOT, "scripts/candidates.mjs");
-const SOURCE_ROOT = join(ROOT, "..", "..");
-const fixture = () => {
-  const root = mkdtempSync(join(tmpdir(), "cp-queue-"));
-  mkdirSync(join(root, ".cp/harness/lib"), { recursive: true });
-  for (const f of ["roadmap.mjs", "docs.mjs", "schema.mjs", "markdown.mjs", "util.mjs", "yaml.mjs"]) cpSync(join(SOURCE_ROOT, "harness/lib", f), join(root, ".cp/harness/lib", f));
-  mkdirSync(join(root, "context/foundation"), { recursive: true });
-  return root;
-};
-const write = (root, path, value) => {
-  const dest = join(root, path);
-  mkdirSync(dirname(dest), { recursive: true });
-  writeFileSync(dest, typeof value === "string" ? value : JSON.stringify(value, null, 2));
-};
-const runTool = (root, list) => JSON.parse(execFileSync(process.execPath, [SCRIPT, "--root", root, ...(list ? ["--list", list] : [])], { encoding: "utf8" }));
-const cleanup = (t, root) => t.after(() => rmSync(root, { recursive: true, force: true }));
-const prdHash = `sha256:${"a".repeat(64)}`;
-const roadmap = `---\nproject: Demo\nversion: 1\nstatus: draft\ncreated: 2026-01-01\nprd_revision: ${prdHash}\nhistory:\n  - version: 1\n    date: 2026-01-01\n    change: initial\n    summary: Initial roadmap\n    prd_revision: ${prdHash}\n---\n\n## M-1: Foundation\nOutcome: Users can start.\n\n### M-1/S-1: Base\n- Status: done\n- Outcome: Base exists.\n- Dependencies: none\n\n### M-1/S-2: Ready\n- Status: planned\n- Outcome: Ready exists.\n- Dependencies: blocks M-1/S-1\n\n### M-1/S-3: Parked\n- Status: planned\n- Outcome: Parked exists.\n- Dependencies: blocks M-1/S-2\n\n### M-1/S-4: Claimed\n- Status: in-progress\n- Outcome: Claimed exists.\n- Dependencies: none\n`;
-function makeRun(root, id, kind, ref, status = "active", stage = "implementing", archived = false, merged = false, selectedSlice = null) {
-  const dir = join(root, archived ? ".git/cp/closed" : "context/changes", id);
-  mkdirSync(dir, { recursive: true });
-  writeFileSync(join(dir, "run.json"), JSON.stringify({ changeId: id, source: { kind, ref }, status, stage }));
-  if (merged || selectedSlice) writeFileSync(join(dir, "events.jsonl"), [
-    ...(merged ? [JSON.stringify({ type: "CLOSED", outcome: "merged", at: "2026-01-01" })] : []),
-    ...(selectedSlice ? [JSON.stringify({ type: "SLICE_SELECTED", slice: selectedSlice })] : []),
-  ].join("\n") + "\n");
-}
+const SCRIPT = join(HERE, "..", "scripts", "candidates.mjs");
 
-test("roadmap mode offers only planned unblocked slices and reports parser status evidence", (t) => {
-  const root = fixture(); cleanup(t, root); write(root, "context/foundation/roadmap.md", roadmap);
-  const result = runTool(root);
-  assert.equal(result.mode, "roadmap");
-  assert.equal(result.readOnly, true);
-  assert.equal(result.roadmap.status, "draft");
-  assert.deepEqual(result.candidates.map((c) => [c.ref, c.state]), [["M-1/S-2", "ready"], ["M-1/S-3", "parked"]]);
-  assert.deepEqual(result.candidates[0].dependencies, [{ ref: "M-1/S-1", status: "satisfied", source: "roadmap", roadmapStatus: "done" }]);
-  assert.match(result.candidates[1].blockers[0], /M-1\/S-2 is planned/);
+const T = (n) => ({ ref: `files:MVP-00${n}`, key: `MVP-00${n}`, title: `Ticket ${n}`, release: "mvp", epic: "E-1" });
+const world = (deps, statuses = {}) => (ref) => ({ status: statuses[ref] ?? "ready", dependencies: deps[ref] ?? [] });
+
+test("independent ready tickets are all proposed, in backlog order, up to the free slots", () => {
+  const tickets = [T(1), T(2), T(3)];
+  const r = evaluate({ tickets, info: world({}), runs: [], max: 2 });
+  assert.deepEqual(r.proposed, ["files:MVP-001", "files:MVP-002"]);
+  assert.deepEqual(r.parallel, { maxActiveRuns: 2, activeRuns: 0, freeSlots: 2 });
+  assert.deepEqual(r.candidates.map((c) => c.state), ["eligible", "eligible", "eligible"]);
 });
 
-test("roadmap candidate selection event deduplicates an active claimed slice", (t) => {
-  const root = fixture(); cleanup(t, root); write(root, "context/foundation/roadmap.md", roadmap);
-  makeRun(root, "existing-task", "ticket", "LIN-12", "active", "implementing", false, false, "M-1/S-2");
-  const item = runTool(root).candidates.find((c) => c.ref === "M-1/S-2");
-  assert.equal(item.state, "deduplicated");
-  assert.equal(item.duplicateRun.id, "existing-task");
+test("the active runs of the project take slots; a run waiting for review does not", () => {
+  const runs = [
+    { id: "a", ref: "files:MVP-009", stage: "implementing", status: "active" },
+    { id: "b", ref: "files:MVP-008", stage: "ready-for-human-approval", status: "done" },
+    { id: "c", ref: "files:MVP-007", stage: "closed", status: "closed" },
+  ];
+  const r = evaluate({ tickets: [T(1), T(2), T(3)], info: world({}), runs, max: 3 });
+  assert.equal(r.parallel.activeRuns, 1);
+  assert.equal(r.parallel.freeSlots, 2);
+  assert.deepEqual(r.proposed, ["files:MVP-001", "files:MVP-002"]);
+  assert.deepEqual(evaluate({ tickets: [T(1)], info: world({}), runs, max: 1 }).proposed, [], "no free slot, nothing proposed");
 });
 
-test("ordered list preserves order, deduplicates active source identity, and requires authoritative external evidence", (t) => {
-  const root = fixture(); cleanup(t, root);
-  write(root, "docs/contract.md", "The API remains available.\n");
-  makeRun(root, "known-parked", "ticket", "LIN-2", "blocked", "requirements");
-  makeRun(root, "known-active", "ticket", "LIN-3", "active", "implementing");
-  const list = join(root, "queue.json");
-  write(root, "queue.json", { schemaVersion: 1, candidates: [
-    { kind: "ticket", ref: "LIN-1", title: "First", dependencies: [{ kind: "external", ref: "API rollout" }] },
-    { kind: "ticket", ref: "LIN-2", title: "Parked" },
-    { kind: "ticket", ref: "LIN-3", title: "Already active" },
-    { kind: "spec", ref: "docs/spec.md", dependencies: [{ kind: "external", ref: "contract", evidence: { status: "satisfied", authority: "approved contract", path: "docs/contract.md", anchor: "section-2", quote: "The API remains available." } }] },
-  ] });
-  const result = runTool(root, list);
-  assert.deepEqual(result.candidates.map((c) => c.order), [1, 2, 3, 4]);
-  assert.equal(result.candidates[0].state, "parked");
-  assert.match(result.candidates[0].blockers[0], /lacks authoritative evidence/);
-  assert.equal(result.candidates[1].state, "parked");
-  assert.equal(result.candidates[1].duplicateRun.status, "blocked");
-  assert.equal(result.candidates[2].state, "deduplicated");
-  assert.equal(result.candidates[3].state, "ready");
-  assert.equal(result.candidates[3].dependencies[0].source, "explicit");
-  assert.equal(result.candidates[3].dependencies[0].citation, "docs/contract.md#section-2");
-  assert.equal(readFileSync(list, "utf8").includes("LIN-1"), true);
+test("dependency closure: a ticket behind an undone dependency is blocked, also through a chain", () => {
+  const deps = { "files:MVP-002": ["files:MVP-001"], "files:MVP-003": ["files:MVP-002"] };
+  const r = evaluate({ tickets: [T(1), T(2), T(3)], info: world(deps), runs: [], max: 3 });
+  assert.deepEqual(r.candidates.map((c) => c.state), ["eligible", "blocked", "blocked"]);
+  assert.deepEqual(r.proposed, ["files:MVP-001"], "only the independent one starts");
+  assert.match(r.candidates[1].blockers[0], /MVP-001 is ready, not done/);
+  assert.match(r.candidates[2].blockers[0], /MVP-002 is ready, not done/);
 });
 
-test("known run dependencies count only after merged evidence; archived merged source is surfaced as archived", (t) => {
-  const root = fixture(); cleanup(t, root);
-  makeRun(root, "dependency", "spec", "docs/base.md", "closed", "closed", true, true);
-  const list = join(root, "queue.json");
-  write(root, "queue.json", { schemaVersion: 1, candidates: [{ kind: "ticket", ref: "LIN-8", dependencies: [{ kind: "spec", ref: "docs/base.md" }] }] });
-  const result = runTool(root, list);
-  assert.equal(result.candidates[0].state, "ready");
-  assert.deepEqual(result.candidates[0].dependencies[0].source, { kind: "merged-event", path: "events.jsonl", at: "2026-01-01" });
-  assert.equal(result.candidates[0].duplicateRun, null);
+test("a dependency in an active run is named as such; a done dependency does not block", () => {
+  const deps = { "files:MVP-002": ["files:MVP-001"], "files:MVP-003": ["files:MVP-004"] };
+  const runs = [{ id: "mvp-001-run", ref: "files:MVP-001", stage: "pr-checks", status: "active" }];
+  const info = world(deps, { "files:MVP-001": "in-review", "files:MVP-004": "done" });
+  const r = evaluate({ tickets: [T(2), T(3)], info, runs, max: 3 });
+  assert.equal(r.candidates[0].state, "blocked");
+  assert.match(r.candidates[0].blockers[0], /active change mvp-001-run/);
+  assert.equal(r.candidates[1].state, "eligible");
 });
 
-test("invalid ordered list fails clearly without creating repository files", (t) => {
-  const root = fixture(); cleanup(t, root);
-  const list = join(root, "bad.json"); write(root, "bad.json", { candidates: [] });
-  let error;
-  try { runTool(root, list); } catch (e) { error = e; }
-  assert.ok(error);
-  assert.match(error.stderr.toString(), /schemaVersion:1/);
+test("two eligible tickets that share an undone dependency chain are never proposed together", () => {
+  // MVP-002 waits for MVP-001 (not done); MVP-001 is not itself ready-listed, so both candidates look eligible only if the closure is ignored.
+  const deps = { "files:MVP-002": ["files:MVP-001"], "files:MVP-001": [] };
+  const info = world(deps, { "files:MVP-001": "done" });
+  const r = evaluate({ tickets: [T(1), T(2)], info, runs: [], max: 2 });
+  assert.deepEqual(r.proposed, ["files:MVP-001", "files:MVP-002"], "a done dependency is no relation");
+  const info2 = (ref) => ({ status: "ready", dependencies: deps[ref] ?? [] });
+  const r2 = evaluate({ tickets: [T(1), T(2)], info: info2, runs: [], max: 2 });
+  assert.deepEqual(r2.proposed, ["files:MVP-001"]);
+  assert.equal(r2.candidates[1].state, "blocked");
 });
 
-test("ready PRs remain visible for merge reconciliation and block dependents until merged", (t) => {
-  const root = fixture();
-  cleanup(t, root);
-  makeRun(root, "first", "ticket", "LIN-1", "done", "ready-for-human-approval");
-  write(root, "queue.json", { schemaVersion: 1, candidates: [
-    { kind: "ticket", ref: "LIN-1" },
-    { kind: "ticket", ref: "LIN-2", dependencies: [{ kind: "ticket", ref: "LIN-1" }] },
-  ] });
-  const result = runTool(root, join(root, "queue.json"));
-  assert.deepEqual(result.readyRuns.map(({ id }) => id), ["first"]);
-  assert.deepEqual(result.candidates.map(({ state }) => state), ["deduplicated", "parked"]);
+test("a ticket that already has a run is active, not proposed again", () => {
+  const runs = [{ id: "x", ref: "files:MVP-001", stage: "intake", status: "waiting" }];
+  const r = evaluate({ tickets: [T(1), T(2)], info: world({}), runs, max: 3 });
+  assert.equal(r.candidates[0].state, "active");
+  assert.deepEqual(r.candidates[0].run, { id: "x", stage: "intake", status: "waiting" });
+  assert.deepEqual(r.proposed, ["files:MVP-002"]);
 });
 
-test("roadmap intake is deduplicated before the runner pins the slice", (t) => {
-  const root = fixture();
-  cleanup(t, root);
-  write(root, "context/foundation/roadmap.md", roadmap);
-  makeRun(root, "roadmap-first", "idea", "roadmap slice M-1/S-2", "active", "shaping");
-  const candidate = runTool(root).candidates.find(({ ref }) => ref === "M-1/S-2");
-  assert.equal(candidate.state, "deduplicated");
-  assert.equal(candidate.duplicateRun.id, "roadmap-first");
-});
-
-test("an invalid roadmap cannot authorize a candidate from a malformed dependency", (t) => {
-  const root = fixture();
-  cleanup(t, root);
-  write(root, "context/foundation/roadmap.md", roadmap.replace("- Dependencies: none", "- Dependencies: invalid"));
-  const result = runTool(root);
-  assert.ok(result.roadmap.errors.length > 0);
-  assert.equal(result.summary.ready, 0);
+test("the script reads the backlog through cp ticket list and proposes the independent set", (t) => {
+  const fx = makeFixture({ profile: {} });
+  t.after(() => fx.cleanup());
+  writeFileSync(join(fx.repo, ".cp/repository-profile.yaml"), `${(execFileSync("cat", [join(fx.repo, ".cp/repository-profile.yaml")], { encoding: "utf8" }))}parallel: { max_active_runs: 3 }\n`);
+  const a = readyTicket(fx, { title: "Alpha ticket" });
+  const b = readyTicket(fx, { title: "Beta ticket", deps: [a] });
+  const c = readyTicket(fx, { title: "Gamma ticket" });
+  draftTicket(fx, { title: "Delta draft ticket" });
+  mkdirSync(join(fx.repo, ".cp", "harness"), { recursive: true });
+  symlinkSync(join(HERE, "..", "..", "..", "harness", "lib"), join(fx.repo, ".cp", "harness", "lib"), "dir");
+  const out = JSON.parse(execFileSync(process.execPath, [SCRIPT, "--root", fx.repo, "--cp", CP], { encoding: "utf8", env: { ...process.env, CP_ADAPTER: "fake", CP_FAKE_STATE: fx.fake } }));
+  assert.equal(out.mode, "backlog");
+  assert.equal(out.readOnly, true);
+  assert.deepEqual(out.candidates.map((x) => [x.ref, x.state]), [[a, "eligible"], [b, "blocked"], [c, "eligible"]], "drafts are not candidates");
+  assert.deepEqual(out.proposed, [a, c]);
+  assert.equal(out.parallel.maxActiveRuns, 3);
+  assert.ok(cpRaw(fx, ["ticket", "list", "--status", "ready"]).out.tickets.length === 3);
 });

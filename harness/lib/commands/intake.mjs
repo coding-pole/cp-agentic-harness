@@ -77,13 +77,45 @@ export function defaultChangeId(view) {
   return id;
 }
 
+// ---------------------------------------------------------------- parallel eligibility (S08)
+
+/** Stages in which a run is active for the parallel limit: from `intake` up to and including `pr-checks`. */
+const ACTIVE_STAGES = new Set(["intake", "requirements-approval", "entry", "planning", "research", "plan-review", "plan-approval", "implementing", "verifying", "publishing", "pr-checks"]);
+export const isActiveRun = (run) => ACTIVE_STAGES.has(run?.stage);
+
+/**
+ * A run may start when no blocking dependency of its ticket is in a run that has not closed (`dependency-active`) and fewer
+ * than `parallel.max_active_runs` runs are active (`parallel-limit`). A dependency that is neither done nor in a run is not a
+ * refusal here: the intake gate waits for it (`dependency-unmet`).
+ */
+export function assertEligible(root, runs, ref, view, settings) {
+  const deps = new Set((view.meta?.dependencies || []).map(String));
+  for (const { id, run } of runs) {
+    const dep = run.source?.ref;
+    if (dep && deps.has(dep) && run.stage !== "closed") {
+      throw reject("dependency-active", `ticket ${ref} depends on ${dep}, which is in the active change ${id} (stage ${run.stage})`, {
+        say: `${ref} depends on ${dep}, and ${dep} is still being worked on in the change ${id}. Tickets that depend on each other do not run in parallel; start ${ref} after ${dep} is merged.`,
+        fix: `Finish and merge the change ${id} first, or start another ticket.`,
+      });
+    }
+  }
+  const max = settings?.parallel?.max_active_runs ?? 1;
+  const active = runs.filter((x) => isActiveRun(x.run));
+  if (active.length >= max) {
+    throw reject("parallel-limit", `${active.length} change(s) are active and parallel.max_active_runs is ${max}: ${active.map((x) => x.id).join(", ")}`, {
+      say: `${active.length === 1 ? "One change is" : `${active.length} changes are`} already in progress, which is the limit for this project (${max} at a time). Finish one of them first, or ask to raise the limit.`,
+      fix: "Wait until an active change reaches ready for review, or raise parallel.max_active_runs in the repository profile.",
+    });
+  }
+}
+
 // ---------------------------------------------------------------- cp new --ticket
 
 export function cmdNew(root, opts) {
   const ref = opts.ticket;
   if (!ref || ref === true) throw new CpError("usage", "usage", "cp new --ticket <ref> [--id <change-id>] [--light <tweak|rename|ui|test> --reason \"…\"]");
   if (!TICKET_REF.test(String(ref))) throw new CpError("usage", "usage", `"${String(ref).slice(0, 60)}" is not a ticket reference (files:MVP-001, github:42, linear:ENG-12)`);
-  const { tracker } = openTracker(root);
+  const { tracker, settings } = openTracker(root);
   let view;
   try { view = model(tracker.getTicket(ref)); } catch (e) {
     if (e instanceof CpError && e.result === "reject") throw reject(e.code, e.message, { say: `The ticket ${ref} could not be found. Check the ticket with the user.` });
@@ -105,9 +137,11 @@ export function cmdNew(root, opts) {
     ctx.event("RUN_RESOLVED", { source: r.source });
     return { ...result("new", "pass", { code: "resolved", reasons: [`resolved existing run at stage ${r.stage}`], next: "advance" }), changeId: id };
   }
-  // One open run per ticket (the parallel rules are S08).
-  const other = allRuns(root).find((x) => x.run.source?.ref === ref && x.run.stage !== "closed");
+  // One open run per ticket, and the parallel rules (architecture §10, R-20).
+  const runs = allRuns(root);
+  const other = runs.find((x) => x.run.source?.ref === ref && x.run.stage !== "closed");
   if (other) throw reject("ticket-active", `ticket ${ref} is already being worked on in change ${other.id} (stage ${other.run.stage})`, { say: `That ticket is already being worked on in the change ${other.id}. Continue that one instead.`, fix: "Continue the open change for this ticket, or close it first." });
+  assertEligible(root, runs, ref, view, settings);
 
   let light = null;
   if (opts.light !== undefined) {
@@ -193,11 +227,32 @@ function trackerWait(ctx, message, { auth = false, say = null } = {}) {
   return "tracker-unavailable";
 }
 
-function dependencyStatus(tracker, dep) {
-  try { return tracker.getTicket(dep).status; } catch (e) {
+/**
+ * The ticket references whose run closed with a merged PR: archived runs under `<git-common-dir>/cp/closed/` and folders that
+ * remain in `context/changes/`. The files tracker derives a ticket's status from runs in `context/changes/` only, and `cp close`
+ * archives the folder, so a merged ticket is `done` there only through this record (S08 work breakdown 2).
+ */
+export function mergedTickets(root) {
+  const out = new Set();
+  const dirs = [];
+  const archive = join(G.commonDir(root), "cp", "closed");
+  for (const base of [archive, join(root, "context", "changes")]) if (existsSync(base)) for (const n of readdirSync(base)) dirs.push(join(base, n));
+  for (const d of dirs) {
+    const run = readJsonSafe(join(d, "run.json"));
+    if (!run || typeof run.source?.ref !== "string") continue;
+    const evs = existsSync(join(d, "events.jsonl")) ? readText(join(d, "events.jsonl")).split("\n") : [];
+    if (evs.some((l) => { try { const e = JSON.parse(l); return e.type === "CLOSED" && e.outcome === "merged"; } catch { return false; } })) out.add(run.source.ref);
+  }
+  return out;
+}
+
+function dependencyStatus(tracker, dep, merged = null) {
+  let status;
+  try { status = tracker.getTicket(dep).status; } catch (e) {
     if (trackerDown(e)) throw e;
     return null;
   }
+  return status !== "done" && merged?.has(dep) ? "done" : status;
 }
 
 /** Is the ticket in the tracker ready? Returns { st, c, rec, t } where st is ready | not-ready | changed | no-record. */
@@ -251,9 +306,10 @@ export function gateIntake(ctx, opts = {}) {
   }
   // Ready and unchanged. Dependencies, then the documents.
   const unmet = [];
+  const merged = mergedTickets(ctx.root);
   for (const dep of t.meta?.dependencies || []) {
     let status;
-    try { status = dependencyStatus(tracker, dep); } catch (e) {
+    try { status = dependencyStatus(tracker, dep, merged); } catch (e) {
       const code = trackerWait(ctx, e.message, { auth: e.code === "tracker-auth", say: e.extra?.say });
       return result("intake", "wait", { code, reasons: [e.message] });
     }
