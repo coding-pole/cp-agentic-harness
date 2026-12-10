@@ -28,7 +28,7 @@ The `cp-*` skills adapt workflows from three upstream skill collections. When ad
 | `cp-qa` | Open Mercato `om-auto-qa-pr`, with state checks and design comparison from `om-ux-review-pr` |
 | `cp-tech-stack-selector` | `10x-tech-stack-selector` |
 | `cp-bootstrapper` | `10x-bootstrapper` |
-| `cp-onboard` | Original. The repository profile follows [Shared Contracts §9](contracts.md#9--minimum-repository-profile) |
+| `cp-onboard` | Original. The repository profile follows [Shared Contracts §9](contracts-v1.md#9--minimum-repository-profile) |
 | runner (`harness/`) | `10x-new` for change identity; Open Mercato [create](https://github.com/open-mercato/skills/blob/7e6b9de567a73bcc9373b889231bc0efafe1bb30/skills/om-auto-create-pr-loop/SKILL.md) and [continue](https://github.com/open-mercato/skills/blob/7e6b9de567a73bcc9373b889231bc0efafe1bb30/skills/om-auto-continue-pr-loop/SKILL.md) PR loops for checkpoints and reconciliation |
 
 ## Adaptation notes
@@ -38,11 +38,11 @@ The `cp-*` skills adapt workflows from three upstream skill collections. When ad
 - **Implementation, TDD and QA.** Each skill attempt covers a single runner-defined step. The runner verifies scope, binds evidence to the corresponding revision, and records checkpoints.
 - **Greenfield setup.** The selector records a PRD-pinned choice. Bootstrap verifies registry-backed recipes in staging, and onboarding proves the repository profile against the integrated project.
 
-The implementation review lenses also draw on Open Mercato’s `om-auto-review-pr` diff detection patterns at the pinned version above. The [cp contracts](contracts.md) define the accepted formats and runner behavior.
+The implementation review lenses also draw on Open Mercato’s `om-auto-review-pr` diff detection patterns at the pinned version above. The [cp contracts](contracts-v1.md) define the accepted formats and runner behavior.
 
 ## Sources for the rewritten references
 
-The [rewrite source register](research/sources-rewrite.md) records the evidence and version pins for starter cards, scaffold commands, dependency audits, and the planning and review formats. The [cp contracts](contracts.md) specify the artifact fields and runner gates.
+The [rewrite source register](research/sources-rewrite.md) records the evidence and version pins for starter cards, scaffold commands, dependency audits, and the planning and review formats. The [cp contracts](contracts-v1.md) specify the artifact fields and runner gates.
 
 - **Starter selection and setup.** The registry cites the starter publishers' CLI documentation and package metadata. Ecosystem and documentation assessments draw on the [2025 Stack Overflow Developer Survey](https://survey.stackoverflow.co/2025/technology), [State of JavaScript](https://2025.stateofjs.com/en-US/), and the [Python Developers Survey](https://lp.jetbrains.com/python-developers-survey-2024/).
 - **Verification and implementation.** The quality criteria draw on [type-constrained generation research](https://arxiv.org/abs/2504.09246) and [LibEvolutionEval](https://aclanthology.org/2025.naacl-long.348/). Implementation guidance draws on [Agentless](https://arxiv.org/abs/2407.01489), [SWE-agent](https://arxiv.org/abs/2405.15793), and [Google’s guide to small changes](https://google.github.io/eng-practices/review/developer/small-cls.html).

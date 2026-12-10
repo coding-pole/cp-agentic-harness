@@ -181,6 +181,17 @@ test("F1: stack fields are valid in a stack only; schema errors name the field",
   assert.deepEqual(codes(validateDoc("prd", prd)), ["frontmatter-invalid"]);
 });
 
+test("an ADR directory README.md index raises no adr-numbering error; a misnamed file still does", (t) => {
+  const { root, put } = project(t, "mvp", { arch: true });
+  put("context/tech/adr/ADR-0001-a.md", read(FX, "valid", "adr.md"));
+  put("context/tech/adr/README.md", "# ADR index\n");
+  let r = cmdDocsCheck(root, { release: "rel" });
+  assert.ok(!r.docs.some((d) => d.errors.some((e) => e.code === "adr-numbering")));
+  put("context/tech/adr/notes.md", "x");
+  r = cmdDocsCheck(root, { release: "rel" });
+  assert.ok(r.docs.some((d) => d.path.endsWith("notes.md") && d.errors.some((e) => e.code === "adr-numbering")));
+});
+
 test("F3: a stray .md in the ADR directory is reported as adr-numbering", (t) => {
   const { root, put } = project(t, "mvp", { arch: true });
   put("context/tech/adr/ADR-0001-a.md", read(FX, "valid", "adr.md"));

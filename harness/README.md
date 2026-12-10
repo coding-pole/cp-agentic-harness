@@ -1,5 +1,7 @@
 # cp — gate runner for the Coding Pole manual harness
 
+**Maintainer reference, release 0.6.0.** Users never type these commands: the agent drives the runner through the skills. This page holds the runner walkthrough, the design choices and the blocker codes. Sections of the contract that are unchanged from `cp-workflow@1` are in [contracts-v1.md](../docs/contracts-v1.md).
+
 `cp` enforces `cp-workflow@2` from [Shared Contracts](../docs/contracts.md). It owns run state, attempt and budget counters, guard results, checkpoint and context commits, the local full check, push and draft PR, CI collection, approval records, and the frozen requirements snapshot. It never judges quality and never merges. Section references such as §7.1 and guard IDs such as D1 or I5 point to [Shared Contracts](../docs/contracts.md).
 
 It is plain Node ESM (Node ≥ 20) with no dependencies. Each target repository gets its own vendored copy:
@@ -31,6 +33,8 @@ node .cp/harness/bin/cp.mjs status <change-id>           # optional: alias cpr='
 | `lib/commands/intake.mjs` | `cp new --ticket`, the intake gate (readiness record, changed-since-ready diff, dependencies), the snapshot freeze (`handoff/`, `handoff-r<k>/`, `pins.docs`), the requirements decision, `cp answer` and the entry gate's work-area setup. |
 | `lib/commands/decision.mjs` | `cp decision` and `cp decide`: the pending human decision, its key, stale-key refusal and idempotent relay (decision 16). |
 | `lib/commands/steps.mjs` | Step catalogue, `cp start` (including `prd`), `cp gate <skill>` with up to two handoff repair passes, plan (I2), plan review (I3), checkpoint (I5, §7.2), `cp checkpoint`, `cp approve` (including subject `prd` and the ticket and PRD pair). |
+| `lib/commands/migrate.mjs` | `cp migrate plan` (read-only; refuses while a `cp-workflow@1` run is open) and `cp migrate apply --plan <file>` (writes the v2 documents, the backlog draft and the draft tickets, converts the profile, archives the old files in `context/.v1-archive/`). Used by `cp-migrate`. |
+| `lib/commands/migrate-backlog.mjs` | `cp tracker migrate`: moves a file backlog into GitHub or Linear. |
 | `lib/roadmap.mjs` | The legacy roadmap reader that the UI data layer and `cp-queue` still use. It goes with their rewrite (S08, S10); the run no longer reads it. |
 | `lib/commands/run-doc-change.mjs` | An in-run document change: the proposal check, the `doc-change` decision, the apply in the work area and the pin move. |
 | `lib/commands/retire.mjs` | `cp retire` (decision 24), the recorded operator action that retires the worktree and branch after a return to discovery, moves the old records to `evidence/history-r<k>/` and keeps the PR. |

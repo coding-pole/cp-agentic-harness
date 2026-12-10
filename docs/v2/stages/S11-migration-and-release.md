@@ -1,7 +1,7 @@
 ---
 id: S11
 title: Migration, documentation, pilots and release 0.6.0
-status: todo
+status: in-progress
 depends_on: [S07, S08, S09, S10]
 requirements: [R-22, R-23, R-17]
 size: L
@@ -94,4 +94,36 @@ Existing v1 repositories can move to v2 in a conversation. The repository's docs
 
 ## Completion record
 
-_To be filled by the agent._
+**Phase A (build) done; phases B (pilots) and C (final check, tag) are pending with the maintainer.** The frontmatter stays `in-progress`.
+
+**Proof (phase A)**
+
+- S11-AC-1: `harness/test/migrate.test.mjs`. "plan refuses while a v1 run is open" (lists it, no change; closed and v2 runs don't block; `apply` refuses too). "plan on the greenfield fixture" (the documented mapping: milestones to epics, planned and in-progress slices to draft tickets with dependencies, done slices to history, NFR IDs, capability notes proposed per epic from the roadmap's PRD references). "apply writes documents that pass docs check" (`cp docs check --release mvp` passes with TODOs; tickets parse, dependencies mapped to new IDs; v1 files in `context/.v1-archive/`, byte-equal; profile on version 2). Also the brownfield, legacy-roadmap, stale/invalid/target-exists, ADR index, open-run and "acceptance then freeze finds the tickets already there" tests. `skills/cp-migrate/test/cp-migrate.test.mjs` covers the skill.
+- S11-AC-2: `test/skill-text.test.mjs` now scans `README.md` and `docs/*.md` (no imperative "run `cp ...`", no command shown at a line start, every relative link resolves, and for the README, overview, product-planning, implementation and versioning no runner command syntax, no v1 skill name, and the README's shell blocks hold only the clone, the setup command and `npm test`). `harness/README.md` and `docs/v2/**` are outside the scan.
+- S11-AC-4 (all but the tag): `CHANGELOG.md` has `0.6.0` (Breaking, Added, Changed, Removed, Migration). `package.json` and `RUNNER_VERSION` (`harness/lib/state.mjs`) are `0.6.0`; `VERSION.json` is written from `RUNNER_VERSION` by setup. **The tag `v0.6.0` is not created.**
+- S11-AC-5: every stage S00 to S10 is `done` with a Completion record (checked at the end of phase A); the V2-D decisions are in requirements.md (V2-D26 added). S11 stays `in-progress` until phases B and C.
+- S11-AC-6: the full `npm test` result is in the orchestrator report. A clean-clone run happens in phase C.
+- S11-AC-3: **pending (pilots).** `docs/v2/pilots.md` is the skeleton with the report fields.
+
+**Deliverables**
+
+- `harness/lib/commands/migrate.mjs` (wired in `harness/bin/cp.mjs`), `skills/cp-migrate/` (SKILL.md, `references/mapping.md`, runner.md copy, test), README (v2 only), `docs/overview.md`, `docs/product-planning.md` (renamed from `product-discovery.md`), `docs/implementation.md`, `docs/versioning.md`, `docs/contracts.md` (the v2 contract) and `docs/contracts-v1.md` (archived), `harness/README.md`, `CHANGELOG.md`, `docs/v2/pilots.md`.
+- `docs/ui-screenshots/*`: unchanged. S10 produced them from the current `cp ui --sample` and no UI or sample file changed since, so there is nothing to refresh. The README now links the twelve existing files and no longer the two deleted ones (S10-F1c).
+
+**Deviations and extra paths (approved by the maintainer on 2026-12-10)**
+
+- `harness/bin/cp.mjs` (wiring `cp migrate`, usage text), `harness/lib/state.mjs` (`RUNNER_VERSION`), `harness/test/upgrade.test.mjs` (its fake "newer" version was `0.6.0` and is now `0.7.0`, with the intermediate entry `0.6.1`, because the real runner is now `0.6.0`) and `harness/test/schemas-v2.test.mjs` (two paths, for the contracts rename).
+- Older design notes under `docs/*.md` were edited only so the new lint and links hold: v1 links point to `contracts-v1.md`, two broken links were turned into plain text, one code block in `revise-and-amend-plan.md` became bullets, and two sentences were reworded.
+- `harness/lib/docs.mjs`: `strayAdrFiles` no longer counts `README.md` in the ADR directory (the index the migrator writes); covered by a test in `harness/test/docs.test.mjs` and the migrate ADR test now asserts a clean `cp docs check`. Approved scope extension (2026-12-10).
+- The migrator also writes the planning backlog draft (`context/planning/<release>/backlog-draft.md`) with the tickets' client IDs (`v1:M-1.S-2`), because the planning freeze needs an accepted draft. Without it the freeze could not run on migrated tickets.
+
+**Decisions (smaller)**
+
+- V2-D26 in requirements.md. The tracker is always `files` at migration; a tracker the old profile named is offered afterwards through `cp-setup` (`plan.tracker.connectLater`).
+- The migrator has its own roadmap reader (the stage file's "restore only the parsing part"); `harness/lib/roadmap.mjs` stays for the UI.
+- A plan is a JSON file (`--out`) the skill edits only for `capabilityNotes[].epic`; `apply` re-hashes the v1 files (`plan-stale`) and refuses a different file at a target (`target-exists`); an `apply` repeated after a crash finds identical files and tickets (by client ID) and continues.
+- `cp-migrate` does not accept documents full of placeholders: it offers the document skill first.
+
+**Known limits, for the next phases**
+
+- `cp plan-state freeze` reports `created` as the number of published tickets, not the number actually created; harmless here.

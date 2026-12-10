@@ -2,6 +2,57 @@
 
 Release policy and upgrade steps: [docs/versioning.md](docs/versioning.md).
 
+## 0.6.0 — 2026-12-10
+
+**Breaking.** The workflow is `cp-workflow@2`. The runner and the skills ship together and must be installed together. The `0.6.0` runner does not resume a run started on `cp-workflow@1`: finish or abandon those first (see Migration).
+
+### Breaking
+
+- **A run starts from a ticket.** `cp new --ticket <ref>` takes `files:MVP-001`, `github:42` or `linear:ENG-12`. `run.json` has `schemaVersion: 2` and `workflowVersion: cp-workflow@2`, `source.kind` is always `ticket`, and `pins.docs` (the documents the ticket references, with their hashes) replaces the PRD and roadmap pins. A run of the older format is refused with `workflow-unsupported` and left untouched.
+- **Runner stages removed:** `new`, `baseline`, `shaping`, `sequencing` and `requirements`. The run now begins at `intake`, with `requirements-approval` only when a ticket changed after it was confirmed as ready. A product gap returns the run to `intake` for re-grooming.
+- **Runner logic removed:** the PRD gate, the roadmap gate and its status sync, the one-change-per-roadmap rule, and `context/foundation/`. The documents now live in `context/product/` and `context/tech/` (see Added).
+- **Commands removed:** `cp gate <id> baseline`, `cp light` (the light route is decided at intake from the ticket) and `cp answer` for discovery questions (planning questions go through `cp plan-state`).
+- **Skills removed:** `cp-new`, `cp-shape`, `cp-prd`, `cp-roadmap` and `cp-ticket`. `cp-vision`, `cp-release`, `cp-backlog` and `cp-groom` replace them, and the interview technique of `cp-shape` moved to a shared reference.
+- **Change folder.** `discovery/`, `requirements/ticket.md`, `requirements/split/`, `handoff/prd.md` and `handoff/roadmap.md` are gone. `doc-changes/`, `handoff/requirements.md` (the canonical ticket rendering) and `handoff/docs/` (byte copies of the pinned documents) are new.
+- **Repository profile `schema_version: 2`.** `tracker.read_only` is removed. `tracker.kind` is `files`, `github` or `linear` (with `github`, `linear`, `status_map` and `sync`), and `backlog.unplanned_release`, `parallel.max_active_runs` and `qa.port_range` are new. A version 1 profile is converted by the migration.
+- **The first push needs a recorded decision.** The `publish` decision names the repository, base and branch. Without it the runner refuses the first push with `publish-authorization-required`; declining blocks the run. Later pushes need none.
+- **Tickets have a new format and a readiness record.** A ticket has an outcome, scope, exclusions and acceptance criteria with verify kinds. Confirming it as ready writes `context/readiness/<id>.json` and a snapshot bound to the content hash; a ticket edited afterwards is no longer ready. A batch confirmation that is partly refused answers `ready-partial` and keeps the tickets that passed.
+- **Run and project locks** live under the Git common directory (`cp/locks/`), not in the change folder. QA ports are reserved per run from `qa.port_range`.
+- **The Harness UI.** The Roadmap view and `/api/roadmap` are gone. `/api/documents` returns the product and tech documents (`path, kind, version, status, changedSinceAccepted, warnings`), and the Documents page is the Product view.
+- **README and docs.** The README describes v2 only. The runner command walkthrough moved to `harness/README.md`. `docs/contracts.md` is now the `cp-workflow@2` contract, and the old one is `docs/contracts-v1.md`. `docs/product-discovery.md` is `docs/product-planning.md`.
+
+### Added
+
+- **Two modes.** Product planning (`cp-product`) leads a release (`poc`, `mvp` or `release`) to accepted documents and a frozen backlog. Delivery (`cp-run`, `cp-queue`) works one ticket at a time, or independent tickets in parallel.
+- **Document model.** `product/prd.md` (the vision), `product/releases/<release>.md` (scope and epics `E-n`), `product/nfr.md` (`NFR-n`), `tech/stack.md`, `tech/architecture.md` and `tech/adr/`. Each has a version, a history and an acceptance that a later edit invalidates. Skills: `cp-vision`, `cp-release`, `cp-nfr`, `cp-architecture`, `cp-backlog`, and `cp-tech-stack-selector` now writes `tech/stack.md`. A product that already exists is documented from its code and docs, with evidence for each statement.
+- **Grooming.** `cp-groom` completes tickets in a single run or a batch, asks the user the product questions, proposes document changes above ticket level, and records the user's confirmation. A request with no ticket is drafted as one (the `unplanned` release by default).
+- **Document changes during delivery.** A run can propose a change to a document above the ticket. The user decides, the patch is applied in the worktree and travels in the pull request.
+- **Trackers.** The file backlog, GitHub Issues (through `gh`) and Linear (through `linear`, 4.0.0 or newer), with status sync (in progress, in review, done), the pull request link and comments, a retry queue for failed writes, and `cp tracker migrate` to move a file backlog into a tracker.
+- **Parallel runs** for independent tickets, with per-run QA ports, a refusal while a blocking ticket is in an active run (`dependency-active`), a limit from the profile (`parallel-limit`) and a repair when a merged document change drifts a pinned document (`docs-drifted`).
+- **A conversation-only interface.** `cp next`, `cp advance` and `cp attempt` give the agent one structured action at a time, and skills open and close their own attempts. A lint over every `SKILL.md`, the README and the user-facing docs enforces that no skill or doc tells the user to type a runner command.
+- **One-command setup and `cp-setup`.** `node setup.mjs <repo>` prints one line; the rest (onboarding, tracker, status mapping, upgrade, the UI) is a conversation. `cp upgrade` backs up, installs and rolls back on failure.
+- **`cp-migrate`** and `cp migrate plan|apply` for repositories that used `cp-workflow@1` (see Migration).
+- **Harness UI.** Product, Releases (release, epics, tickets, runs) and Backlog (ready, draft, blocked, eligible now) views, read from the file backlog or the tracker cache, and a refreshed `cp ui --sample`.
+- **Maintainer commands:** `cp docs check`, `cp plan-state`, `cp ticket`, `cp doc-change`, `cp tracker`, `cp upgrade`, `cp migrate`.
+
+### Changed
+
+- `cp-run` is rewritten around `cp next` and `cp advance` and routes unticketed requests to `cp-groom`. `cp-queue` proposes ready tickets from the backlog. `cp-plan` and `cp-plan-review` read the ticket snapshot, the release's epic, the NFRs, the architecture and the decision records, and cite the NFRs they address. `cp-onboard` has a setup mode and writes the version 2 profile.
+- Delivery rigor is unchanged: revision pins, evidence bound to the code tree and the exact CI head, scope gates, repair budgets, fresh-context review, intent-before-action recovery and "the harness never merges".
+
+### Removed
+
+- The pieces listed under Breaking (stages, gates, commands, skills, `context/foundation/`, the Roadmap view). `harness/lib/roadmap.mjs` stays only as a parser for the UI's change-evidence catalog.
+
+### Migration
+
+From `0.5.x` (details in [docs/versioning.md](docs/versioning.md#upgrade-from-05x)):
+
+1. **Finish the runs.** Merge or close every pull request of an open change and close the change with the `0.5.x` runner that started it. `cp migrate` refuses while one is open and lists it.
+2. **Upgrade.** Run `node setup.mjs <repo> --force` from a `0.6.0` clone, and commit the updated runner and skills.
+3. **Migrate.** Tell your agent "migrate this repository to v2". `cp-migrate` splits the PRD (vision, non-functional requirements, capability notes in a release document), turns milestones into epics, open slices into draft tickets and done slices into the release history, moves the tech stack, links the ADRs, converts the profile, and archives the old files in `context/.v1-archive/`. You accept each document and freeze the package.
+4. **Optionally connect a tracker** ("connect Linear"), then **groom** the draft tickets.
+
 ## 0.5.0 — 2026-12-08
 
 Compatible feature. Existing runs resume unchanged; `runnerHash` excludes `ui/`. Reinstall with `setup.mjs --force` (runner and skills together).

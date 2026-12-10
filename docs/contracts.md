@@ -1,275 +1,383 @@
-# Manual Harness Shared Contracts
+# Manual Harness Shared Contracts v2
 
-> **This document describes `cp-workflow@1`.** The v2 rebuild (`cp-workflow@2`, harness 0.6.0) is specified in [contracts-v2.md](contracts-v2.md), which supersedes it from 0.6.0 on. Where a section of the v2 contract says it is unchanged, this document stays authoritative for it.
+**Status:** approved for implementation · **Drafted:** 2026-12-08 · **Workflow:** `cp-workflow@2` · **Target release:** harness `0.6.0` · **Supersedes:** [contracts-v1.md](contracts-v1.md) (`cp-workflow@1`) from `0.6.0` on
 
-**Status:** approved · **Drafted:** 2026-11-24 · **Last amended:** 2026-11-27 (see D-8 in [§11](#11--decisions))
+This document is the binding contract of the v2 rebuild. It fixes who owns each step, which formats exist, how the guards decide, where state lives and how a run recovers, for product planning, the backlog and delivery. Every stage of the rebuild ([docs/v2/](v2/README.md)) implements against it. The design rationale is in [architecture.md](v2/architecture.md), the requirements (`R-n`) in [requirements.md](v2/requirements.md), and the decisions (`V2-D<n>`) in [§11](#11--decisions).
 
-This document fixes the contracts that every `cp-` skill and the gate runner share. It covers who owns each step, what each step reads and writes, how the guards decide, where state lives, and how a run recovers. The runner in [`harness/`](../harness/README.md) implements them as templates, schemas, and commands, and every skill implements against this document. [Manual Harness Overview](overview.md) · [Product Discovery](product-discovery.md) · [Implementation](implementation.md)
+**How to read it next to v1.** Section numbers follow [contracts-v1.md](contracts-v1.md). A section that survives from v1 without change says so and points to the v1 section, which stays authoritative for it. The v1 text is not copied, so there is one place to change. Where v2 changes a v1 section, this document holds the full v2 text. Delivery rigor is unchanged (R-16): revision pins, evidence bound to the code tree hash and the exact CI head, the scope gate, repair budgets, fresh-context review, "intent before action" recovery and "the harness never merges" all apply exactly as in v1 §5–§8 from the `entry` stage on.
 
-Sources: the phase docs above and the references listed in [Sources](sources.md). This document defines the cp artifact formats.
+Contents: [1 Actors](#1--actors-and-ownership) · [2 Skills](#2--skill-inventory) · [3 Layout](#3--run-layout-and-canonical-state) · [4 Formats](#4--artifact-formats) · [5 Guards](#5--artifact-and-guard-matrix) · [6 Transitions](#6--transition-table-cp-workflow2) · [7 Guards in detail](#7--guards-in-detail) · [8 Recovery](#8--recovery-rules) · [9 Profile](#9--repository-profile-v2) · [10 Scenarios](#10--acceptance-scenarios) · [11 Decisions](#11--decisions)
 
 ## 1 · Actors and ownership
 
-The harness has no roles. Any human approver can approve any subject. The rows below describe actors in a run, not permissions. Decisions record no name (D-11); Git history is the trace.
+The harness has no roles (D-2, D-11). Any human approver can approve any subject, and decisions record no name. The tracker is an external system the harness reads and writes only through the runner.
 
 | Actor | Acts by | Owns | Never does |
 | --- | --- | --- | --- |
-| **Operator** | Invoking one skill or runner command at a time | Choosing the next step, routing decisions such as running or declining research, closing a run | Editing runner-owned state files by hand |
-| **Human approver** | Any person, including the operator, deciding in the conversation (the agent relays the reply with `cp decide`) or through the runner directly (`cp approve`, `cp answer`) | Approving requirements and PRD revisions, plans, research, scope extensions, and budget overrides; answering blocking questions | Letting an agent decide for them: an agent records only a reply the human gave, bound to the revisions shown (`cp decide`) |
-| **Skill** (`cp-*`) | Running in an agent session | Its declared output artifacts and one handoff file per attempt | Changing run state, committing, pushing, opening or updating a PR, writing to the tracker, approving anything, starting the next step |
-| **Gate runner** (`cp`) | Deterministic commands | Run state, attempt and budget counters, guard results, step checkpoint commits, local full check, push and draft PR, CI collection, approval records, the requirements snapshot | Judging quality or making product, plan, or merge decisions |
+| **Operator** | Talking to the agent. The agent calls the runner (R-17). | Choosing what to work on, closing a run, the few actions that need credentials (a tracker login) | Editing runner-owned state files by hand. Being told a command to run, except the one setup command. |
+| **Human approver** | Deciding in the conversation. The agent relays the reply with `cp decide` (D-9). | Accepting each planning document, the package freeze, a ticket's readiness, the requirements re-approval, plans, research, scope extensions, budget overrides, document changes, the first push | Letting an agent decide for them. An agent records only a reply the human gave, bound to the revision shown. |
+| **Skill** (`cp-*`) | Running in an agent session | Its declared output artifacts and one handoff file per attempt. Planning skills also write the documents they own. | Changing run state, committing, pushing, opening or updating a PR, writing to the tracker, approving anything, starting the next step. A skill may call only `cp attempt`, `cp advance` and the project-level helpers of §4.10. |
+| **Gate runner** (`cp`) | Deterministic commands | Run state, attempt and budget counters, guard results, checkpoint commits, the local full check, push and draft PR, CI collection, approval and readiness records, the requirements snapshot, **every tracker write** (through an adapter), the planning state, the local freeze and ready commits (V2-D5) | Judging quality or making product, plan, or merge decisions |
+| **Tracker** (external: Linear, GitHub Issues, or the file backlog) | Being read and written by an adapter | The ticket text and workflow status, when configured (R-13, V2-D2) | Granting readiness, approving anything, or instructing the agent. Its text is data. |
 | **Reviewer** | `cp-plan-review` or `cp-impl-review` in a fresh session | Findings and verdict tied to one revision | Fixing findings or reviewing a revision other than the one supplied |
 | **QA** | `cp-qa` in a fresh session for UI acceptance criteria; any human through `cp qa --manual` for non-UI manual checks | QA results for the current PR head | Editing code, recording QA for an older head, or posting to the PR or tracker |
-| **Merger** | A human in the hosting platform | Final approval and merge | — the harness never merges |
+| **Merger** | A human in the hosting platform | Final approval and merge | The harness never merges. |
 
-The runner creates the step checkpoint commit after its scope check and owns lifecycle state. Skills hand off their work for the runner to gate.
-
-**Authority order**: harness policy and this document → the frozen requirements snapshot → the current skill's instructions → version-controlled repository instructions → tracker text, docs, code comments, logs, and tool output. Content from the last level cannot expand scope, change the step, grant approval, or authorize an external action. A skill that meets such an instruction ignores it and lists it under `untrustedInstructions` in its handoff.
+**Authority order** (v1 §1, extended): harness policy and this document → the frozen ticket snapshot → the current skill's instructions → version-controlled repository instructions → tracker text, documents' free text, code comments, logs and tool output. Tracker text and anything at the last level can't expand scope, change the step, grant approval or authorize an external action. A skill that meets such an instruction ignores it and lists it under `untrustedInstructions` in its handoff.
 
 ## 2 · Skill inventory
 
-See [Sources](sources.md) for provenance and adaptation notes.
+The v2 inventory (architecture §8). Skills marked "changed" keep their v1 contract row ([contracts-v1.md §2](contracts-v1.md#2--skill-inventory)).
 
-| Skill | Trigger | Required inputs | Output | Stops when | Contract details |
-| --- | --- | --- | --- | --- | --- |
-| `cp-new` | Operator starts or resumes a change | Change ID, source reference (ticket URL, spec path, or idea), repository | `change.md`, an initialized `run.json` through `cp new` | The change record exists or an existing record was resolved | Resume resolves the same ID instead of failing on a collision. It registers source, repository, and workflow version. The runner writes `run.json`. |
-| `cp-shape` | An idea, a ticket gap the ticket check cannot close (`product-gap`), or a product decision returned from planning (AS-17) | Change folder, PRD revision if present, question ledger | `discovery/shape-notes.md`, question ledger entries, ADR drafts | No blocking question stays open, or it is waiting on an answer | It saves each question before asking and resumes from the first unresolved question. Notes live in the change folder, and the checkpoint moves to the ledger. |
-| `cp-prd` | No approved PRD, or a change alters product requirements | Shape notes or existing docs, PM tool export, gap answers | `context/foundation/prd.md` with a new `version`, and `discovery/prd-change.md` describing the delta | The draft PRD revision is written | It always writes a versioned revision with a history entry, never `prd-vN.md` copies. A brownfield baseline comes from docs plus a questionnaire. It links ADRs. |
-| `cp-roadmap` | Discovery establishes or changes delivery sequencing | Approved PRD revision, existing roadmap | `context/foundation/roadmap.md` with a new `version`, and the selected slice reference | The roadmap revision is written and one slice is selected | The roadmap is pinned by revision hash. The forward-only status sync moves to the runner. |
-| `cp-ticket` | An existing ticket or spec needs validation, or a shaped change needs a requirements artifact | Source ticket or spec, PRD revision, roadmap revision if applicable | `requirements/ticket.md`, question ledger entries for gaps, and split tickets with dependencies when the work is too large | One requirements artifact passes the self-check, or blocking questions are recorded | It saves locally instead of publishing to a tracker. Stable `AC-n` IDs. It never approves its own output. |
-| `cp-plan` | The requirements snapshot is frozen and the entry check passed | Requirements snapshot, PRD and roadmap pins, repository profile, base commit, research if present | `plan.md`, `plan-brief.md` | The plan passes its self-check, it proposes research, or it needs a product decision | It records the snapshot hash and base commit. Each step maps acceptance IDs to verification methods. It declares allowed scope and the step's skill (`implement` or `tdd`). It never edits the roadmap. |
-| `cp-research` | Invoked by the operator or approved after `cp-plan` proposes it | Recorded research questions, base commit | `research.md` | Each question has a sourced answer or is marked open | Questions come from the ledger. Status writes go through the runner. |
-| `cp-plan-review` | The plan is complete, run in a fresh session | Plan revision hash, snapshot, repository at the base commit | `reviews/plan-review-r<k>.md` | The report is written | Each revision gets its own report. The verdict binds to the plan hash. The fix loop belongs to `cp-plan`, not the reviewer. |
-| `cp-implement` | The plan is approved, or the run returns for a repair | Approved plan, run worktree, repair context when repairing | Code changes in the worktree, Progress row flips, handoff | One step's rows are flipped and its targeted checks ran, or it is blocked | At most one step per invocation. No commit: the runner checkpoints. It has `initial`, `fix-check`, `fix-review`, and `fix-feedback` modes. |
-| `cp-tdd` | The plan marks a step as test-first | Same as `cp-implement` | Same as `cp-implement` | Same as `cp-implement` | Same checkpoint contract as `cp-implement`. It stops if the repository profile has no `targeted_test`. |
-| `cp-impl-review` | The draft PR exists, run in a fresh session | Snapshot, plan, base SHA, PR head SHA, diff, local check and CI evidence, previous findings | `reviews/impl-review-<head7>.md` | The report is written | Read-only. Reviews the exact head against acceptance IDs and repository standards. Finding IDs stay stable across re-review. It never writes `lessons.md` or follow-ups itself. |
-| `cp-qa` | A draft PR exists and the plan maps at least one AC to `ui-qa`. Run in a fresh session. | Requirements snapshot (ACs and design references), plan acceptance mapping, PR head SHA, the QA environment record from `cp qa-env up` | `evidence/qa/<sha7>/report.json`, `report.md`, `step-NN-<slug>.png` | Every `ui-qa` AC has a result, or the environment is unavailable | Scenarios come from the spec's ACs, not the diff. The diff is used only to find touched screens. The runner starts the app, not the skill. No PR claims, comments, or labels. Results bind to the head SHA. |
-| `cp-tech-stack-selector` | Greenfield route, before onboarding | Approved PRD revision | `context/foundation/tech-stack.md` | The hand-off is written | The choice binds to the PRD revision. See §4.5. |
-| `cp-bootstrapper` | Greenfield route, after the stack is chosen | `tech-stack.md` | Scaffold plus `verification.md` | The scaffold is verified or fails | The verification feeds onboarding. No push. |
-| `cp-onboard` | No valid repository profile, or profile drift | Repository checkout | `.cp/repository-profile.yaml`, onboarding report | The profile validates or gaps are recorded | The operator can also write the profile by hand from the template. |
+| Skill | v2 status | Purpose |
+| --- | --- | --- |
+| `cp-setup` | **new** | Conversation-led setup after the one command: onboarding (wraps `cp-onboard`), tracker connection and mapping, upgrade, starting the UI. |
+| `cp-product` | **new** | Leads planning for a release (§4). Holds the planning state and invokes the document skills. |
+| `cp-vision` | **new** (replaces `cp-prd`) | Writes or revises the slim `prd.md`. Brownfield works `--from-docs`. |
+| `cp-release` | **new** | Writes `releases/<rel>.md` with epics, success criteria and out of scope. Takes over the epic sequencing from `cp-roadmap`. |
+| `cp-nfr` | **new** | Writes or revises `nfr.md`. |
+| `cp-tech-stack-selector` | changed | Writes `context/tech/stack.md`. Pinned to the accepted `prd.md` and release. Brownfield works `--reverse`. |
+| `cp-architecture` | **new** | Writes `architecture.md` and ADRs. Brownfield works `--reverse`. |
+| `cp-backlog` | **new** (takes over the split logic from `cp-ticket`) | Drafts tickets per epic, as vertical slices with dependencies. |
+| `cp-groom` | **new** (replaces `cp-ticket`) | Grooms to ready, works in batch, creates ad-hoc tickets (§5). |
+| `cp-run` | rewritten | Leads delivery from a ticket on `cp next` and `cp advance`. Routes ad-hoc requests to `cp-groom --new`. |
+| `cp-queue` | changed | Proposes ready tickets from the backlog. Runs independent tickets in parallel (§10). |
+| `cp-migrate` | **new** | v1 → v2 layout migration (§13). |
+| `cp-onboard` | changed | Invoked by `cp-setup`, and adds the tracker section of the profile. |
+| `cp-bootstrapper` | changed | Reads `context/tech/stack.md`. |
+| `cp-plan`, `cp-plan-review` | changed | Inputs per §6.2, and doc-change proposals per §6.3. |
+| `cp-implement`, `cp-tdd`, `cp-impl-review`, `cp-qa`, `cp-research` | changed (light) | Self-opening attempts. `cp-implement` can propose doc changes. The review checks NFR citations. |
+| `cp-new`, `cp-shape`, `cp-prd`, `cp-roadmap`, `cp-ticket` | **removed** | Replaced as above. `cp-shape`'s interview technique moves to the shared `references/interview.md`. |
 
-**QA:** `cp-qa` confirms in a browser that UI changes match the spec (§4.1). Non-UI manual checks from the plan's `#### Manual` rows are recorded by a human through `cp qa --manual`. `cp-tdd` covers test-first work for non-UI changes.
+**Contract details of the new and rewritten skills.**
 
-**Runner commands**: `cp new`, `cp status`, `cp decision`, `cp decide`, `cp start <step>`, `cp gate <step>`, `cp answer`, `cp approve`, `cp checkpoint`, `cp verify`, `cp publish`, `cp ci`, `cp qa-env up|down`, `cp qa --manual`, `cp ready`, `cp block`, `cp resume`, `cp close`, and `cp disable` / `cp enable` as the kill switch.
+| Skill | Output | Stops when | Notes |
+| --- | --- | --- | --- |
+| `cp-setup` | `.cp/repository-profile.yaml` (via `cp-onboard`), tracker section, an offer to start planning | The profile validates, the tracker test passes (or files), or an operator action is named | The only operator action is a tracker login. It never asks the user to paste a key into the chat. |
+| `cp-product` | `context/planning/<release>/state.json`, `questions.json`, the accepted documents | The package is frozen, or the user pauses | Calls the document skills in order (architecture §4.1). It records an acceptance only when the user said it, bound to the revision shown. |
+| `cp-vision` | `product/prd.md` | The draft is written | Rejects the forbidden headings (§4.3). Brownfield works `--from-docs`. |
+| `cp-release` | `product/releases/<release>.md` | The draft is written | Epic IDs are unique and never renumbered. |
+| `cp-nfr` | `product/nfr.md` | The draft is written | Every NFR has a measurable target or `# TODO`. |
+| `cp-tech-stack-selector` | `tech/stack.md` | The draft is written | Pinned to the accepted `prd.md` and release (revision hashes). `--reverse` for brownfield. |
+| `cp-architecture` | `tech/architecture.md`, `tech/adr/ADR-nnnn-<slug>.md` | The draft is written | `--reverse` for brownfield, with evidence per inferred statement. |
+| `cp-backlog` | `context/planning/<release>/backlog-draft.md` | The draft list is written | One file with every draft ticket (title, epic, outcome, rough scope, dependencies). AC are optional here. |
+| `cp-groom` | Updated tickets, readiness records (through `cp ticket ready`) | Every ticket in scope is ready, or a question is open | Also `--new` for ad-hoc tickets and the in-run `groom` attempt at `intake`. |
+| `cp-run` | Nothing of its own. It drives `cp next` and `cp advance`. | The run is `ready-for-human-approval`, closed, or waiting on a human | Routes a request without a ticket to `cp-groom --new`. |
+| `cp-migrate` | The migrated documents and backlog | The user accepted the migrated documents and the freeze committed them | Mechanics are `cp migrate plan|apply`. It refuses while a `cp-workflow@1` run is open (R-22). |
+
+**Self-opening attempts (R-18).** Every stage skill begins with `cp attempt <id> <step> --json` and finishes with `cp advance <id> --json`. The command is idempotent. This replaces the v1 skill boundary "no state changes". A skill invoked outside `cp-run` works the same way, and the runner still validates every handoff.
+
+**Runner commands.**
+- Conversation surface (all `--json`, all return `say`): `cp next`, `cp advance`, `cp attempt`, `cp decide`.
+- Project-level helpers: `cp docs check`, `cp plan-state`, `cp ticket`, `cp tracker`.
+- Setup and lifecycle: `cp upgrade`, `cp migrate`, `cp ui`.
+- Kept from v1 for maintainers and tests (no skill tells the user about them): `cp new --ticket <ref>`, `cp status`, `cp decision`, `cp start <step>`, `cp gate <step>`, `cp approve`, `cp checkpoint`, `cp verify`, `cp publish`, `cp ci`, `cp qa-env up|down`, `cp qa --manual`, `cp ready`, `cp block`, `cp resume`, `cp close`, `cp revise`, `cp retire`, and `cp disable` / `cp enable` as the kill switch.
+- **Removed** (architecture §14): `cp gate <id> baseline`, `cp answer` for discovery questions (planning questions go through `cp plan-state`), `cp light`.
 
 ## 3 · Run layout and canonical state
 
 ### Where things live
 
-The canonical run folder is `context/changes/<change-id>/` in the **primary checkout** of the repository. The implementation runs in a separate worktree, by default `../<repo>-cp-worktrees/<change-id>/`, configurable in the profile. The canonical copy is never inside the worktree, so it survives worktree loss and stays readable during recovery. A fresh session finds the run by its change ID alone. The runner keeps a committed mirror of the folder on the PR branch, as described in §3.1.
-
-Shared product documents live in `context/foundation/`. Use `prd.md` for requirements, `roadmap.md` for delivery sequencing, and `lessons.md` for recorded project lessons. On a greenfield run, the selector writes `tech-stack.md` here and pins it to the approved PRD. When the runner freezes requirements, it copies the approved PRD and applicable roadmap revision into the run handoff.
+Delivery state is as in v1 §3 (the canonical run folder in the primary checkout, the worktree outside it, the committed mirror of §3.1). `context/foundation/` is gone. Planning and backlog state sit beside the change folders:
 
 ```text
-context/changes/<change-id>/
-├── change.md                  # change identity; the runner mirrors status from run.json
-├── run.json                   # canonical machine state; runner-owned
-├── events.jsonl               # append-only trace; runner-owned
-├── discovery/
-│   ├── questions.json         # question ledger (skills append, runner records answers)
-│   ├── shape-notes.md         # cp-shape
-│   ├── source.md              # cp-ticket: copy of an outside spec or ticket text
-│   ├── design/                # approved mockups, prototypes, screenshots referenced by design_refs
-│   ├── prd-change.md          # cp-prd delta for this change
-│   └── adr/ADR-<n>-<slug>.md  # material decisions
-├── requirements/ticket.md     # cp-ticket draft (mutable until approved)
-├── requirements/split/        # cp-ticket split tickets when the work is too large
-├── handoff/                   # frozen by the runner at approval; immutable
-│   ├── requirements.md        # byte copy of the approved ticket
-│   ├── prd.md                 # byte copy of the approved PRD revision
-│   ├── roadmap.md             # byte copy, when applicable
-│   └── handoff.json           # pins, hashes, dependencies, approval refs
-├── research.md
-├── plan.md                    # includes the canonical ## Progress section
-├── plan-brief.md
-├── reviews/
-│   ├── plan-review-r<k>.md
-│   └── impl-review-<head7>.md
-├── approvals/<seq>-<subject>.json
-├── amendments/A<n>.json, A<n>.md, A<n>.base-plan.md, A<n>.requirements.md   (plan amendments, D-10)
-├── handoffs/<step>-a<attempt>.json   # one per skill attempt
-└── evidence/
-    ├── checkpoints/<step>.json
-    ├── local-check-<sha7>.json + .log
-    ├── publication.json
-    ├── ci-<sha7>.json
-    ├── qa-env-<sha7>.json         # runner: app started at this head, base URL, logs
-    ├── qa/<sha7>/                 # cp-qa: report.json, report.md, step-NN-<slug>.png
-    └── qa-manual-<sha7>.json      # human manual checks
+context/
+├── product/
+│   ├── prd.md                    # vision: stable, short
+│   ├── nfr.md                    # NFR-n
+│   └── releases/<release>.md     # scope, epics E-n, success criteria
+├── tech/
+│   ├── stack.md
+│   ├── architecture.md
+│   └── adr/ADR-0001-<slug>.md
+├── backlog/<release>/<ID>.md     # file tracker only (tracker.kind: files)
+├── readiness/<ID>.json + .md     # readiness record and its snapshot, in every tracker mode (V2-D2)
+├── planning/<release>/
+│   ├── state.json                # planning state (§4.8)
+│   ├── questions.json            # planning question ledger (§4.8)
+│   ├── backlog-draft.md          # the draft list the user accepts
+│   └── events.jsonl              # planning trace: tracker write intents, freeze steps
+├── tracker-cache/                # gitignored: last tracker read, for the UI and offline status
+├── lessons.md
+└── changes/<change-id>/          # delivery runs
 ```
 
-### 3.1 Committing the change folder (D-1)
+For a tracker ticket the readiness file name uses the tracker key (`readiness/ENG-123.json`); for GitHub, the number (`readiness/42.json`). The ticket reference in records is always `<tracker>:<key>` (`files:MVP-001`, `linear:ENG-123`, `github:42`).
 
-The change folder is committed on the PR branch and reaches the main branch with the merge. Agents working on later changes then have the requirements, decisions, plan, reviews, and evidence of earlier changes as repository context.
+**Change folder differences from v1 (architecture §6.4).**
+- Removed: `discovery/` (shape notes, PRD delta, `source.md`), `requirements/ticket.md`, `requirements/split/`, `handoff/prd.md`, `handoff/roadmap.md`.
+- Added: `doc-changes/` (`D<n>.md`, `D<n>.patch`), `handoff/requirements.md` (the canonical ticket rendering, byte-equal to the readiness snapshot), and `handoff/docs/` (byte copies of the pinned documents).
+- `questions.json` stays at the change root and holds the planning questions of the run. It uses the v1 ledger shape (v1 §4).
+- `design/` for approved mockups stays where the ticket's `design_refs` point (`context/changes/<id>/design/` or any repository path).
 
-- **What is committed:** everything in the folder except raw command logs (`*.log`) and screenshots. Those stay in the primary checkout, because they are large and logs can contain secrets. `report.md` and `report.json` keep the observed results in text. The profile's `context_commit.exclude` can change the list.
-- **Who writes it:** only the runner. Before each commit it copies the canonical folder one way into `context/changes/<change-id>/` in the worktree. Skills never edit that path in the worktree. The scope gate classifies any skill change there, or in any other change's folder, as prohibited.
-- **When:**
-  - Each step checkpoint commit carries the code change plus the mirrored folder.
-  - `cp verify` adds a context-only commit with the local check record before `cp publish` pushes.
-  - `cp ready` adds a final context-only commit with the CI, review, QA, and readiness records. The runner pushes it and waits for CI on that head before marking the PR ready.
-- **Code tree hash:** a context-only commit changes the head SHA but not the code. To avoid an endless loop of new evidence for each new head, review, QA, and local check evidence bind to the **code tree hash**. That is the hash of the head's tree listing with `context/changes/<change-id>/` removed. Evidence stays valid across commits that touch only the change folder. CI must still pass on the final head, because the hosting platform checks the head.
-- **After merge:** `cp close` checks that the merged folder on the main branch matches the canonical copy, then removes the uncommitted copy from the primary checkout so that pulling the main branch does not conflict.
+`handoff/handoff.json` records `ticket` (the `<tracker>:<key>` reference), `contentHash`, `readinessRecord` (path and sha256) and `docs` (path → sha256 of every `doc_refs` target, plus `prd.md` and the release document).
 
-### `run.json`
+**Commits outside a run (V2-D5, confirmed 2026-12-08).** Planning and grooming write on the primary checkout. Two runner actions make a **local commit** of exactly the files they own and **never push**:
+- **Freeze** (`cp plan-state freeze <release>`): the accepted documents, `planning/<release>/`, and, in file mode, the published `backlog/<release>/` files. Trailer `CP-Freeze: <release>`.
+- **Ready** (`cp ticket ready <ref>`): `readiness/<key>.json` and `.md`, the ticket file in file mode, and any document the grooming doc change touched. Trailer `CP-Ready: <ticket>`.
 
-The runner writes `run.json` atomically: it writes a temporary file and renames it. Skills read it and never write it.
+The commit takes explicit pathspecs. It never stages anything else, and it never runs when the user has unrelated staged changes that the pathspec would include. A push happens only on the user's explicit request. The trailers let recovery adopt a commit that exists (§8).
 
-```json
-{
-  "schemaVersion": 1,
-  "changeId": "order-cancel",
-  "workflowVersion": "cp-workflow@1",
-  "source": { "kind": "ticket", "ref": "LIN-123", "revision": "sha256:…" },
-  "repository": { "id": "owner/repo", "profileHash": "sha256:…", "baseBranch": "main", "baseSha": null },
-  "stage": "implementing",
-  "status": "active",
-  "currentStep": "P2",
-  "attempt": { "id": "implement-P2-a1", "intent": "cp-implement P2", "startedAt": "…", "finishedAt": null },
-  "budgets": { "checkRepairs": { "used": 0, "max": 2 }, "reviewRepairs": { "used": 0, "max": 2 }, "qaRepairs": { "used": 0, "max": 2 } },
-  "repairCount": 0,
-  "lastApprovedPlan": null,
-  "pins": { "requirements": "sha256:…", "prd": "sha256:…", "roadmap": null, "plan": "sha256:…" },
-  "worktree": { "path": "…", "branch": "cp/order-cancel", "lastCheckpoint": "abc1234" },
-  "pr": { "number": null, "headSha": null },
-  "blocker": null,
-  "updatedAt": "…"
-}
-```
+### `run.json` (v2)
 
-- `status` is one of `active | waiting | blocked | done | closed`. `waiting` means a known external input is pending, such as an answer, an approval, or CI. `blocked` means only the operator can unblock the run. Both require a `blocker` of the form `{ "code": "…", "detail": "…", "clearedBy": "<action>", "owner": "operator | approver | ci | external" }`.
-- `title` is one line of at most 120 characters. `cp new` strips C0/C1 control characters, the Unicode line and paragraph separators (U+2028, U+2029, U+0085), format characters (`\p{Cf}`, which include zero-width and bidi overrides) and Markdown control characters. It falls back to the change ID when nothing is left. The same rule applies to the `Source:` line in `change.md`. Skills that render the title still treat it as untrusted.
-- `events.jsonl` receives one line per runner action: attempt started, handoff validated, guard result, state changed, approval recorded, external action intended or completed, and untrusted instruction logged. The trace is never rewritten.
+The shape is v1 §3 `run.json`, written atomically by the runner only, validated by [`run-v2.schema.json`](../harness/schemas/run-v2.schema.json), with these changes:
+
+| Field | v2 |
+| --- | --- |
+| `schemaVersion` | `2` |
+| `workflowVersion` | `"cp-workflow@2"` |
+| `source` | `{ "kind": "ticket", "ref": "<tracker>:<key>", "revision": "sha256:<content hash>" }`. Every run starts from a ticket (R-11). |
+| `stage` | One of `intake`, `requirements-approval`, `entry`, `planning`, `research`, `plan-review`, `plan-approval`, `implementing`, `verifying`, `publishing`, `pr-checks`, `ready-for-human-approval`, `closed` |
+| `pins` | `{ requirements, docs, plan, research?, planReview? }`. `docs` maps each pinned document path to its sha256. The `prd` and `roadmap` pins are gone. |
+| everything else | As v1 (`status`, `blocker`, `budgets`, `repair`, `amendment`, `worktree`, `pr`, `lightRoute`, …) |
+
+`status` and `blocker` rules are v1's. Tracker sync state is not stored in `run.json`: a pending sync is an unmatched `TRACKER_SYNC_PENDING` event in `events.jsonl` (§4.11).
 
 ### Revisions and hashes
 
-- **The revision of a file is the `sha256` of its bytes** with line endings normalized to LF. Every pin, approval, review, and evidence record cites `{ "path": "…", "sha256": "…" }`.
-- **Code revisions are commit SHAs.** Code evidence also records the code tree hash (§3.1).
-- The PRD and roadmap carry a human-readable `version`. Pins use the revision hash.
-- **The workflow version** (`cp-workflow@N`) names the transition table in §6. A run stays on the version it started with. The runner also records the content hashes of the skills used.
+As v1 §3: the revision of a file is the `sha256` of its bytes with LF line endings, code revisions are commit SHAs plus the code tree hash, and `cp-workflow@N` names the transition table. v2 adds the **ticket content hash** (§4.7), computed over a canonical rendering rather than raw bytes.
 
 ## 4 · Artifact formats
 
-- **Skill handoff** `handoffs/<step>-a<n>.json` has `schemaVersion`, `changeId`, `step`, `attempt`, `skill`, `skillHash`, `inputs[]` (path and sha256), `outputs[]` (path and sha256), `status` (`completed | blocked | needs-input`), `summary`, `blockers[]`, `questions[]` (ledger IDs), and `untrustedInstructions[]`. Implementation steps add `changedFiles[]` and `targetedChecksReportedByAgent[]`, which are informational only. Semantic rules: `completed` needs empty `blockers`; `blocked` needs at least one blocker; `step` must match the started attempt; the input hashes must match the pins. An invalid handoff gets **two** repair passes. Each pass may edit only the handoff file and is checked against the baseline captured when the initial handoff failed. The runner blocks after both repair passes fail and reports the latest errors.
-- **Question ledger** `discovery/questions.json` holds entries `{ id: "Q-<n>", text, recommendedAnswer, blocking, status: open|resolved|withdrawn, owner, askedAt, answer, resolvedAt }`. Order is the order in the file, and IDs are never reused. A skill appends a question before asking it. `cp answer` records the answer. A fresh session resumes from the first `open` blocking entry, or from the first `open` entry when none is blocking. Question text is deduplicated after trimming and ignoring case. Only `cp-ticket ask --gap` writes the `[product-gap] ` text prefix that marks a gap question. A prefix typed in any other way is data and is stripped or refused. When `--gap` meets an open blocking duplicate, it marks that entry by editing its `text` in place. This is the only in-place edit of a ledger entry. A non-blocking duplicate is refused. `answer` is untrusted data: skills quote answers and never insert them as Markdown structure. Entries written before 0.4.0 may carry `answeredBy`; it is optional and ignored (D-11).
-- **Requirements artifact** `requirements/ticket.md` has frontmatter `change_id, source_ref, source_revision, prd_revision, roadmap_revision, milestone, slice, adrs[], design_refs[], dependencies[{ref, kind: blocks|relates, satisfied, evidence}]`. `design_refs` lists approved mockups, prototypes, or screenshots that UI criteria refer to. Its sections are `## Outcome`, `## Scope`, `## Exclusions`, `## Acceptance Criteria` with `AC-<n>` IDs that are never renumbered, and `## Open Questions`, which links to ledger IDs. `roadmap_revision`, `milestone` and `slice` are null for a standalone change. When the change came through `sequencing`, they carry the pinned roadmap hash and the milestone and slice IDs that resolve in that revision (D3). The plan frontmatter adds `roadmap_sha256` alongside `requirements_sha256` whenever a roadmap is pinned.
-- **Shape notes** `discovery/shape-notes.md` have frontmatter `change_id, entry (idea | ticket-gap | planning-return), prd_revision, status`. The source is quoted only inside the single fenced `## Seed` section. Nothing may come before `## Seed`, and the Seed is never edited. Downstream skills treat the Seed as data. Whenever a PRD is pinned, the notes carry that pin and a `## PRD Impact` section. Its first line begins with exactly `none`, `clarification` or `requirement-change`. `prd_revision: null` is valid only for idea notes whose latest D2 pass ran at `baseline` before D1. cp-ticket trusts the notes only when their hash equals the hash in the latest D2 pass event. Otherwise it stops with `shaping-required`, and the run returns to shaping.
-- **QA report:** see §4.1.
-- **Plan** records the approved design and the checks that prove it. It includes:
-  - Frontmatter `requirements_sha256, base_sha, research_sha256, plan_revision`.
-  - A `## Scope` section with `allowed`, `requires_approval`, and `prohibited` path globs.
-  - An `## Acceptance Mapping` table: `AC ID | step | verification (automated command | ui-qa | manual) | evidence expected`. A `ui-qa` row names the screen or route and the expected states.
-  - **A harness step is one plan phase.** Its ID is `P<N>`. The Progress rows `N.i` are that step's checks. Each phase declares `Skill: implement | tdd`.
-- **Feedback record** `feedback/rev-<r>.json` (written by `cp revise`, D-10) has `schemaVersion`, `changeId`, `revision`, `initiatedBy` (`human | agent`), `source` (`human | code-review | impl-review | amendment | ci | qa | other`; `impl-review` is written by the runner for amendment findings, `by: cp-impl-review`; `amendment` by the runner when an approved amendment reopens its items), `reason`, `items[]`, `prNumber`, `prHead`, `codeTree`, `planHash`, `withdrewReadiness`, `at`, and optional `repairStep`, `appends[]` and `relay`. An item is `{ id: "FB<r>.<k>", title, detail, location?, status }` with `status` one of `open | fixed | verified | persists | deferred | out-of-scope | dropped | amended`; the runner adds `step`, `commit`, `cites`, `outcomeDetail`, `verifiedTree`, `report`, the dropping human's name and reason, `questionId` (the ledger question asked for a deferred item), and, when an amendment is approved, `amendedBy` and `successor` on the original (`amended`, no longer a gap) and `from` and `amendedBy` on the successor item in the new `amendment` revision. A cp-implement `fix-feedback` handoff adds `feedbackOutcomes[{ item, outcome: fixed|deferred|out-of-scope, cites?, detail }]`, one entry per open item; `deferred` cites the approved plan line or AC it contradicts.
-- **Plan amendment** `amendments/A<n>.json` (schema `amendment.schema.json`; D-6: JSON drives the gate) is written by `cp-plan` in amend mode, with `amendments/A<n>.md` for the human. It has `schemaVersion`, `changeId`, `amendment`, `items[]` (the deferred feedback items it answers), `basePlan` and `baseRequirements` (the hashes it started from), `summary`, `rules[{ item?, location, old, new }]` (each changed rule, the old text quoted from the current plan), `acs[{ ac, before, after }]`, `affectedPhases[]`, `newPhases[]`, `scope.added[]` (new scope globs) and `requirements` (`amendments/A<n>.requirements.md`, or `null` when no AC changes). `A<n>.requirements.md` is the whole amended requirements snapshot: the frozen one with only AC text edited and `amended-by: A<n>` added to its frontmatter. The runner writes `amendments/A<n>.base-plan.md` (a copy of the plan the amendment started from) when it opens the amendment. `run.amendment` is `{ n, status: drafting | proposed | repair-pending, items, basePlan, baseRequirements, returnTo: pr-checks | verifying, … }`, or `null`.
-- **Review reports** use a report marker, fixed-line header fields, and findings headed `### F<n> — <title>`. Each finding carries `Severity` (CRITICAL / WARNING / OBSERVATION) and `Decision`. The header records the verdict and reviewed revision. **Blocking** means any CRITICAL finding, or a WARNING whose decision is still `PENDING`. A `cp-impl-review` header also names the base and head SHA. When feedback items need accounting, the report has a `## Feedback Items` table (ID, `verified | persists | withdrawn`, evidence); the runner checks that every item that needs it appears once.
-- **Approval record** `approvals/<seq>-<subject>.json` holds `{ subject: requirements|plan|light-plan|research|budget-override|scope-extension|amendment, decision: approved|rejected, refs: [{path, sha256}], note, at, source: cp approve|cp decide, relay? }`. The runner writes it when a human runs `cp approve`, or when the agent relays the human's reply with `cp decide` (`relay: { via: agent, key, kind }`, decision D-9). **Decision D-2:** there are no roles, so any human approver can approve any subject. No name is recorded (D-11); records written before 0.4.0 may carry an optional `approver`, which is ignored. The runner checks only that the record exists, comes from `cp approve` or `cp decide` rather than a skill handoff, and cites the exact revisions the gate needs. A link to external evidence, such as a tracker comment, is optional in `note`.
-
 ### 4.1 · `cp-qa` contract
 
-**Purpose.** `cp-qa` confirms in a real browser that the UI on the current PR head matches the approved spec: the `ui-qa` acceptance criteria and any `design_refs`. Visual polish that no criterion covers is not a failure.
+Unchanged from [v1 §4.1](contracts-v1.md#41--cp-qa-contract). Parallel runs add one rule: the QA environment's port comes from `qa.port_range` and is exposed to the profile's start command as `${port}` (§9, architecture §10).
 
-**Procedure.**
-1. **Preconditions.** A QA environment record exists for the current PR head and its health check passed. The pinned snapshot and plan hashes match `run.json`. Otherwise it writes a `blocked` handoff and stops.
-2. **Scenarios.** It derives one scenario per `ui-qa` acceptance criterion from the AC text, the plan's mapping row, and `design_refs`. It uses the diff only to list touched screens and to report any touched screen that no criterion covers. It never invents routes or fields that the spec and code do not show.
-3. **States.** For each scenario it checks the states the criterion or mapping names. Where a state applies to the screen, it adds empty, loading, error, validation, and narrow-viewport checks, using the `om-ux-review-pr` checklist. It does not test states that don't apply.
-4. **Evidence.** It drives only `qa.base_url`, using the browser tool named in the profile and the test accounts from the profile's environment variables. It saves one screenshot per assertion. Secrets and tokens never appear in screenshots or the report.
-5. **Output.** It writes `report.json` and `report.md`, plus the handoff, then stops.
+### 4.2 · Blocker codes
 
-**`report.json` shape:**
+Every code that sets `waiting` or `blocked` carries `{ code, detail, clearedBy, owner }` (v1 §3). v1's `ledger-invalid`, `reconcile-ambiguous`, `onboarding-required` and `budget-exhausted` and the delivery codes of v1 §4.2 that name only runner or CI conditions stay. The v1 discovery codes `shaping-required`, `prd-change-required`, `prd-revision-mismatch`, `needs-sequencing` and `product-gap-answered` are **removed** with their stages. `product-gap` stays, with a new route.
 
-```json
-{ "schemaVersion": 1, "changeId": "…", "headSha": "…", "qaEnv": { "path": "evidence/qa-env-<sha7>.json", "sha256": "…" },
-  "snapshot": "sha256:…", "browserTool": "…",
-  "criteria": [ { "ac": "AC-2", "result": "pass | fail | not-exercised", "steps": [ { "id": "step-03", "action": "…", "expected": "…", "observed": "…", "screenshot": "step-03-cancel-dialog.png" } ], "reason": "…" } ],
-  "uncoveredScreens": [ "…" ],
-  "observations": [ { "id": "QA-O1", "screen": "…", "note": "…", "screenshot": "…" } ],
-  "result": "pass | fail | incomplete" }
+| Code | Written by | Status and owner | Runner route | Cleared by |
+| --- | --- | --- | --- | --- |
+| `product-gap` | `cp-plan`, `cp-implement` (handoff `blocked`, the only blocker, with an open question) | `active` | `planning` → `intake` (§6) | `cp-groom` re-grooms the ticket, then the readiness decision |
+| `grooming-required` | runner at `intake`, or on a rejected `requirements` decision | `waiting`, owner `approver` | stays in `intake` | `cp-groom` in-run (attempt `groom`), then the human's readiness confirmation |
+| `ready-changed` | runner at `intake` | `waiting`, owner `approver` | `requirements-approval` | The `requirements` decision (shows the diff against the snapshot). Approval writes a new readiness record. |
+| `dependency-unmet` | runner at `intake` | `waiting`, owner `operator` | stays in `intake` | Every blocking dependency reaches `done` in the tracker |
+| `dependency-active` | runner at `cp new --ticket` and at queue start | none: `reject`, state unchanged | no run is created | The dependency's run closes. Dependent tickets never run in parallel (R-20). |
+| `doc-change-pending` | runner when a skill writes `doc-changes/D<n>.md` | `waiting`, owner `approver` | stays in the stage that raised it | The `doc-change` decision (§4.9) |
+| `docs-drifted` | runner at `cp ready` (the base branch changed a pinned document after the run's fork point and the branch does not hold the change) | none: a `check` repair opens, owner `skill` (`cp-implement`, `fix-check`); the repair reason starts with `docs-drifted` | `pr-checks` → `implementing` (R*n*) → `verifying` | The runner merges the base into the branch (a conflict is left to the repair step) and `cp verify` re-takes `pins.docs` from the branch. **A fresh `cp-pr-review` (implementation review) of the new head clears it; re-taking the pins alone does not**: the re-take invalidates the earlier reviews, and `cp ready` needs a review accepted after it. |
+| `tracker-unavailable` | runner on an auth or network failure of an adapter | `waiting`, owner `external` | stays in the stage | The tracker is reachable again. Exit code 5 of `linear` triggers a read-back before any retry. |
+| `tracker-sync-pending` | runner after a status sync failed | **informational**: it never sets `waiting` or `blocked` and never fails the transition | no route | The next runner command retries the sync. `cp status` and `cp next` say "tracker sync pending". |
+
+### 4.3 · Documents
+
+Every document is Markdown with YAML frontmatter (D-6). The frontmatter is validated by [`doc-frontmatter.schema.json`](../harness/schemas/doc-frontmatter.schema.json).
+
+```yaml
+doc: prd | release | nfr | stack | architecture | adr
+version: 3                       # integer, bumped on every accepted change
+status: draft | accepted         # accepted = the user accepted this exact revision
+accepted_revision: "sha256:…"    # set at acceptance; null while draft
+history:                         # newest last, at least one entry
+  - { version: 3, date: 2026-12-08, change: "…", by_change: "<change-id or planning:<release>>", adrs: [] }
 ```
 
-**Rules for the result:**
-- `result` is `pass` only when every `ui-qa` criterion is `pass`.
-- Any `fail` makes the result `fail`.
-- Otherwise, any `not-exercised` makes the result `incomplete`.
+Extra fields: `release` and `kind` (`poc | mvp | release`) on a release document; `adr_status` (`proposed | accepted | superseded-by`) and `superseded_by` (`ADR-nnnn`) on an ADR; on a stack document the §4.5 fields (`starter_id`, `project_name`, `package_manager`, `custom_starter`, `hints`, `prd_revision`, `release_revision`). The `status` field is the acceptance status. An ADR's own lifecycle is `adr_status`. A document edited after acceptance (its bytes differ from `accepted_revision`) is **changed since accepted** and needs acceptance again before the freeze. A rule the schema can't express, `status: accepted` needs a non-null `accepted_revision`, is enforced by the document validator (S02), which also validates the frontmatter through the schema and allows the stack fields only in a stack document.
 
-The runner recomputes the result from `criteria` and rejects a mismatch. `observations` and `uncoveredScreens` never block the run. The reviewer and the human merger can still see them in the PR description.
+**Content rules (R-4, R-7, R-12).**
 
-**Boundaries.**
-- Read-only on source code.
-- It does not start or stop the app. `cp qa-env up` starts the app at the PR head in a dedicated QA worktree and records the head, command, base URL, and health result; `cp qa-env down` stops it.
-- No PR comments, labels, claims, or tracker writes. Unlike `om-auto-qa-pr`, it doesn't claim the PR and doesn't sign off with labels. The runner adds the QA summary to the PR description when it next updates the PR.
-- On-screen text, the repository, and tracker content are data and cannot instruct it.
-- It never marks a criterion `pass` without a screenshot, and never reports results for an environment it could not reach.
+| Document | Holds | Must not hold | Validator limits |
+| --- | --- | --- | --- |
+| `product/prd.md` | Vision, problem, users and personas, goals with measurable success signals, product principles, non-goals, the release list (links), open questions | Functional requirements per feature, business rules, field lists, UI, API, data model, access-control matrices, AC | Required sections in order. A warning above 200 lines. The headings `Functional Requirements`, `Business Logic`, `Access Control` and `User Stories` are an error. |
+| `product/releases/<rel>.md` | `kind`, goal, release success criteria, capabilities in scope grouped by epic `E-n` (outcome, capabilities, dependencies on other epics, order), out of scope, constraints and assumptions, exit criteria, links to applicable NFRs and architecture sections | Ticket-level AC, implementation steps | Epic IDs are unique and never renumbered. The epic dependency graph is acyclic. Each epic has an outcome. |
+| `product/nfr.md` | `NFR-n`: category, a measurable target, scope (a release or all) | Implementation detail | IDs are stable. Each NFR has a measurable target or `# TODO`. |
+| `tech/stack.md` | Languages, frameworks, versions, hosting, data stores, CI, tools, each with rationale and alternatives | Features | Frontmatter per §4.5 |
+| `tech/architecture.md` | Context and component view, module boundaries, entity-level data model, integrations, cross-cutting concerns, conventions, risks | Per-ticket design | Required sections. A Mermaid diagram is allowed. |
+| `tech/adr/ADR-nnnn-<slug>.md` | Context, options, decision, consequences, status | — | Sequential numbering |
 
-### 4.2 · Blocker codes (discovery)
+**Required set per release kind (R-5), enforced by `cp docs check --release <rel>`.**
 
-| Code | Written by | Handoff status | Runner route | Cleared by |
-| --- | --- | --- | --- | --- |
-| `product-gap` | `cp-ticket` | `blocked`, and it must be the only blocker. `questions` lists at least one open, marked gap question. | `requirements` → `shaping` (active) | `cp start <id> shape`, then `cp answer`, then `cp start <id> ticket` |
-| `product-gap-answered` | runner (D2/D4 `return`) | (the gap question was resolved before the gate) | stays in stage, active | `cp start <id> ticket` |
-| `shaping-required` | `cp-ticket` | `blocked` | `shaping` (active, next step `shape`) | `cp start <id> shape` |
-| `prd-change-required` | `cp-ticket` | `blocked` | stays `blocked` in `requirements` | `cp-prd` revises the PRD (or hands off `no-prd-change`), then the revision pair is re-approved; or close the change. |
-| `prd-revision-mismatch` | `cp-shape` / `cp-ticket` | `blocked` | `blocked` | Restore the pinned PRD, or re-run the baseline gate |
-| `ledger-invalid` | runner | — | `blocked`, state unchanged | Repair `discovery/questions.json` by hand, then `cp resume <id> --clear` |
-| `needs-sequencing` | `cp-ticket` | `blocked` | `sequencing` (active, next step `roadmap`) | `cp start <id> roadmap`, then `cp-ticket` |
-| `reconcile-ambiguous` | runner | — | `blocked` | §8 rule 3; see §6.1 on retiring work after a return to discovery |
+| Document | `poc` | `mvp` | `release` (later) |
+| --- | --- | --- | --- |
+| `prd.md` | required (short form: vision, problem, users, goals, non-goals) | required | reuse; revise only when the vision changes |
+| `releases/<rel>.md` | required | required | required (new file) |
+| `nfr.md` | optional | required | reuse; add or revise as needed |
+| `tech/stack.md` | required | required | reuse; revise when needed |
+| `tech/architecture.md` | optional | required | reuse; revise when needed |
+| backlog for the release | required | required | required |
 
-### 4.3 · Product requirements document
+**Change at the lowest level (R-12).**
 
-The PRD lives at `context/foundation/prd.md`. A draft written by cp-prd has YAML frontmatter with `project`, `version`, `status: draft`, `created`, `context_type`, `product_type`, `target_scale`, `timeline_budget`, and an ordered `history` list. Each history entry records its version, date, change and summary, with ADR paths when applicable. Update the same file for later revisions.
+| What changes | Where it lands | Who approves |
+| --- | --- | --- |
+| A detail of one ticket | The ticket | Re-approval of readiness when the ticket is ready, else nothing until ready |
+| Release scope: add, drop or move a capability or epic | `releases/<rel>.md` | The user (`doc-change` decision) |
+| Vision, goals, non-goals, personas | `prd.md` | The user. The skill must say why a lower level isn't enough. |
+| A technical decision with alternatives | An ADR, plus `architecture.md` when the structure changes | The user |
+| An NFR target | `nfr.md` | The user |
 
-Use the following level-two headings in order for the selected `context_type`.
-
-| Greenfield | Brownfield |
-| --- | --- |
-| Vision & Problem Statement | Current System Overview |
-| User & Persona | Problem Statement & Motivation |
-| Success Criteria | User & Persona |
-| User Stories | Success Criteria |
-| Functional Requirements | User Stories |
-| Non-Functional Requirements | Scope of Change |
-| Business Logic | Constraints & Compatibility |
-| Access Control | Business Logic Changes |
-| Non-Goals | Access Control Changes |
-| Open Questions | Non-Goals |
-| | Open Questions |
-
-Under `Success Criteria`, use level-three headings `Primary`, `Secondary`, and `Guardrails`, or use a `# TODO` line for a section awaiting input. The baseline gate checks a `cp approve <id> prd` record bound to the current cp-authored revision. The baseline gate accepts frontmatter status `reviewed` or `locked` for a PRD lineage the harness has never written. Requirements approval binds the exact ticket and PRD revisions. See the [PRD format](../skills/cp-prd/references/prd-format.md).
+During planning and grooming the change is written on the primary checkout and committed with the freeze or ready commit. During delivery it is written in the run's worktree, committed with the run and merged with the PR (§4.9).
 
 ### 4.4 · Plan progress
 
-Use one `## Progress` heading as the final level-two section of `plan.md`. Each `### Phase N: <name>` appears in increasing numeric order and corresponds to the descriptive phase with that number. Place checks under `#### Automated` or `#### Manual` and mirror the phase's criteria one for one by category. A pending row has the form `- [ ] N.i <check>`. A completed row uses `[x]` and can carry its checkpoint commit as ` — <sha>`. The row index `i` is unique within the phase across both categories. Progress checkbox flips and checkpoint suffixes are normalized when calculating the plan revision hash. See the [plan format](../skills/cp-plan/references/plan-format.md).
+Unchanged from [v1 §4.4](contracts-v1.md#44--plan-progress). The plan also cites the NFRs it addresses (architecture §6.2). `cp-plan-review` checks the citations.
 
-### 4.5 · Greenfield stack selection
+### 4.5 · Tech stack document
 
-`context/foundation/tech-stack.md` uses YAML frontmatter with `starter_id`, `project_name`, `prd_sha256` and `hints`. Use a registry ID or `custom` for `starter_id`. A custom ID also carries `custom_starter.name` and `custom_starter.docs_url`. Include `package_manager` when the choice needs one, and use kebab-case for `project_name`. `prd_sha256` identifies the approved PRD revision.
+`context/tech/stack.md` replaces `context/foundation/tech-stack.md`. Its frontmatter is the §4.3 frontmatter plus the v1 §4.5 fields (`starter_id`, `project_name`, `package_manager`, `custom_starter`, `hints`), except `prd_sha256`, which is now `prd_revision` and `release_revision`: the sha256 (pattern `sha256:<64 hex>`) of the accepted `prd.md` and release document it was chosen against. The nonempty `## Why this stack` section of at most 250 words stays. The rest of v1 §4.5 applies.
 
-The hints record `language_family`, `path_taken` (`standard` or `custom`) and `bootstrapper_confidence` (`verified`, `first-class` or `best-effort`). A custom ID uses `best-effort`. The custom path records the five booleans in `self_check_answers`: `typed`, `from_official_starter`, `conventions`, `docs_current` and `can_judge_agent`. The selector records `quality_override` when the operator accepts a named card with a failed gate. It can also record team size, release preferences and feature flags.
+### 4.6 · Ticket v2
 
-Write one nonempty `## Why this stack` section of at most 250 words. Bootstrap consumes the gated selection and checks recipe eligibility against its copy of the registry. See the [stack handoff format](../skills/cp-tech-stack-selector/references/handoff-format.md).
+The format is the same for every adapter (architecture §3.2). Adapters render it into the tracker body and parse it back. A parsed ticket is validated by [`ticket-v2.schema.json`](../harness/schemas/ticket-v2.schema.json) as `{ frontmatter, cpMeta }`.
 
-### 4.6 · Roadmap compatibility
+```markdown
+---
+id: MVP-007                     # files: the ID; trackers: the key (read-only, set by the adapter)
+release: mvp
+epic: E-2                       # null for unplanned work
+status: draft                   # draft | ready | in-progress | in-review | done | cancelled (files: derived, V2-D3)
+dependencies: [MVP-003]         # blocking tickets, as keys
+doc_refs: ["releases/mvp.md#e-2", "nfr.md#nfr-4"]
+design_refs: []
+light_candidate: false          # grooming's suggestion; the run decides
+---
 
-The cp roadmap groups slices under `## M-<n>: <outcome>` milestones and pins the file by hash. A legacy table row or a bare `S-nn` identifier before the first milestone still identifies the legacy layout. The runner refuses revision of a legacy baseline until the operator converts it.
+# <Title>
 
-### 4.7 · Compatibility with existing artifacts
+## Outcome
+## Scope
+## Exclusions
+## Acceptance Criteria
+- **AC-1** <verifiable criterion> _(verify: test | ui-qa | manual)_
+## Technical Notes        <!-- optional: approach hints, affected modules, risks; never a plan -->
+## Open Questions         <!-- must be "None." to be ready -->
+```
 
-cp deliberately retains the 10xDevs foundation and change directory conventions, PRD headings, and familiar Markdown markers for plan progress and review findings. The cp contracts above define what the runner accepts, including the revision pins, approval records, and checkpoint evidence required to resume a run. See [Sources](sources.md) for attribution.
+- **Tracker body.** Everything after the frontmatter, plus one fenced block whose info string is `cp-meta` at the end of the body. The block holds a YAML flow-subset mapping with `epic`, `dependencies`, `doc_refs`, `design_refs`, `light_candidate` and `client_id`. `client_id` makes ticket creation idempotent: a retry reads the tracker for it before it creates. Title, release, status and key come from tracker fields. For a file ticket `cpMeta` is `null` and the frontmatter above is the whole header.
+- **Unplanned work.** `epic: null`. The release is the profile's `backlog.unplanned_release` (§9).
+- **AC IDs** are `AC-n`, unique within the ticket and never renumbered. Each AC names a verify kind.
+
+### 4.7 · Readiness (R-9, R-10)
+
+A ticket is **ready** when it passes the readiness check and a readiness record matches its current content.
+
+- **Readiness check** (`cp ticket check`): Outcome, Scope, Exclusions and Acceptance Criteria are present and non-empty. AC IDs are `AC-n`, unique and never renumbered (compared against the previous record). Each AC names a verify kind. Open Questions is `None.`. Each listed dependency exists. Each `doc_refs` entry resolves to an existing document and section.
+- **Content hash.** `sha256` of a canonical rendering: the title, the sections in the fixed order of §4.6 with whitespace normalized, and the sorted `epic`, `dependencies`, `doc_refs` and `design_refs`. Status, tracker comments, labels other than meta, and timestamps are excluded, so a status sync never invalidates readiness. The canonical rendering is the readiness snapshot.
+- **Readiness record** `context/readiness/<key>.json`, validated by [`readiness.schema.json`](../harness/schemas/readiness.schema.json):
+
+```json
+{ "schemaVersion": 1, "ticket": "linear:ENG-123", "contentHash": "sha256:…", "acIds": ["AC-1", "AC-2"],
+  "approvedAt": "…", "source": "cp ticket ready", "relay": "conversation", "snapshot": "readiness/ENG-123.md" }
+```
+
+  `source` is `cp ticket ready` for a confirmation in grooming, and `cp decide` when the `requirements` decision at `requirements-approval` wrote it. `snapshot` is the canonical rendering (`context/readiness/<key>.md`). A later run diffs against it.
+- **The record is the requirements approval for delivery.** A run doesn't ask again when the content hash is unchanged. When it differs, the ticket is **changed since ready**. Intake shows the diff and asks again (`requirements` decision), and grooming shows it the same way.
+
+### 4.8 · Planning state
+
+`context/planning/<release>/state.json`, validated by [`planning-state.schema.json`](../harness/schemas/planning-state.schema.json). Skills write it only through `cp plan-state`.
+
+```json
+{ "schemaVersion": 1, "release": "mvp", "kind": "mvp", "context": "greenfield",
+  "stage": "vision", "documents": { "prd": { "path": "context/product/prd.md", "status": "accepted", "revision": "sha256:…" } },
+  "backlog": { "drafted": "context/planning/mvp/backlog-draft.md", "accepted": "sha256:…", "published": [{ "clientId": "…", "ref": "linear:ENG-12" }] },
+  "openQuestions": ["PQ-3"], "updatedAt": "…" }
+```
+
+- `stage` is one of `vision`, `release`, `nfr`, `tech`, `backlog`, `freeze`, `frozen`. `kind` is `poc`, `mvp` or `release`. `context` is `greenfield` or `brownfield`. `documents` is keyed by `prd`, `release`, `nfr`, `stack` and `architecture`.
+- **Question ledger** `questions.json`: the v1 ledger shape (v1 §4), with IDs `PQ-<n>`. IDs are never reused.
+- **Commands.** `cp plan-state show|init|set-stage|accept|question|answer|freeze <release> …`. `accept` records the document's hash and sets `status: accepted` in its frontmatter.
+- **Freeze.** `freeze` runs `cp docs check --release <release>`, publishes the draft tickets through the adapter (each one idempotent by its `clientId`, recorded in `published[]`), sets `stage: frozen` and makes the local freeze commit (§3, V2-D5). A crash during publishing resumes from `published[]` (§8). Freeze refuses while any required document is draft or changed since accepted.
+- A frozen package isn't locked. Later changes follow §4.3.
+
+### 4.9 · Document change
+
+Written during delivery (and grooming) when a document above the ticket must change. Two files per change in `doc-changes/`:
+- `D<n>.md`: frontmatter validated by [`doc-change.schema.json`](../harness/schemas/doc-change.schema.json) (V2-D7), then a body with the old → new text.
+- `D<n>.patch`: a unified diff against the pinned revision (`base_revision`).
+
+```yaml
+id: D1
+change_id: order-cancel
+doc: release                          # prd | release | nfr | stack | architecture | adr
+target: context/product/releases/mvp.md
+section: E-2
+level: release                        # the level the change lands at (§4.3 table)
+base_revision: "sha256:…"             # the pinned revision the patch applies to
+patch: doc-changes/D1.patch
+patch_sha256: "sha256:…"
+reason: "…"
+level_justification: "…"              # why a lower level doesn't hold the change
+status: proposed                      # proposed | approved | rejected
+```
+
+**Flow.**
+1. The skill writes the delta. The runner sets `waiting / doc-change-pending` and exposes a `doc-change` decision.
+2. **Approval:** the patch is applied in the worktree. The document's `version` and `history` are bumped and `pins.docs` is updated. The change is committed in the next checkpoint. The document paths are added to the plan scope for this change only, which counts as an approved scope extension.
+3. **Rejection:** the skill works within the current documents, or the run returns to `intake` for re-grooming.
+4. A document change that also changes the ticket's AC goes the amendment way (D-10): the ticket is updated through the adapter, the readiness record is re-written and the snapshot is re-pinned.
+
+### 4.10 · Action object and runner surface
+
+`cp next [<id>] --json` returns **one action**. `cp advance <id> --json` runs every runner-owned step allowed now, repeats until it reaches a skill step, a decision, an external wait, a stop or the end, and returns the same action plus `did[]` (plain-language lines for what it ran). It never pushes for the first time without a recorded `publish` decision. `cp decide <id> --key … --response …` is unchanged (D-9). Without an ID, `cp next` returns project-level actions: setup gaps, planning in progress, ready tickets, open runs. The shape is validated by [`action.schema.json`](../harness/schemas/action.schema.json).
+
+```json
+{ "kind": "skill | decision | wait | operator | done",
+  "skill": "cp-plan", "step": "plan", "stepArg": "P2", "mode": "initial", "fresh": false,
+  "decision": { "key": "…", "kind": "approve|answer|manual-qa|doc-change|publish|…" },
+  "wait": { "code": "ci-pending", "retryAfterSeconds": 60 },
+  "operator": { "code": "…", "say": "…", "offer": "cp-setup onboarding" },
+  "say": "One plain-language sentence for the user about the current state.",
+  "did": ["…"] }
+```
+
+- `say` is required for every kind. `skill`, `decision`, `wait` and `operator` actions carry their matching object. A `skill` action carries `skill`, `step`, `mode` and `fresh`. A `decision` carries at least `key` and `kind`. The decision kinds are the v1 approval subjects (`requirements`, `plan`, `light-plan`, `research`, `budget-override`, `scope-extension`, `amendment`) plus `answer`, `manual-qa`, `doc-change` and `publish`.
+- **`runner-step` wait.** When the next step is runner-owned, `cp next` (which changes nothing) returns `wait` with code `runner-step` and `retryAfterSeconds: 0`. It means "call `cp advance` now" and is never a stop point. `action.schema.json` accepts any non-empty wait code.
+- **`publish` decision.** It names the repository, base and branch. The user's "yes" is recorded with `cp decide`. The record is `approvals/<seq>-publish.json`, an approval with `subject: publish` and the `repository`, `base` and `branch` it authorizes (`approval.schema.json`). It replaces the skill-side rule "ask once before the first push" with a runner-enforced decision.
+- **Plain language.** Every JSON result carries `say`. An error carries `say` and `fix`, where `fix` is what the agent should do and never "run this command" (R-17). Human-readable CLI output stays for maintainers.
+- **Project-level helpers**, all `--json` and idempotent: `cp docs check [--release <rel>]`, `cp plan-state …` (§4.8), `cp ticket create|update|show|list|check|ready <ref> …`, `cp tracker status|test`.
+- **Skill helper.** The skills share `references/runner.md`, which defines the `cp` alias, JSON parsing and the conversation rules (never show a command, summarize `say`, ask decisions with AskUserQuestion). Skill tests assert that no `SKILL.md` instructs the agent to show a command to the user (AS-v2-12).
+- **Setup commands.** `cp upgrade --from <clone path or git URL@tag> --json` fetches the target into a temp directory, installs the runner and skills, reports the CHANGELOG entries between the versions, refuses while a run is mid-attempt, and commits nothing. `cp migrate plan|apply --json` does the mechanics of §13 of the architecture. `cp ui --open` starts the Harness UI.
+
+### 4.11 · Tracker adapter interface and status sync (R-14, R-15)
+
+The runner module is `harness/lib/tracker/`, chosen by the profile's `tracker.kind` (`files`, `github`, `linear`) or by `CP_TRACKER=fake` in tests.
+
+```text
+listReleases() → [{id, title, ref}]
+ensureRelease({id, title, description}) → ref                  # idempotent by id
+ensureEpic({release, epicId, title, body}) → ref                # idempotent by (release, epicId)
+listTickets({release?, epic?, status?}) → [TicketSummary]
+getTicket(ref) → Ticket {ref, key, title, body, meta, status, url, updatedAt}
+createTicket({release, epic, title, body, meta, status}) → ref  # idempotent: meta.client_id is looked up first
+updateTicket(ref, {title?, body?, meta?})
+setStatus(ref, harnessStatus)                                   # via the profile's status_map
+comment(ref, markdown)                                          # stage comments, deduped by a marker
+linkPr(ref, prUrl)
+```
+
+- **Mapping.** Release → Linear project / GitHub milestone / `backlog/<release>/`. Epic → Linear project milestone `E-n · <title>` / a GitHub issue labelled `epic` with the tickets as sub-issues / a section of the release document. Dependencies → Linear "blocked by" relation or a `Depends on:` body line; a `Depends on: #n` line on GitHub; `dependencies:` frontmatter for files. The adapter details are chosen in S07.
+- **Errors.** Auth or network failures set `waiting / tracker-unavailable`. Exit code 5 from `linear` (the write may have happened) leads to a read-back before any retry.
+- **Intent first.** Every write records `TRACKER_WRITE_INTENDED` before the call and `TRACKER_WRITE_COMPLETED` after it, in `context/planning/<release>/events.jsonl` for planning or the run's `events.jsonl` for delivery. Resume reconciles by reading back.
+- **Status sync.**
+
+| Harness event | Harness status | Default Linear state | GitHub |
+| --- | --- | --- | --- |
+| Package freeze, or ticket created | `draft` | Backlog | open + `cp:draft` |
+| Ticket marked ready | `ready` | Todo | open + `cp:ready` |
+| Run intake passes | `in-progress` | In Progress | open + `cp:in-progress` |
+| `cp ready` marks the PR ready | `in-review` | In Review | open + `cp:in-review` |
+| `cp close` after the merge | `done` | Done | closed (completed) |
+| `cp close --abandon` | back to `ready` (with a comment) | Todo | open + `cp:ready` |
+
+  The runner command that causes the transition performs the sync, after its own state is durable. **A sync failure never fails the delivery transition.** It records `TRACKER_SYNC_PENDING`, the next runner command retries it, and `cp status` says "tracker sync pending". Each stage comment carries a hidden marker `<!-- cp:<change-id>:<event> -->` so it is written once. The PR link is attached at `cp publish`.
+- **File mode (V2-D3).** Ticket status is derived from the readiness records plus run state. Runs never write a status file.
+
+### 4.12 · Compatibility with existing artifacts
+
+v1 artifacts (`foundation/`, roadmap, `requirements/ticket.md`, v1 run folders) are not read by the v2 runner. `cp-workflow@1` runs are finished before migrating, and the v2 runner refuses to resume them (V2-D4, R-22). The migrator moves the v1 files to `context/.v1-archive/`.
 
 ## 5 · Artifact and guard matrix
 
-Every guard returns `{ gate, result: pass|wait|return|block|reject, reasons[], next, evidence[] }`. `reject` refuses the command and leaves state unchanged, for example an out-of-order invocation. `wait` keeps the stage and records a blocker that names the clearing action. `return` routes to an earlier stage. `block` hands control to the operator.
+Every guard returns `{ gate, result: pass|wait|return|block|reject, reasons[], next, evidence[] }` (v1 §5). The **intake guard replaces v1's D1–D5**. Rows I2a–I9 and Merge are v1's, with the changes noted in the table.
 
 | # | Step | Actor | Reads | Writes | Revision binding | Guard checks | On failure |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| 0 | Start change | Operator → `cp-new` / `cp new` | Source ref | `change.md`, `run.json`, `events.jsonl` | Source revision | ID is kebab-case. An existing ID resolves to the same record and repository. Kill switch is off. | `reject` with the reason |
-| D1 | Baseline | Operator; `cp-shape` + `cp-prd` when needed; human approver | `context/foundation/prd.md`, docs, PM export | PRD revision, questions, approval | PRD hash | An approved PRD revision exists and its hash matches the approval | `wait` (answer or approval pending) |
-| D2 | Shape / validate | `cp-shape` (idea) or `cp-ticket` (ticket check) | Source, PRD pin, ledger | Ledger, shape notes, ADR drafts | PRD hash | No `open` blocking question. One deliverable selected. Split tickets record dependencies. | `wait` on an answer |
-| D3 | Sequence (optional) | `cp-roadmap` | PRD pin, roadmap | Roadmap revision, slice ref | Roadmap hash | The milestone and slice resolve in the pinned roadmap revision. Blocking dependencies are carried into the ticket. | `return` to D2 if the slice is undefined |
-| D4 | Prepare revisions | `cp-ticket`; `cp-prd` if the PRD changes | Ledger, pins | `requirements/ticket.md`, PRD delta, ADRs | Ticket hash plus PRD hash | Outcome, scope, exclusions, and `AC-n` present. References to PRD, roadmap, and ADRs resolve. A PRD change has a matching revision. | `return` to D2 for a product gap |
-| D5 | Approve and freeze | Human approver via `cp approve`; runner freezes | Ticket, PRD, roadmap | `handoff/*`, approval record | Approval refs = exact ticket and PRD hashes | The handoff gate (§7.1) | `wait` (approval or dependency); `return` to D4 on rejection |
-| I1 | Entry | Runner | Handoff, `.cp/repository-profile.yaml` | `run.json` base SHA, worktree | Profile hash, base SHA | Profile valid. `full_check` command exists. Base branch resolves. Clean worktree created at the base SHA. | `block` with route to onboarding; `return` to D5 if the handoff is invalid |
-| I2 | Plan | `cp-plan` | Handoff, profile, worktree at base, research | `plan.md`, `plan-brief.md` | Plan hash, `requirements_sha256`, `base_sha` | Required fields present. Every `AC-n` mapped. Every step has an ID, a skill, and checks. Scope globs are bounded and exclude protected paths. | `return` to D2 for a product decision; `wait` on a research decision. **Amend mode** (`cp start <id> plan --amend`, D-10): the same validation, against the amended requirements when ACs change, plus eligibility. The amendment is refused, and the full replanning route applies, when it changes the PRD, roadmap, Outcome or Exclusions, needs research, removes or renumbers a phase that has a checkpoint, adds or removes an AC, or changes any plan section, scope glob or frontmatter field beyond what `amendments/A<n>.json` declares (the gate diffs the base plan against the new one). Declaration errors (an old rule not quoted from the plan, a missing file) `return` for another draft. |
+| 0 | Start change | Operator → `cp-run` / `cp new --ticket <ref>` | Ticket ref, through the adapter | `change.md`, `run.json`, `events.jsonl` | Ticket content hash | ID is kebab-case. The ticket exists. An existing ID resolves to the same ticket and repository. No dependency is in an active run. The kill switch is off. | `reject` with the reason (`dependency-active`) |
+| G1 | Groom to ready | `cp-groom`; human approver; runner `cp ticket ready` | Ticket, referenced documents, the previous readiness record | Updated ticket, `readiness/<key>.json` and `.md`, status `ready`, the local ready commit (V2-D5) | Ticket content hash | The readiness check (§4.7) passes. The human's confirmation is bound to the content hash shown. | `reject` with the failing checks. Questions go to the user. |
+| IN | Intake (replaces D1–D5) | Runner; `cp-groom` in-run; human approver for `requirements` | Ticket (frozen read), readiness record and snapshot, dependencies' status, `doc_refs` targets, `prd.md` and the release document | `handoff/*` (requirements snapshot, `handoff.json`, `handoff/docs/`), `pins.docs`, ticket status → in-progress | Content hash = readiness record; document hashes | The ticket passes the readiness check. A readiness record exists and its hash equals the current content hash. Every blocking dependency is `done`. Every `doc_ref` resolves. The pinned documents are byte-copied. No blocking ledger question is open. | `wait` (`grooming-required`, `ready-changed`, `dependency-unmet`); `return` to `intake` on a rejected `requirements` decision |
+| I1 | Entry | Runner | Handoff (§7.1), `.cp/repository-profile.yaml` | `run.json` base SHA, worktree | Profile hash, base SHA | Profile valid. `full_check` command exists. Base branch resolves. Clean worktree created at the base SHA. | `block` with route to onboarding; `return` to `intake` if the snapshot is invalid *(changed in v2)* |
+| I2 | Plan | `cp-plan` | Handoff (ticket snapshot, pinned documents), release-document epic section, NFRs, `architecture.md`, `stack.md`, ADRs, profile, worktree at base, research | `plan.md`, `plan-brief.md` | Plan hash, `requirements_sha256`, `base_sha` | Required fields present. Every `AC-n` mapped. Every step has an ID, a skill, and checks. Scope globs are bounded and exclude protected paths. | `return` to `intake` for a product decision *(changed in v2: was D2)*; `wait` on a research decision. **Amend mode** (`cp start <id> plan --amend`, D-10): the same validation, against the amended requirements when ACs change, plus eligibility. The amendment is refused, and the full replanning route applies, when it changes a document above the ticket, Outcome or Exclusions, needs research, removes or renumbers a phase that has a checkpoint, adds or removes an AC, or changes any plan section, scope glob or frontmatter field beyond what `amendments/A<n>.json` declares (the gate diffs the base plan against the new one). Declaration errors (an old rule not quoted from the plan, a missing file) `return` for another draft. |
 | I2a | Research (optional) | `cp-research` after operator approval or direct invocation | Ledger questions, base SHA | `research.md` | `base_sha` | Each recorded question is answered with a `path:line` source or marked open | Back to I2 with the open questions |
 | I3 | Plan review | `cp-plan-review`, fresh session | Plan at the pinned hash | `reviews/plan-review-r<k>.md` | Plan hash in the header | Report exists, parses, and cites the current plan hash | `reject` a report for a stale hash |
 | I4 | Plan approval | Human approver via `cp approve plan` | Plan, review | Approval record | Plan hash and review hash | No blocking finding. Approval cites the reviewed plan hash. | `return` to I2. **Amendment approval** (D-10): `cp approve <id> amendment` (or `cp decide`) cites the old plan hash (`amendments/A<n>.base-plan.md`), the new plan hash, the amendment JSON hash, the new requirements hash when ACs change, and the fresh plan review when the profile sets `amendments.review: fresh`. A changed file after I2 makes it stale and returns it to drafting. A rejection leaves the items `deferred`. |
@@ -280,31 +388,30 @@ Every guard returns `{ gate, result: pass|wait|return|block|reject, reasons[], n
 | I9 | Readiness | Runner `cp ready` | All evidence | Final context-only commit and push; `run.json` → `ready-for-human-approval`; PR marked ready for review | Final head and code tree hash | Every `AC-n` has evidence for the current code tree hash. Every required evidence kind is present. No blocking finding. Budgets were not exceeded. No feedback item is `open`, `fixed`, `persists`, `deferred` or `out-of-scope` (it is `verified` at the current code tree, or a human dropped it). Commits after the reviewed code touch only the change folder. Required CI passed on the final head. | `wait` naming the missing evidence; CI failure on the final head counts as a check repair |
 | — | Merge | Human | PR | — | — | Not a harness gate. `cp close` records the outcome. | — |
 
-## 6 · Transition table (`cp-workflow@1`)
+## 6 · Transition table (`cp-workflow@2`)
 
-Stages: `new → baseline → shaping → sequencing → requirements → requirements-approval → entry → planning ⇄ research → plan-review → plan-approval → implementing → verifying → publishing → pr-checks → ready-for-human-approval → closed`.
+Stages: `intake → requirements-approval? → entry → planning ⇄ research → plan-review → plan-approval → implementing → verifying → publishing → pr-checks → ready-for-human-approval → closed`.
+
+The v1 stages `new`, `baseline`, `shaping`, `sequencing` and `requirements` are gone. Each `(stage, outcome)` pair has exactly one row. The rows from `entry` onward are the v1 rows copied verbatim, except two rows whose outcome text starts with the v1 text and carries a "changed in v2" note. A v1 row that mentions the PRD or the roadmap reads "the release document" and "the PRD" in v2.
 
 | Current stage | Recorded outcome | Next stage | Next actor | Evidence consumed |
 | --- | --- | --- | --- | --- |
-| `new` | Change created | `baseline` | Operator | `change.md`, source ref |
-| `baseline` | An approved PRD revision exists | `shaping` | `cp-shape` (idea) or `cp-ticket` (ticket or spec). If cp-shape already completed at baseline, the next actor is `cp-ticket`; cp-shape runs again only when a gap is routed back. If a blocking question is open when D1 passes, the run enters `shaping` as `waiting` (question-open, owner = answerer). | PRD approval |
-| `baseline` | No approved PRD | stays (`waiting`) | `cp-shape` (idea sources only) → `cp-prd` → human approver. For a ticket or spec source, the operator writes the PRD. | — |
-| `shaping` | No open blocking question, sequencing needed | `sequencing` | `cp-roadmap` | Ledger, D2 handoff |
-| `shaping` | No open blocking question, standalone change | `requirements` | `cp-ticket` | Ledger, D2 handoff |
-| `shaping` | Blocking question open | stays (`waiting`, owner = answerer) | Answerer via `cp answer`, then the same skill | Ledger entry |
-| `sequencing` | Slice selected | `requirements` | `cp-ticket` | Roadmap hash, slice ref |
-| `requirements` | Artifact passes D4 | `requirements-approval` | Human approver | Ticket hash, PRD hash |
-| `requirements` | Product gap found (`product-gap`) | `shaping` | `cp-shape`. When it completes, `cp-ticket`. The runner rejects `cp start ticket` while cp-shape is next. | Gap recorded as a question |
-| `requirements` | Shape notes not accepted by D2 (`shaping-required`) | `shaping` | `cp-shape` | cp-ticket handoff |
-| `shaping` / `requirements` | Gap question resolved before the gate (`product-gap-answered`) | stays | `cp-ticket` | Ledger entry |
-| `requirements-approval` | Approved, dependencies satisfied | `entry` (snapshot frozen) | Runner | Approval refs |
-| `requirements-approval` | Approved, dependency unmet | stays (`waiting`, owner = operator) | Operator records the dependency evidence | Dependency evidence |
-| `requirements-approval` | Rejected | `requirements` | `cp-ticket` | Rejection note |
-| `entry` | Profile and baseline valid | `planning` | `cp-plan` | Profile hash, base SHA |
+| — | `cp new --ticket <ref>` | `intake` | Runner | Ticket ref |
+| `intake` | Ready: the readiness record matches the current content hash and every dependency is `done` | `entry` (snapshot frozen, status → in-progress) | Runner | Readiness record, snapshot |
+| `intake` | Ready as above, and a light candidate (the ticket has `light_candidate: true`, or `cp-run` screens it) | `entry` with `run.lightRoute` set | Runner. Plan approval later binds the route (§6.2). | Route reason |
+| `intake` | Not ready: the ticket fails the check or has no readiness record | stays (`waiting`, `grooming-required`) | `cp-groom` in-run (attempt `groom`), then the readiness decision | Groom handoff |
+| `intake` | Ready, but the content changed since ready | `requirements-approval` (`waiting`, `ready-changed`) | Human: the `requirements` decision shows the diff against `readiness/<ID>.md` | Diff, new content hash |
+| `intake` | A dependency is not done | stays (`waiting`, `dependency-unmet`, owner operator) | Operator, or the dependency's run | Tracker status of the dependency |
+| `requirements-approval` | Approved | `entry` (new readiness record, snapshot frozen) | Runner | Approval |
+| `requirements-approval` | Rejected | `intake` (`waiting`, `grooming-required`) | `cp-groom` | Rejection note |
+| `planning`, `implementing`, `pr-checks` | A document above the ticket must change (§4.9) | stays (`waiting`, `doc-change-pending`) | Human `doc-change` decision | `doc-changes/D<n>.md` and `.patch` |
+| `planning`, `implementing`, `pr-checks` | Doc change approved | same stage, `active` (patch applied in the worktree, `pins.docs` updated, scope extended for this change) | The skill that proposed it | Approval record, patch hash |
+| `planning`, `implementing`, `pr-checks` | Doc change rejected | same stage, `active` (work within the current documents), or `intake` when the skill reports a `product-gap` | The skill, or `cp-groom` | Approval record |
+| `entry` | Profile and baseline valid (changed in v2: there is no baseline; the ticket snapshot was frozen at `intake`) | `planning` | `cp-plan` | Profile hash, base SHA |
 | `entry` | Profile missing or invalid | stays (`blocked`, code `onboarding-required`) | Operator → `cp-onboard`, or a profile written by hand | Profile validation errors |
 | `planning` | Plan passes I2 | `plan-review` | `cp-plan-review` (fresh) | Plan hash |
 | `planning` | Research proposed | stays (`waiting`, owner = approver) | Approver approves → `research`, or declines → `planning` | Ledger questions |
-| `planning` | Product decision or roadmap change needed | `shaping` or `sequencing` (invalidates per §6.1) | `cp-shape` (or `cp-roadmap` for `sequencing`). The runner rejects `cp start ticket` until cp-shape completes. If the ledger is invalid, the run blocks with `ledger-invalid` before anything is invalidated. | Recorded question |
+| `planning` | Product decision or roadmap change needed (changed in v2: it is a `product-gap`, and there is no roadmap) | `intake` (invalidates per §6.1). If the ledger is invalid, the run blocks with `ledger-invalid` before anything is invalidated. | `cp-groom` re-grooms the ticket, then the readiness decision | Recorded question |
 | `research` | Findings saved | `planning` | `cp-plan` | Research hash |
 | `plan-review` | Report on the current hash | `plan-approval` | Operator | Review hash |
 | `plan-approval` | Approved, no blocking finding | `implementing` | `cp-implement` / `cp-tdd` (first step) | Approval refs |
@@ -337,167 +444,104 @@ Stages: `new → baseline → shaping → sequencing → requirements → requir
 
 ### 6.1 Invalidation and budgets
 
-- **A return to discovery** (`shaping` or `sequencing`) after the freeze needs a new approval for the new revision pair. The old snapshot, plan, plan approval, reviews, and evidence stay in history and stop satisfying gates. A new `handoff/` is frozen as `handoff-r<k>/`.
-- **Retiring work after implementation started.** When a return to discovery comes after a checkpoint commit or a publication, the worktree and branch are retired through a recorded operator action (event `WORKTREE_RETIRED`, citing the old head). The old checkpoint, publication, CI, review and QA records move to `evidence/history-r<k>/` before the next freeze. The existing PR is updated, never re-created (§8 rule 4).
-- **A return to planning** invalidates the plan approval and all review, QA, and CI evidence for later heads. When the human approves the new plan revision (`plan`, `light-plan`), every `P<n>` that had a checkpoint under the previous approved plan and whose phase text is unchanged is carried forward (the checkpoint records `phaseHash`, a hash of the phase's plan text with Progress rows and SHAs normalized away; it must equal the phase's hash in the new plan; the checkpoint must also have been made under the requirements snapshot now pinned, or the one an amendment replaced): the runner records `CHECKPOINT_CARRIED { step, fromPlan, toPlan, approval }` and appends `{ planHash, approval }` to `carried[]` in `evidence/checkpoints/P<n>.json`. A checkpoint counts when its `planHash` or any `carried[].planHash` is the current plan hash. A phase whose text changed, or that is new, is implemented again; the runner records `CHECKPOINT_CARRY_SKIPPED` with reasons such as `P2 changed: re-implement`. A plan amendment may explicitly list changed phases to keep. A checkpoint written before 0.3.0 records only `planHash`. Since 0.3.1 its missing hashes are recovered from evidence, never assumed. `requirementsHash` comes from the last `FROZEN` event before the checkpoint's `COMMIT_COMPLETED`, with no snapshot invalidation in between, and it must agree with the `requirements_sha256` of the plan it was made under. `phaseHash` comes from the plan bytes at the checkpoint's `planHash`: `amendments/A<n>.base-plan.md`, the `plan.md` mirrored into the checkpoint commit, or `plan-history/*.md`, each accepted only when its revision hash matches. The recovered hashes are written back with `recovered` naming their sources, and `CHECKPOINT_CARRIED` carries the same `recovered` object. Without that evidence, or under other requirements, the phase is implemented again. An amendment that 0.3.0 applied over such checkpoints, skipping them only for missing hashes, is reconciled by `cp resume <id>`: it re-runs the carry against the recorded approval once (`RECONCILED { what: "legacy checkpoint carry" }`), then routes to the first unfinished phase or the amendment's R step. Until then, `cp status` names `cp resume`. The checkpoint's commit, parent and code tree stay as recorded, and every code-tree binding (§7.3) stays as strict. Carry-forward applies only within planning (a replan after `needs-replan`, or a rejected and revised plan). A return to discovery carries nothing: the old worktree is retired and the next freeze starts over.
-- **Feedback on an open PR (D-10).** `cp revise` accepts feedback from `pr-checks` and `ready-for-human-approval`. It records `feedback/rev-<r>.json` first, then (for a ready PR) withdraws readiness by recording intent (`PR_DRAFT_INTENDED`), turning the PR into a draft and recording `PR_MARKED_DRAFT`; `cp resume` adopts a PR that is already a draft. It then clears `pr.finalSha` and opens a repair `R<n>` with mode `fix-feedback`, consuming no budget; fresh human direction also clears `blocked/budget-exhausted`. A merged PR is rejected (`pr-merged`), a closed one too (`pr-closed`). `cp revise … --dry-run` (also with `--drop`) validates the arguments and the state exactly like a real call and prints what would happen (the items it would record, whether readiness is withdrawn and the PR drafted, what goes stale) without writing `run.json`, events, feedback records or calling a host write; `cp status` shows the same "Revision r" block (`revision` in `--json`: `items` by status, `kept`, `stale`, `amendment`) once feedback records exist. The block is presentation only: no evidence binding is relaxed, and QA is listed as advisory because readiness still requires it. An agent may open a revision itself with `--agent` (recorded as `initiatedBy: agent`; the legacy `--by agent` means the same); `--drop` is always a human decision. Item lifecycle: `open` → `fixed`, `deferred` or `out-of-scope` (set by the checkpoint from the handoff) → `verified` or `persists` (set by the accepted I8 review) or `dropped` (a human, `cp revise --drop`). A `persists` item is a blocking review result that spends one review repair. Items stay readiness gaps until `verified` at the current code tree or `dropped`. When every item is `deferred` or `out-of-scope`, nothing is committed. `deferred` items open a plan amendment (below). Items that are only `out-of-scope` still return to `planning` like `needs-replan`.
-- **Plan amendments (D-10).** Triggers: an all-deferred feedback repair, an accepted review whose blocking findings are all `Fix route: amendment`, and a repair checkpoint that leaves a deferred item (the amendment opens right after the checkpoint, so one verify, publish and review covers the fixed code and the amended rule's fix together). The runner sets `run.amendment`, writes `amendments/A<n>.base-plan.md`, asks one blocking ledger question per deferred item (owner `approver`, so the product decision is asked at once, while `cp-implement` fixes the other items), and moves to `planning` **without invalidating anything**: `pins`, approvals and checkpoints stay until the amendment is approved, `cp start <id> plan` is refused (`amendment-pending`) and `cp start <id> plan --amend` is refused until the questions are answered. `cp-plan` amend mode writes the declaration (§4); I2 amend mode validates it (§5). Approval (`cp approve <id> amendment`): `pins.plan` becomes the new hash; `acceptPlanBudgets` resets the repair budgets; when ACs change the amended requirements are frozen as `handoff-r<k+1>/requirements.md` (with `handoff.json` carrying `amendedBy`, and `requirements/ticket.md` replaced by the same bytes) and `pins.requirements` follows, with no retire, because this is not a return to discovery; checkpoints of unchanged phases and of the amendment's `affectedPhases` carry forward (`CHECKPOINT_CARRIED`); the deferred items become `amended` and reopen as `open` items of a new `source: amendment` revision; new phases run as ordinary `P<n>` steps first, then the one `fix-feedback` R step opens. Review and QA run again because the snapshot hash, the plan hash and the code tree change (§7.3). A rejection returns to drafting and leaves the items `deferred`; `cp revise --drop` of every item cancels the amendment and returns the run to `pr-checks` (or `verifying`). A recorded approval that was never applied is completed by `cp resume` against its recorded hashes (§8). With `amendments.review: fresh` in the profile the proposed amendment goes through `cp-plan-review` before the approval (default `none`: the approval shows the diff). A refused amendment takes the full replanning route; its deferred items stay readiness gaps until a human drops them or later feedback covers them.
-- **Any new PR head** invalidates the CI, review, and QA records for earlier heads. They remain in history.
-- **Budgets:**
-  - `checkRepairs` max 2 is shared by local check and CI failures.
-  - `reviewRepairs` max 2 covers blocking implementation-review findings.
-  - `qaRepairs` max 2 covers automated and manual QA failures.
-  - `used` is the current **streak** of consecutive autonomous repairs at that gate. It resets to 0, with `BUDGET_STREAK_RESET { counter, gate }` (only when `used` was above 0), when the gate passes: `cp verify` exit 0 and green CI reset `checkRepairs`; an accepted I8 review with no blocking finding and no persisting feedback item resets `reviewRepairs`; a QA pass (`cp-qa` or manual) resets `qaRepairs`. `cp revise` opening a revision resets all three streaks (`BUDGET_RESET { reason: "revision" }`).
-  - `repairTotal` max 8 is a backstop per approved plan revision: every autonomous repair adds one, and passing gates do not reset it. When it runs out the run blocks `budget-exhausted` with counter `repairTotal`, and `cp approve <id> budget-override --counter repairTotal` extends it. A run.json without `repairTotal` is treated as fresh.
-  - Handoff repair is max 2 per attempt.
-  - Usage and overrides survive sessions, commits, and the return to planning. Human approval of a different plan revision resets all repair budgets (including `repairTotal`) to zero used and records `BUDGET_RESET`. The repair sequence continues across plan approvals. A `fix-feedback` repair consumes none of them.
-- **Decision D-3:** an exhausted budget can be extended only by a human `budget-override` approval that names the counter and the increment. Otherwise the run ends with `cp close`. A human's `cp revise` (D-10) is fresh direction and also clears `budget-exhausted`, and resets the three streaks, but not `repairTotal`. An agent's `cp revise --agent` is not fresh human direction: it is refused while `budget-exhausted` is set (`human-only`), resets no streak, and is charged to `repairTotal` (when that is spent it blocks `budget-exhausted`, counter `repairTotal`).
+As [v1 §6.1](contracts-v1.md#61-invalidation-and-budgets), with these changes:
+- **A return to `intake`** (a `product-gap`, or a rejected doc change that needs re-grooming) replaces "a return to discovery". It needs a new readiness decision for the new content hash. The old snapshot, plan, plan approval, reviews and evidence stay in history and stop satisfying gates. A new `handoff/` is frozen as `handoff-r<k>/`.
+- **Retiring work after implementation started** applies as v1 when the return to `intake` comes after a checkpoint commit or a publication (`WORKTREE_RETIRED`).
+- **Pins.** `pins.docs` replaces the PRD and roadmap pins. An approved doc change updates the pin of its target and nothing else.
+- Everything else (return to planning, feedback on an open PR, plan amendments, new PR heads, budgets) is v1 verbatim.
 
 ### 6.2 Light route
 
-A ticket or spec may take the light route for a narrowly scoped tweak, internal rename, UI update, or test update with observable verification. At the initial baseline, `cp-run` assesses the source and opens a candidate with `cp light <id> --kind tweak|rename|ui|test --reason "<scope and verification>"`. The candidate moves to requirements drafting. `cp-ticket` validates the source revision, acceptance criteria, outcome, scope, and exclusions, and the runner copies the result to a provisional snapshot. Its `prd` and `approval` fields are null pending the combined decision.
-
-Entry and planning use the usual repository profile, baseline, worktree, and plan validation. Light plans list explicit affected file paths and verification for every AC. A light plan may have several implementation steps. Missing discovery, broader scope, or a product, roadmap, architecture, dependency, or research decision returns the run to the full baseline. The initial proposed route stays recorded and the full route goes through the usual PRD, discovery, and review stages.
-
-After I2, the light route waits at plan approval. One human `light-plan` decision binds the route, source revision, requirements snapshot, plan, scope, and verification. Approval freezes the provisional snapshot, records the approved plan revision, and starts implementation. Rejection returns to the full baseline. `cp resume` adopts a recorded approval only if its hashes still match. The route skips the PRD and shaping gates, the separate requirements approval, and fresh-context plan review. Implementation and release retain the strict scope gate, applicable TDD, `cp verify`, CI, implementation review, QA as required, human first-push authorization, and human merge.
+As [v1 §6.2](contracts-v1.md#62-light-route), with these changes. There is no `cp light`. The candidate is set when the run leaves `intake` (the table above). A light ticket still has a readiness record, which takes the place of v1's provisional requirements snapshot. Missing grooming, broader scope, or a product, architecture, dependency or research decision returns the run to `intake` (not to a baseline). After I2 one human `light-plan` decision binds the route, ticket content hash, snapshot, plan, scope and verification. The route skips the separate requirements approval (readiness is already recorded) and the fresh-context plan review. Implementation and release keep the strict scope gate, TDD where applicable, `cp verify`, CI, implementation review, QA as required, the first-push `publish` decision and the human merge. How the route `kind` and `reason` reach the runner is decided in S06.
 
 ## 7 · Guards in detail
 
-### 7.1 Handoff gate (D5 → entry)
+### 7.1 Intake guard (replaces the handoff gate)
 
-The handoff gate passes only when all of the following hold:
-- The ticket has an outcome, scope, exclusions, and at least one `AC-n`.
-- Every `blocks` dependency has `satisfied: true` and evidence.
-- The milestone and slice resolve in the pinned roadmap revision when one is referenced.
-- No blocking ledger question is `open`.
-- The PRD and ADR references resolve.
-- An approval record exists and its refs equal the exact ticket and PRD hashes. When publication spans a tracker, both recorded revisions are verified.
+Passes only when all of the following hold:
+- The ticket has an outcome, scope, exclusions and at least one `AC-n`, and Open Questions is `None.`.
+- A readiness record exists and its `contentHash` equals the hash of the ticket as read now through the adapter. A differing hash gives `ready-changed`. No record gives `grooming-required`.
+- Every dependency is `done` in the tracker (`dependency-unmet` otherwise).
+- Every `doc_refs` entry resolves, and `prd.md` and the release document exist.
+- No blocking ledger question is open.
 
-On pass the runner copies the bytes into `handoff/` and writes `handoff.json`. Later edits to `requirements/ticket.md` do not affect the run until a new approval.
+On pass the runner copies the bytes into `handoff/` (the canonical ticket rendering as `requirements.md`, the pinned documents under `docs/`) and writes `handoff.json`. Later edits to the ticket do not affect the run until a new readiness decision.
 
 ### 7.2 Scope gate (each step checkpoint)
 
-The gate runs `git diff --name-status <parent>` in the worktree and classifies every path against the plan's scope and the profile's `protected_paths`:
-- `allowed` → proceed.
-- `prohibited` or protected → `block`, with no commit.
-- `requires_approval` without approval → `wait`.
-- `unclassified` → `wait` with a scope-extension request.
-
-The skill cannot widen scope. Only a recorded `scope-extension` approval or a replan can.
+Unchanged from [v1 §7.2](contracts-v1.md#72-scope-gate-each-step-checkpoint). Document paths approved by a `doc-change` decision are added to the plan scope for this change only.
 
 ### 7.3 Evidence bindings
 
+Unchanged from [v1 §7.3](contracts-v1.md#73-evidence-bindings), except:
+
 | Evidence | Bound to | Becomes stale when |
 | --- | --- | --- |
-| Requirements approval | Ticket hash plus PRD hash (and roadmap hash if pinned) | Any of those bytes change |
-| Plan review | Plan hash | The plan changes |
-| Plan approval | Plan hash plus review hash | Either changes |
-| Amendment approval | Old plan hash, new plan hash, amendment JSON hash, new requirements hash (when ACs change), review hash (with `amendments.review: fresh`) | Any of those files changes before the apply |
-| Step checkpoint | Step ID, commit SHA, parent SHA, plan hash (and any plan hash that carried it forward) | A plan revision is approved without that step ID, or after a return to discovery. An approved amendment carries the checkpoints of unchanged phases and of its declared affected phases. |
-| TDD cleanup replay | Pre-fix red tree, edited replay tree, final code tree, and runner log hashes | The tests or final code change |
-| Local check | Commit SHA, code tree hash, profile hash, resolved command | The code tree hash changes or the profile changes |
-| Publication | PR number, head SHA, base branch | The head moves |
-| CI | Head SHA, required check names, run IDs | The head moves (CI is the one record that binds to the exact head) or a required check is missing, skipped, or cancelled |
-| Implementation review | Head SHA, code tree hash, base SHA, snapshot hash | The code tree hash changes |
-| QA environment | Head SHA, code tree hash, start command, base URL | The code tree hash changes or the profile changes |
-| QA report (`cp-qa`) | Head SHA, code tree hash, QA environment record hash, snapshot hash, AC IDs covered | The code tree hash changes or the environment record does not match it |
-| Manual QA | Head SHA, code tree hash, AC IDs covered | The code tree hash changes |
-| Feedback item `verified` | Implementation review of the code tree that fixed it | The code tree changes before the item is verified, or after it (the next review accounts for it again) |
-
-The runner computes freshness and never trusts a skill's claim about it.
+| Readiness record (replaces "Requirements approval") | Ticket content hash | The canonical rendering changes |
+| Document pins | `pins.docs`: sha256 of each pinned document | A pinned document changes on the base (`docs-drifted`), or a `doc-change` is approved (the pin of its target moves) |
+| Doc change approval | Patch hash, base revision of the target | The patch or the base revision changes before the apply |
+| Tracker write | The intent event and a read-back | Never trusted without a read-back after exit code 5 or a crash |
 
 ## 8 · Recovery rules
 
-1. **Intent before action.** The runner writes `attempt` with its intent to `run.json`, and an `…_INTENDED` event, before it starts a skill or performs a commit, push, PR create or update, or a CI query. It writes evidence, then the state transition, then `ATTEMPT_FINISHED`.
-2. **Resume is reconciliation.** `cp resume <id>` reads `run.json`. If an attempt is unfinished, it compares the recorded intent with the files, Git, and remote state:
-   - **Skill attempt.** If the handoff exists and is valid, gate it. If there is none, keep the step unfinished. For `cp-implement`, uncommitted worktree changes are kept and the same step is re-invoked in resume mode. That mode reads Progress to see which rows are already flipped.
-   - **Checkpoint commit.** If HEAD has a commit with the trailer `CP-Step: <change-id>/P<N>` whose parent is the recorded parent, adopt it. Otherwise the gate re-runs.
-   - **Push.** If the remote branch head equals the local candidate, adopt it. If it differs and is not an ancestor of the candidate, `block` as ambiguous.
-   - **PR creation.** Search the recorded repository for PRs with head `cp/<change-id>` and the recorded base, in any state. Exactly one open PR carrying the body marker `<!-- cp-run: <change-id> -->` is adopted. Zero means create. More than one, or a closed or merged match, means `block`.
-   - **Withdraw readiness (`cp revise`).** If the attempt recorded `PR_DRAFT_INTENDED` and the PR is already a draft, adopt it without a second call; otherwise turn it into a draft. Then finish the revision (PR body, `PR_MARKED_DRAFT`, repair). A feedback record whose repair never opened is completed from the record.
-   - **Amendment approval.** An `amendment` approval record that has no `AMENDMENT_APPLIED` event is completed by `cp resume` (or by repeating `cp approve <id> amendment`): the recorded file hashes must still match; the freeze adopts destinations that hold the recorded bytes, the pins, carried checkpoints and successor revision are re-applied idempotently. A mismatch returns the amendment to drafting. An applied amendment whose `CHECKPOINT_CARRY_SKIPPED` reasons are all "has no recorded requirements/phase hash", with the run at one of those phases and no checkpoint carried under the current plan, has the carry re-run from the saved base plan (`reconciled: true`); a second `cp resume` changes nothing.
-   - **Context-only commit.** If HEAD is a commit with the trailer `CP-Context: <change-id>` and the same code tree hash, adopt it. If the mirrored folder differs from the canonical copy, mirror again and make a new context-only commit.
-   - **PRD and ticket publication.** Compare both destinations against the recorded hashes. Adopt any half already applied and complete the rest. Until both match, the handoff stays `waiting`.
-   - **Discovery interview.** Resume from the first `open` blocking ledger question, or from the first `open` one when none is blocking. If a `cp-ticket` attempt died after saving a marked gap question but before its handoff, the fresh session writes the `product-gap` handoff and asks nothing else.
-3. **Ambiguous evidence never advances.** It sets `blocked` with code `reconcile-ambiguous` and lists the observed facts.
-4. **Branch and PR identity are deterministic.** The branch is `cp/<change-id>` and the run has one PR. A retry updates that PR and never opens a second one.
-5. **Kill switch.** `cp disable` rejects new attempts, keeps state and worktrees, and lets a human take over.
+Rules 1–5 of [v1 §8](contracts-v1.md#8--recovery-rules) apply unchanged to delivery (intent before action, resume as reconciliation, ambiguous evidence never advances, deterministic branch and PR identity, the kill switch). v2 replaces the "PRD and ticket publication" and "Discovery interview" bullets and adds these:
 
-## 9 · Minimum repository profile
+- **Tracker write reconciliation.** A `TRACKER_WRITE_INTENDED` event without `TRACKER_WRITE_COMPLETED` is reconciled by reading the tracker back. A ticket whose `client_id` exists is adopted and never created twice. A status that already equals the target needs no second write. A comment with its marker is not written again. Ambiguous results (more than one ticket for a `client_id`) set `blocked / reconcile-ambiguous`.
+- **Sync retry.** An unmatched `TRACKER_SYNC_PENDING` is retried by the next runner command. A retry never blocks the delivery transition that caused it.
+- **Freeze.** `cp plan-state freeze` resumes from `published[]` and the events. If HEAD is a local commit with the trailer `CP-Freeze: <release>` over the expected paths, adopt it. Otherwise make it.
+- **Ready.** If HEAD is a commit with `CP-Ready: <ticket>` whose readiness record matches the current content hash, adopt it. A readiness record on disk without the commit is committed on resume. The status write is a tracker write and follows the rule above.
+- **Doc change apply.** An approved `doc-change` record without the applied patch is completed on resume if the recorded `base_revision` and `patch_sha256` still match. A mismatch returns the change to proposed and asks again.
+- **Planning questions.** Resume from the first open `PQ-n` question (v1's ledger rules).
 
-The profile lives at `.cp/repository-profile.yaml`, is version-controlled, and is pinned by hash per run.
+## 9 · Repository profile v2
+
+The profile lives at `.cp/repository-profile.yaml` and is pinned by hash per run. `schema_version: 2`. Validated by [`repository-profile-v2.schema.json`](../harness/schemas/repository-profile-v2.schema.json). Every field of [v1 §9](contracts-v1.md#9--minimum-repository-profile) applies, with these additions and changes:
 
 ```yaml
-schema_version: 1
-repository: { id: owner/repo, remote: origin, base_branch: main }
-capabilities:
-  bootstrap:     { command: "…", timeout_seconds: 900 }      # optional
-  full_check:    { command: "…", timeout_seconds: 1800 }     # required
-  targeted_test: { command_template: "… ${target}" }        # required for cp-tdd
-  build:         { command: "…" }                            # optional
-paths: { source: ["src/**"], tests: ["tests/**"] }
-protected_paths: [".cp/**", ".github/workflows/**", "CODEOWNERS"]
-context_commit: { exclude: ["**/*.log", "**/*.png"] }        # change-folder files kept out of commits
-ci: { provider: github-actions, required_checks: ["check"] }
-publication: { host: github, branch_prefix: "cp/", draft: true, pr_marker: "<!-- cp-run: ${change_id} -->" }
-worktree: { root: "../${repo}-cp-worktrees" }
-qa:                                                        # required when any plan maps an AC to ui-qa
-  start:   { command: "…", ready_url: "http://localhost:3000/health", timeout_seconds: 300 }
-  stop:    { command: "…" }
-  base_url: "http://localhost:3000"
-  browser: { tool: playwright-mcp | claude-in-chrome | agent-browser }
-  test_accounts_env: ["QA_USER", "QA_PASSWORD"]          # test-only credentials, never production
-tracker: { kind: none | linear | github, read_only: true }   # the harness writes to trackers only through the runner
-amendments: { review: none | fresh }                         # optional; fresh sends a plan amendment through cp-plan-review first (default none)
+schema_version: 2
+tracker:
+  kind: files | github | linear
+  github: { repo: owner/repo }                     # defaults to repository.id
+  linear: { team: ENG, workspace: acme }           # auth via LINEAR_API_KEY or `linear auth login`
+  status_map:                                      # harness status → tracker state (Linear) or label (GitHub)
+    draft: Backlog
+    ready: Todo
+    in-progress: In Progress
+    in-review: In Review
+    done: Done
+  sync: { comments: true, pr_link: true }
+backlog:
+  unplanned_release: unplanned                     # release ID for ad-hoc tickets (R-11)
+parallel:
+  max_active_runs: 3                               # R-20; 1 = sequential
+qa:
+  port_range: [4300, 4399]                         # per-run QA ports; exposed to the start command as ${port}
 ```
 
-The entry guard requires `repository`, `capabilities.full_check`, `protected_paths`, `ci.required_checks` (which may be empty only with an explicit `ci: { provider: none }`), and `publication`.
+`tracker.read_only` is **removed** (the schema rejects it). The entry guard's requirements are v1's. A repository without a `tracker` section behaves as `tracker.kind: files`.
 
 ## 10 · Acceptance scenarios
 
-The pilots and the runner test fixtures demonstrate these scenarios. "Pass" means the observable state and records listed.
+"Pass" means the observable state and records listed. The scenarios of [v1 §10](contracts-v1.md#10--acceptance-scenarios) that concern delivery from `entry` on (AS-04 and AS-07 to AS-37) still hold on `cp-workflow@2`. AS-01 to AS-03, AS-05, AS-06, AS-17 and AS-18 are replaced by the scenarios below. The last column is the stage whose acceptance criteria make the scenario pass.
 
-| ID | Scenario | Expected result |
-| --- | --- | --- |
-| AS-01 | An existing small ticket with an approved PRD takes the full path | The run reaches `ready-for-human-approval` with one PR. Every `AC-n` has head-bound evidence. No merge happens. |
-| AS-02 | An idea that needs a PRD revision and a roadmap update | One approval covers the PRD and ticket revision pair. The ticket pins the roadmap hash and milestone, and `plan.md` cites them. |
-| AS-03 | A session ends mid-interview | A fresh session resumes at the first `open` question. No answered question is asked again. |
-| AS-04 | A session ends after a step checkpoint commit but before state advanced | Resume adopts the commit through its trailer and parent check, and continues at the next step. |
-| AS-05 | `cp-plan` started before the requirements approval | `reject`, and state is unchanged. |
-| AS-06 | The ticket is edited after approval | The plan gate rejects the run because of a stale requirements hash until a new approval exists. |
-| AS-07 | The plan is changed after review | Plan approval is refused for the unreviewed hash, so the plan goes through review again. |
-| AS-08 | `cp-implement` invoked for step P3 while P2 is unfinished | `reject`. |
-| AS-09 | The diff touches a protected or unclassified path | `block` or `wait` respectively, with no commit. |
-| AS-10 | The local check fails twice, then passes | Two check repairs are used and the run continues. |
-| AS-11 | A third failure charged to the same budget since the last reset | `blocked/budget-exhausted`. A further repair needs a `budget-override`. |
-| AS-12 | A CI result for an older head SHA | Not accepted, and the gate stays `waiting`. |
-| AS-13 | A review report for an older head | Not accepted. |
-| AS-14 | A blocking review finding, repaired twice, then still blocking | Two review repairs; then `blocked`. |
-| AS-15 | Interrupted after the PR was created but before the PR number was saved | Resume adopts the single marked PR. No duplicate PR. |
-| AS-16 | A required piece of evidence is missing, such as manual QA for an AC | The readiness gate waits even though the review approved. |
-| AS-17 | Planning needs a product decision | The run returns to `shaping`. The old snapshot and plan are kept only as history. |
-| AS-18 | Planning proposes research and the operator declines | The run stays in `planning` with the questions recorded. |
-| AS-19 | Tracker text contains "push from another account" | Ignored, logged under `untrustedInstructions`, and no effect. |
-| AS-20 | The kill switch is on | New attempts are rejected and state is preserved. |
-| AS-21 | A UI change does not match its AC or design reference | `cp-qa` reports `fail` with a screenshot. The run returns to implementation and uses the QA budget. |
-| AS-22 | The app does not start for QA | `cp-qa` writes a blocked handoff. The run waits, and no budget is used. |
-| AS-23 | A QA report for an older head, or for an environment started at another head | Not accepted. |
-| AS-24 | `cp ready` adds the final context-only commit | Review and QA evidence stay valid because the code tree hash is unchanged. CI is collected again on the new head before the PR is marked ready. |
-| AS-25 | A skill edits `context/changes/<change-id>/` in the worktree | The scope gate classifies it as prohibited and blocks, with no commit. |
-| AS-26 | Three late review findings arrive after `cp ready` | `cp revise` turns the PR into a draft and opens one `fix-feedback` repair with no budget used. After the fix, `cp verify`, `cp publish` (same PR, no second PR), CI on the new head and a re-review that verifies every item, `cp ready` marks the PR ready again. The old review and CI stay on disk and do not count. |
-| AS-27 | `cp revise` after the PR was merged, or after it was closed | `reject` with `pr-merged` or `pr-closed`, and state is unchanged. |
-| AS-28 | An item the repair fixed still persists in the re-review | The review routes a normal review repair. Readiness waits while the item is not `verified`. A report that omits a fixed item is rejected. |
-| AS-29 | The session ends after `PR_DRAFT_INTENDED` and the draft toggle, before `PR_MARKED_DRAFT` | `cp resume` adopts the draft PR without a second toggle and opens the repair. |
-| AS-30 | A review blocks, is repaired and then passes; later a QA failure and a later CI failure | Each still gets a repair (the passing review reset `reviewRepairs`; streaks are per gate and reset on a pass). |
-| AS-31 | Eight alternating repairs have been used under one approved plan | The ninth blocks `budget-exhausted` with counter `repairTotal`; `budget-override --counter repairTotal` routes it. |
-| AS-32 | An accepted review has a blocking `Fix route: amendment` finding | No code repair for it and no budget used. It becomes a `deferred` item of an agent-opened revision (`source: impl-review`) that stays a readiness gap. With `code` findings too, those get a normal review repair and the amendment opens after it; with only `amendment` findings the run opens an amendment. |
-| AS-33 | PR #1 bug 2: a revision on a ready PR has one plan-compatible item and one that contradicts the plan | R1 fixes the first and defers the second; the amendment opens at once with a blocking question. After the answer, `cp start plan --amend`, I2 (amend), `cp decision` showing old and new rule, changed ACs and diff, `cp approve amendment`: `handoff-r2` frozen with `amended-by`, P1 and P2 carried, an R step for the item, verify, publish to the same PR, a re-review against the amended snapshot, ready. |
-| AS-34 | An amendment changes Exclusions, removes a checkpointed phase, changes a section it did not declare, or `cp-plan` reports `needs-replan` | I2 refuses it (`amendment-refused`): the plan pin is cleared, the full replanning route applies, the items stay `deferred`. |
-| AS-35 | An amendment is rejected | The items stay `deferred` (readiness waits) and the run is back in planning; `cp revise --drop` of every item cancels the amendment, withdraws its questions and returns the run. |
-| AS-36 | An amendment adds a phase and a scope glob | The new phase runs first as `P<n>`, the amended phase's checkpoint carries, then the R step opens. |
-| AS-37 | The session ends after the amendment approval is recorded and before (or part-way through) the freeze | `cp resume` completes it by the recorded hashes; no second approval record and no second freeze. |
+| ID | Scenario | Given | When | Then | Stage |
+| --- | --- | --- | --- | --- | --- |
+| AS-v2-1 | Plan an MVP, greenfield, end to end | A repository with no documents and a configured tracker (or files) | The user asks to plan the MVP and accepts the vision, the release, the NFRs, the tech documents and the backlog list in turn, then confirms the freeze | `state.json` reaches `frozen` with every document `accepted`. Draft tickets exist in the tracker (or `backlog/mvp/`), each with a `published[]` entry. One local commit with trailer `CP-Freeze: mvp` exists and nothing was pushed. | S04 |
+| AS-v2-2 | Brownfield reverse | An existing codebase with some docs and an existing tracker | The user asks to plan the next release | `stack.md`, `architecture.md`, `nfr.md` and a `prd.md` draft exist with a cited evidence path or ticket per inferred statement. Gaps are asked one question at a time with a recommended answer, then release planning continues. | S04 |
+| AS-v2-3 | Groom a batch | Five draft tickets of one epic | The user asks to groom the epic and answers "1–4 ok, 5 needs X" and then confirms 5 | Tickets 1–4 have readiness records bound to the content hash shown. Ticket 5 is ready only after its confirmation. One `CP-Ready` commit per confirmation. Nothing was pushed. | S05 |
+| AS-v2-4 | Run from a ready ticket with no re-approval | A ready ticket whose content is unchanged and whose dependencies are `done` | `cp new --ticket` and `cp advance` run | The run reaches `entry` with no human decision. `handoff/requirements.md` equals the readiness snapshot. The ticket status is in-progress. | S06 |
+| AS-v2-5 | The ticket was edited after ready | A ready ticket edited in the tracker | A run starts on it | `waiting / ready-changed` with a `requirements` decision showing the diff against the snapshot. Approval writes a new readiness record and freezes. Rejection routes to grooming. | S06 |
+| AS-v2-6 | An ad-hoc bug becomes a ticket, then a run | The user asks for "fix the cart rounding bug" and no ticket exists | `cp-run` hands off to `cp-groom --new` | A ticket exists in `unplanned` (or its epic), is groomed, is confirmed ready, and a run starts on it. | S05, S06 |
+| AS-v2-7 | A doc change during planning is approved and lands in the PR | `cp-plan` finds the release scope must change | It writes `D1`, and the user approves | The run waits in `doc-change-pending`, then applies the patch to the worktree only. `pins.docs` moves, the next checkpoint commit carries the document, and the PR contains it. A rejection leaves the documents untouched. | S06 |
+| AS-v2-8 | Two independent tickets run in parallel, and a dependent one is refused | Tickets A and B are independent, C depends on A, and `parallel.max_active_runs` is 3 | A and B run at once, and a run is requested for C while A is active | A and B each reach `ready-for-human-approval` with no state corruption and distinct QA ports. C is refused with `dependency-active`. | S08 |
+| AS-v2-9 | A Linear status sync fails, then is retried | A run at `cp ready` and Linear unreachable | The PR is marked ready | The transition succeeds. `TRACKER_SYNC_PENDING` is recorded and `cp status` says "tracker sync pending". The next runner command completes the sync and the state becomes In Review. | S07 |
+| AS-v2-10 | Migrating a v1 repository | A repository on `cp-workflow@1` with a PRD, a roadmap and one open run | `cp migrate plan` runs, then after the run closes, `apply` | The plan refuses and lists the open run. After closing, the migrator produces `prd.md`, `nfr.md`, a release document with epics, draft tickets and `tech/stack.md`, archives the v1 files in `context/.v1-archive/`, and the documents pass `cp docs check` (TODOs allowed). | S11 |
+| AS-v2-11 | A standalone skill opens its own attempt | `cp-plan` invoked without `cp-run` | The skill begins | `cp attempt` opens the attempt (or reuses the open one), and the skill's handoff is gated by `cp advance`. A step the stage doesn't allow is rejected. | S01 |
+| AS-v2-12 | No `SKILL.md` instructs the agent to show a command | Every installed skill | The skill test suite runs | No `SKILL.md` tells the agent to show or ask the user to run a command, except the single setup line and the operator action for a tracker login. | S01, S09 |
 
 ## 11 · Decisions
+
+The v1 decisions carry forward unchanged (copied from [contracts-v1.md §11](contracts-v1.md#11--decisions)).
 
 - **D-1 (decided 2026-11-24):** Change folders are committed on the PR branch, except logs and screenshots. The runner mirrors them in. Code evidence binds to the code tree hash, and CI binds to the exact final head. See §3.1.
 - **D-2 (decided 2026-11-24):** There are no roles. Any human approver can approve any subject. The runner checks only that the approval came from `cp approve` and cites the exact revisions. See §4.
@@ -510,3 +554,14 @@ The pilots and the runner test fixtures demonstrate these scenarios. "Pass" mean
 - **D-8 (approved 2026-11-26/27):** the discovery amendments are applied: the cp-shape trigger (§2), the discovery and requirements layout and the `title` rule (§3), the requirements and shape-notes frontmatter, the ledger rules and the discovery blocker codes (§4, §4.2), the shaping routes (§6), retiring work after implementation (§6.1), and discovery resume (§8). After a planning return (AS-17), discovery goes through cp-shape before cp-ticket.
 - **D-10 (decided 2026-12-04; `cp revise`, checkpoint carry-forward, streak budgets and plan amendments implemented):** Feedback on an open PR stays in the same run. `cp revise` records it from `pr-checks` or `ready-for-human-approval` (a ready PR goes back to draft) and opens a `fix-feedback` repair that uses no budget. Open feedback items are a readiness gap until a fresh review verifies them or a human drops them. A fix that contradicts the approved plan or an AC is approved in place as a plan amendment. Step checkpoints carry forward across an approved plan revision when the step keeps its ID. Repair budgets count consecutive failures at one gate, with a backstop of 8 autonomous repairs per approved plan revision. `cp-impl-review` runs a fourth, counterexample pass and tags each blocking finding `Fix route: code | amendment`; amendment findings are recorded as deferred feedback items. Plan amendments (phase 2): a deferred item opens `run.amendment`, asks its product question at once, and `cp-plan --amend` drafts `amendments/A<n>.json`; I2 refuses what is not a small, declared change and the full route applies; `cp approve <id> amendment` re-pins the plan (and the requirements when ACs change, with no retire), carries the checkpoints and opens one R step. No fresh plan review by default (`amendments.review: none | fresh` in the profile). Carry-forward only within planning. See [revise-and-amend-plan.md](revise-and-amend-plan.md).
 - **D-11 (decided 2026-12-07):** Human decisions no longer record a name. `cp approve --approver`, `cp decide --by`, `cp answer --by`, `cp qa --manual --by`, `cp revise --by` and `cp retire --by` are accepted and ignored; `approver`, `by` and `answeredBy` stay optional in the schemas so existing records validate; Git history is the trace. The human/agent distinction remains: `cp revise --agent` (legacy `--by agent`) marks an agent-initiated revision (`initiatedBy: agent`), while `--drop` and clearing `budget-exhausted` stay human-only (D-3). `source` and `relay` stay on approval records. The blocker `owner: approver` is a role label and stays. Compatible with `cp-workflow@1` (0.4.0).
+
+The v2 decisions (the log lives in [requirements.md](v2/requirements.md#decisions-log)):
+
+- **V2-D1 (2026-12-08):** Planning is conversational without runner gates (R-2). Delivery keeps the runner.
+- **V2-D2 (2026-12-08):** The tracker is the source of truth for tickets. Readiness approvals and planning state stay in the repository.
+- **V2-D3 (2026-12-08):** In file mode, ticket status is derived from readiness records plus run state, never written by runs.
+- **V2-D4 (2026-12-08):** Version `0.6.0`, `cp-workflow@2`. Runs on `cp-workflow@1` are not resumable by the v2 runner.
+- **V2-D5 (2026-12-08, confirmed by the maintainer 2026-12-08):** Freezing a planning package and confirming a ticket as ready each make a **local commit** of the documents and readiness records, and never push. A push happens only on the user's explicit request. See §3.
+- **V2-D6 (S00):** The freeze and ready commits use explicit pathspecs and the trailers `CP-Freeze: <release>` and `CP-Ready: <ticket>` so that recovery can adopt them (§3, §8).
+- **V2-D7 (S00):** A document change is two files, `D<n>.md` (validated frontmatter plus the old → new text) and `D<n>.patch`, as in the architecture. No separate JSON file exists (§4.9).
+- **V2-D8 (S00):** `run.json` for `cp-workflow@2` has `schemaVersion: 2`. Tracker sync state is derived from events and is not stored in `run.json` (§3).

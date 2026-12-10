@@ -323,7 +323,7 @@ export function listAdrs(root) {
 /** `.md` files in the ADR directory that do not match ADR-nnnn-<slug>.md. */
 export function strayAdrFiles(root) {
   const dir = join(root, DOC_PATHS.adrDir);
-  return existsSync(dir) ? readdirSync(dir).filter((f) => f.endsWith(".md") && !/^ADR-\d{4}-.+\.md$/.test(f)).sort() : [];
+  return existsSync(dir) ? readdirSync(dir).filter((f) => f.endsWith(".md") && f !== "README.md" && !/^ADR-\d{4}-.+\.md$/.test(f)).sort() : [];
 }
 
 /** Is there a cycle among the `blocks` edges? Returns one cycle as a list of IDs (first = last), or null. */

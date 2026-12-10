@@ -18,6 +18,7 @@ import { cmdDocsCheck } from "../lib/commands/docs.mjs";
 import { cmdTicket, cmdTracker } from "../lib/commands/ticket.mjs";
 import { cmdDocChange } from "../lib/commands/doc-change.mjs";
 import { cmdPlanState } from "../lib/commands/plan-state.mjs";
+import { cmdMigrate } from "../lib/commands/migrate.mjs";
 import { cmdNext, cmdNextProject, cmdAdvance, cmdAttempt, decorate } from "../lib/commands/advance.mjs";
 
 const BOOLEAN = new Set(["reject", "manual", "abandon", "clear", "json", "help", "amend", "dry-run", "agent", "open", "sample", "blocking", "withdraw", "resume", "ad-hoc", "allow-downgrade"]);
@@ -59,6 +60,8 @@ const USAGE = `cp ${RUNNER_VERSION} — gate runner for cp-workflow@2
                                          --archive then moves context/backlog/ to context/backlog/.moved/)
   cp upgrade [--from <path or git-url[@tag]>] [--dry-run] [--allow-downgrade]
                                          fetch a newer harness, report the changelog, install runner and skills, roll back on failure
+  cp migrate plan [--release <id>] [--kind poc|mvp|release] [--out <file>]   read-only: what a v1 repository becomes (refuses while a v1 run is open)
+  cp migrate apply --plan <file>         write the v2 layout from the plan; the v1 files move to context/.v1-archive/
   cp plan-state show|init|set-stage|accept|question|answer|freeze <release> …   planning state, document acceptance and the package freeze
   cp next [<id>]                         the one action the run waits on (skill, decision, wait, operator, done);
                                          without an ID: the project-level next action (setup, tracker, planning, tickets, runs)
@@ -115,6 +118,7 @@ async function dispatch(cmd, pos, opts) {
     case "tracker": return cmdTracker(root, pos[0], opts);
     case "upgrade": return cmdUpgrade(root, opts);
     case "plan-state": return cmdPlanState(root, pos[0], pos.slice(1), opts);
+    case "migrate": return cmdMigrate(root, pos[0], opts);
     case "new": return withProjectLock(root, "runs", () => cmdNew(root, opts));
     case "next": return id === undefined ? cmdNextProject(root) : locked(cmdNext);
     case "advance": return locked(cmdAdvance);
@@ -200,7 +204,7 @@ async function main() {
   let state = {};
   try {
     const stateId = cmd === "new" ? out.changeId : cmd === "doc-change" && opts.run && opts.run !== true ? opts.run : pos[0];
-    if (cmd !== "ui" && stateId && cmd !== "ticket" && cmd !== "plan-state" && cmd !== "docs" && cmd !== "tracker" && cmd !== "upgrade") {
+    if (cmd !== "ui" && stateId && cmd !== "ticket" && cmd !== "plan-state" && cmd !== "docs" && cmd !== "tracker" && cmd !== "upgrade" && cmd !== "migrate") {
       const ctx = new RunCtx(primaryRoot(), stateId);
       if (ctx.exists()) {
         ctx.load(); state = { stage: ctx.run.stage, status: ctx.run.status };

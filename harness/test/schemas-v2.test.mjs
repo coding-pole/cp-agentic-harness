@@ -1,4 +1,4 @@
-// S00: v2 schemas validate their fixtures, and docs/contracts-v2.md stays consistent with
+// S00: v2 schemas validate their fixtures, and docs/contracts.md stays consistent with
 // docs/v2/architecture.md and with the unchanged v1 transition rows.
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -76,10 +76,10 @@ for (const [schema, { dir, invalid }] of Object.entries(CASES)) {
   }
 }
 
-// ---- contracts-v2.md against architecture.md and contracts.md
+// ---- contracts.md (v2) against architecture.md and contracts-v1.md
 
-const v2 = read(join(DOCS, "contracts-v2.md"));
-const v1 = read(join(DOCS, "contracts.md"));
+const v2 = read(join(DOCS, "contracts.md"));
+const v1 = read(join(DOCS, "contracts-v1.md"));
 const arch = read(join(DOCS, "v2", "architecture.md"));
 
 const cells = (line) => line.replace(/^\|\s*/, "").replace(/\s*\|\s*$/, "").split(/\s*\|\s*/);
