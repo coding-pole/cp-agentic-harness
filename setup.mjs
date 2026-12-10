@@ -1,16 +1,19 @@
 #!/usr/bin/env node
 // Set up the cp harness in a target repository, for one or more coding agents:
 //   1. vendor the runner into <repo>/.cp/harness/ (harness/install.mjs),
-//   2. install the cp-* skills into each agent's project skills directory,
+//   2. install the cp-* skills (with the shared references) into each agent's project skills directory,
+//   3. keep context/tracker-cache/ out of git,
+// and print one next step: open the agent and say "set up the harness" (everything else happens in the conversation, cp-setup).
 //
 // Usage: node setup.mjs <target-repo> [--agent <name>[,<name>...] | --agent all] [--link] [--force]
 //                       [--skills-dir <path>] [--list-agents]
 // Without --agent, agents are detected from the files already in the target repository.
-import { existsSync, readFileSync, readdirSync, cpSync, rmSync, mkdirSync, symlinkSync, lstatSync, statSync, readlinkSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, cpSync, rmSync, mkdirSync, symlinkSync, lstatSync, statSync, readlinkSync, appendFileSync } from "node:fs";
 import { join, dirname, resolve, relative, basename, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
+import { RUNNER_VERSION } from "./harness/lib/state.mjs";
 
 const SRC = dirname(fileURLToPath(import.meta.url));
 const SKILLS_SRC = join(SRC, "skills");
@@ -204,18 +207,20 @@ function main() {
     dirs.set(d, [...(dirs.get(d) || []), "custom"]);
   }
 
-  // 1. Runner. install.mjs owns the version check and the profile template.
+  // 1. Runner. install.mjs owns the version check and the profile template; its detail output is not shown (the block below says what matters).
   const installArgs = [join(SRC, "harness", "install.mjs"), top];
   if (opts.force) installArgs.push("--force");
+  let installOut = "";
   try {
-    process.stdout.write(execFileSync(process.execPath, installArgs, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }));
+    installOut = execFileSync(process.execPath, installArgs, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
   } catch (e) {
     fail(String(e.stderr || e.message).replace(/^install: /, "").trim());
   }
+  const note = installOut.match(/\n {2}note:[\s\S]*$/)?.[0] ?? "";
 
   // 2. Skills, once per distinct directory.
   let conflicts = false;
-  process.stdout.write("\nskills:\n");
+  process.stdout.write(`cp harness ${RUNNER_VERSION} is set up in ${top}\n  runner: .cp/harness\n  skills:\n`);
   for (const [d, labels] of dirs) {
     const r = installSkills(top, d, opts);
     const parts = [
@@ -223,19 +228,28 @@ function main() {
       r.updated.length && `${r.updated.length} updated`,
       r.unchanged.length && `${r.unchanged.length} unchanged`,
     ].filter(Boolean);
-    process.stdout.write(`  ${r.dir}/ (${labels.join(", ")}): ${parts.join(", ") || "nothing to do"}${opts.link ? " [symlinked]" : ""}\n`);
+    process.stdout.write(`    ${r.dir}/ (${labels.join(", ")}): ${parts.join(", ") || "nothing to do"}${opts.link ? " [symlinked]" : ""}\n`);
     if (r.conflicts.length) {
       conflicts = true;
-      process.stdout.write(`    left ${r.conflicts.join(", ")} as is: they differ from this checkout (local edits or another install mode); re-run with --force to replace them\n`);
+      process.stdout.write(`      left ${r.conflicts.join(", ")} as is: they differ from this checkout (local edits or another install mode); re-run with --force to replace them\n`);
     }
   }
 
-  process.stdout.write(`
-next:
-  review and commit .cp/ and the skills directories${opts.link ? " (symlinked skills point into this checkout; do not commit them)" : ""}
-  start a change in your agent with the cp-run skill: "cp-run implement <ticket, spec or idea>" (or "cp-run continue <change-id>")
-`);
-  if (conflicts) process.exit(3);
+  // 3. Generated tracker data is never committed.
+  const ignore = join(top, ".gitignore");
+  const ignored = existsSync(ignore) ? readFileSync(ignore, "utf8").split(/\r?\n/).map((l) => l.trim()) : [];
+  if (!ignored.some((l) => l === "context/tracker-cache/" || l === "/context/tracker-cache/" || l === "context/tracker-cache")) {
+    const text = existsSync(ignore) ? readFileSync(ignore, "utf8") : "";
+    appendFileSync(ignore, `${text && !text.endsWith("\n") ? "\n" : ""}context/tracker-cache/\n`);
+  }
+
+  if (note) process.stdout.write(`${note.replace(/\n+$/, "")}\n`);
+  // Exactly one next-step line. After a conflict the one useful step is the re-run.
+  if (conflicts) {
+    process.stdout.write("Some skills differ from this checkout. Re-run with --force to replace them.\n");
+    process.exit(3);
+  }
+  process.stdout.write("Open your agent here and say: set up the harness\n");
 }
 
 main();

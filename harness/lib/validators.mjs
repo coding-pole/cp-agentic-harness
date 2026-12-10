@@ -20,7 +20,8 @@ export function validateProfileText(text) {
     return { profile: null, hash: revisionHash(text), errors: [`yaml: ${e.message}`] };
   }
   if (!profile || typeof profile !== "object") return { profile: null, hash: revisionHash(text), errors: ["profile is empty"] };
-  errors.push(...validate("repository-profile", profile));
+  // The schema follows schema_version: 2 -> the v2 schema; anything else is judged by the v1 schema (which rejects an unknown version).
+  errors.push(...validate(profile.schema_version === 2 ? "repository-profile-v2" : "repository-profile", profile));
   const ci = profile.ci || {};
   if (ci.provider === "none") {
     if ((ci.required_checks || []).length) errors.push("$.ci.required_checks must be empty when provider is none");

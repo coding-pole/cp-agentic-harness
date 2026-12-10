@@ -27,8 +27,36 @@ function openBrowser(url) {
   }
 }
 
+/**
+ * Start the server in a detached child process, wait until it reports its address, print { url, pid } and return. The child keeps
+ * running after this process exits (the agent stops it by its pid).
+ */
+async function startInBackground(opts) {
+  const args = [process.argv[1], "ui", "--json"];
+  if (opts.port !== undefined) args.push("--port", String(opts.port));
+  if (opts.open) args.push("--open");
+  if (opts.sample) args.push("--sample");
+  const child = spawn(process.execPath, args, { detached: true, stdio: ["ignore", "pipe", "pipe"], cwd: process.cwd() });
+  let out = "", err = "";
+  const line = await new Promise((resolve, reject) => {
+    const timer = setTimeout(() => { child.kill(); reject(new Error(`the UI did not start in time: ${err.trim()}`)); }, 20000);
+    child.stderr.on("data", (c) => { err += c; });
+    child.stdout.on("data", (c) => {
+      out += c;
+      const l = out.split("\n").find((x) => x.startsWith("{"));
+      if (l) { clearTimeout(timer); resolve(l); }
+    });
+    child.once("close", (code) => { clearTimeout(timer); reject(new Error(`the UI exited with ${code}: ${err.trim()}`)); });
+  });
+  child.stdout.destroy(); child.stderr.destroy();
+  child.unref();
+  process.stdout.write(JSON.stringify({ ...JSON.parse(line), background: true }) + "\n");
+  process.exit(0);
+}
+
 /** Starts the server and returns once it is listening; the open server keeps the process alive. */
 export async function cmdUi(opts) {
+  if (opts.background) return startInBackground(opts);
   const port = parsePort(opts.port);
   let root, initialWorktreeId = null, sampleDir = null;
   if (opts.sample) {
@@ -54,7 +82,8 @@ export async function cmdUi(opts) {
     }
   } catch (e) { cleanup(); throw e; }
   if (sampleDir) process.stderr.write(`Sample project in ${sampleDir} (removed on exit).\n`);
-  process.stdout.write(`Harness UI for ${basename(root)}: ${server.url} (Ctrl+C to stop)\n`);
+  if (opts.json) process.stdout.write(JSON.stringify({ url: server.url, pid: process.pid }) + "\n");
+  else process.stdout.write(`Harness UI for ${basename(root)}: ${server.url} (Ctrl+C to stop)\n`);
   if (opts.open) openBrowser(server.url);
   let stopping = false;
   const stop = async () => {

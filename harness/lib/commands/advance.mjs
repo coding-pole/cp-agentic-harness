@@ -9,16 +9,20 @@
 import { existsSync, statSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { CpError, reject, sha7 } from "../util.mjs";
-import { assertEnabled } from "../state.mjs";
+import { assertEnabled, RunCtx } from "../state.mjs";
 import { parsePlanPhases } from "../markdown.mjs";
-import { codeTree, loadProfile, nextPlanStep, planText, uiQaAcs, result, openBlockingQuestions } from "./common.mjs";
+import { codeTree, loadProfile, nextPlanStep, planText, uiQaAcs, result, openBlockingQuestions, PROFILE_PATH } from "./common.mjs";
+import { validateProfileText } from "../validators.mjs";
+import { validate } from "../schema.mjs";
+import { getTracker, loadProfileSettings } from "../tracker/index.mjs";
+import { trackerDown } from "../tracker/exec.mjs";
 import { gateIntake, gateEntry, needsRetire, reopenIntake } from "./intake.mjs";
 import { STEPS, cmdStart, cmdGateSkill, ticketEditedSinceApproval } from "./steps.mjs";
 import { cmdVerify, cmdPublish, cmdCi, cmdReady, cmdQaEnv, acceptedReviewEvents, acceptedQaEvents } from "./pr.mjs";
 import { cmdResume } from "./resume.mjs";
 import { pendingDecision } from "./decision.mjs";
 import { legacyCarryPending } from "./amend.mjs";
-import { STEP_ALIASES } from "./onboard.mjs";
+import { STEP_ALIASES, isTemplateProfile } from "./onboard.mjs";
 import { retryPending, pendingSyncs, PENDING_SAY } from "../tracker/sync.mjs";
 
 const MAX_ITERATIONS = 20;
@@ -337,6 +341,81 @@ export function cmdNext(ctx) {
   // A runner-owned step is not a stop point: say so, and the agent calls advance.
   if (!plan.action) return { action: withSyncState(waitAction("runner-step", `The runner will ${OP_TEXT[plan.op]} when the work continues.`, 0), pending) };
   return { action: withSyncState(plan.action, pending) };
+}
+
+// ---------------------------------------------------------------- cp next with no change ID
+
+const listDirs = (dir) => (existsSync(dir) ? readdirSync(dir).filter((n) => statSync(join(dir, n)).isDirectory()).sort() : []);
+
+/** Releases whose planning has started and is not frozen yet. */
+function planningInProgress(root) {
+  const out = [];
+  for (const rel of listDirs(join(root, "context", "planning"))) {
+    try {
+      const st = JSON.parse(readFileSync(join(root, "context", "planning", rel, "state.json"), "utf8"));
+      if (st.stage && st.stage !== "frozen") out.push({ release: rel, stage: st.stage });
+    } catch { /* a missing or unreadable planning state is not "in progress" */ }
+  }
+  return out;
+}
+
+/** Runs that are not closed and can be loaded by this runner. */
+function openRuns(root) {
+  const out = [];
+  for (const id of listDirs(join(root, "context", "changes"))) {
+    try { const ctx = new RunCtx(root, id).load(); if (ctx.run.stage !== "closed") out.push(ctx); } catch { /* an older or unreadable run is not this command's business */ }
+  }
+  return out;
+}
+
+const setupOffer = (code, say) => operatorAction(code, say, "cp-setup");
+
+/**
+ * The project-level next action, for a conversation that has no change yet ("what's next?"): setup first, then the tracker, planning
+ * in progress, ready tickets and drafts, and last the open runs. Read-only. The same action shapes as cp next <id>.
+ */
+export function cmdNextProject(root) {
+  const profilePath = join(root, PROFILE_PATH);
+  if (!existsSync(profilePath)) return { action: setupOffer("setup-required", "This repository has not been set up for the harness yet. Setting it up writes the repository profile and connects the ticket tracker, so the user decides first.") };
+  const v = validateProfileText(readFileSync(profilePath, "utf8"));
+  if (isTemplateProfile(v.profile)) return { action: setupOffer("setup-required", "This repository has only the harness template, not a repository profile. Setting it up writes the real one, so the user decides first.") };
+  if (v.errors.length) return { action: setupOffer("profile-invalid", plain(`The repository profile is not valid (${v.errors[0]}). Setting it up again repairs it, so the user decides first.`)) };
+
+  let tickets;
+  try {
+    const tracker = getTracker(loadProfileSettings(root), root);
+    tracker.ping();
+    tickets = tracker.listTickets();
+  } catch (e) {
+    if (!(e instanceof CpError)) throw e;
+    if (e.code === "tracker-auth") return { action: operatorAction("tracker-auth", plain(e.extra?.say || OPERATOR_TEXT["tracker-auth"])) };
+    if (trackerDown(e)) return { action: waitAction("tracker-unreachable", "The ticket tracker is not answering. Try again in about a minute.") };
+    return { action: setupOffer("tracker-invalid", plain(`The ticket tracker is not set up correctly (${e.message}). Setting it up again repairs it, so the user decides first.`)) };
+  }
+
+  const runs = openRuns(root);
+  const alsoRuns = runs.length ? ` Also in progress: ${runs.map((c) => c.id).join(", ")}.` : "";
+  const planning = planningInProgress(root);
+  if (planning.length) {
+    const p = planning[0];
+    return { action: { kind: "skill", say: `Planning of the ${p.release} release is in progress (stage ${p.stage}). Continue it.${alsoRuns}`, skill: "cp-product", step: "plan", mode: "continue", fresh: false } };
+  }
+  // A ticket a run already works on is not offered again.
+  const taken = new Set(runs.map((c) => c.run.source?.ref));
+  tickets = tickets.filter((t) => !taken.has(t.ref));
+  const ready = tickets.filter((t) => t.status === "ready");
+  if (ready.length) {
+    const names = ready.slice(0, 5).map((t) => t.key).join(", ");
+    return { action: { kind: "skill", say: `${ready.length} ticket(s) are ready to implement: ${names}${ready.length > 5 ? ", and more" : ""}. Pick one to start.${alsoRuns}`, skill: "cp-run", step: "start", mode: "ticket", fresh: false } };
+  }
+  const drafts = tickets.filter((t) => t.status === "draft");
+  if (drafts.length) return { action: { kind: "skill", say: `${drafts.length} ticket(s) are drafts and not ready yet. Groom them to make them ready.${alsoRuns}`, skill: "cp-groom", step: "groom", mode: "backlog", fresh: false } };
+  if (runs.length) {
+    const ctx = runs[0];
+    const a = cmdNext(ctx).action;
+    return { action: { ...a, say: `Change ${ctx.id}: ${a.say}${runs.length > 1 ? ` Also in progress: ${runs.slice(1).map((c) => c.id).join(", ")}.` : ""}` } };
+  }
+  return { action: { kind: "done", say: "The harness is set up and nothing is waiting. The user can plan a release or ask for a change." } };
 }
 
 // ---------------------------------------------------------------- cp advance

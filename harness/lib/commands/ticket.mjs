@@ -1,4 +1,4 @@
-// cp ticket create|update|show|list|check|ready, and cp tracker status|test. Project-level (no change ID).
+// cp ticket create|update|show|list|check|ready, and cp tracker status|test|setup-labels|migrate. Project-level (no change ID).
 import { existsSync, readFileSync } from "node:fs";
 import { relative } from "node:path";
 import { CpError, reject, usage } from "../util.mjs";
@@ -9,6 +9,7 @@ import { getTracker, loadProfileSettings } from "../tracker/index.mjs";
 import { trackerDown } from "../tracker/exec.mjs";
 import { retryProjectSyncs, syncTicketStatus, trackedWrite, withProjectLock, writeTrackerCache } from "../tracker/sync.mjs";
 import { approvedChangePaths } from "./doc-change.mjs";
+import { cmdMigrate } from "./migrate-backlog.mjs";
 import { previousFrom, readRecord, readinessPaths, readinessState, refKey, writeRecord } from "../readiness.mjs";
 
 const need = (v, what) => { if (v === undefined || v === true || v === "") throw usage(what); return String(v); };
@@ -229,8 +230,9 @@ export function validateStatusMap(settings) {
   return problems;
 }
 
-export function cmdTracker(root, sub) {
-  if (!["status", "test", "setup-labels"].includes(sub)) throw usage("cp tracker status|test|setup-labels");
+export function cmdTracker(root, sub, opts = {}) {
+  if (!["status", "test", "setup-labels", "migrate"].includes(sub)) throw usage("cp tracker status|test|setup-labels|migrate");
+  if (sub === "migrate") return cmdMigrate(root, opts);
   const { settings, tracker } = open(root);
   const kind = process.env.CP_TRACKER === "fake" ? "fake" : settings.tracker.kind;
   try {

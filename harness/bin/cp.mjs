@@ -13,13 +13,14 @@ import { cmdDecision, cmdDecide } from "../lib/commands/decision.mjs";
 import { revisionLines } from "../lib/revision-summary.mjs";
 import { cmdRevise } from "../lib/commands/revise.mjs";
 import { cmdUi } from "../lib/commands/ui.mjs";
+import { cmdUpgrade } from "../lib/commands/upgrade.mjs";
 import { cmdDocsCheck } from "../lib/commands/docs.mjs";
 import { cmdTicket, cmdTracker } from "../lib/commands/ticket.mjs";
 import { cmdDocChange } from "../lib/commands/doc-change.mjs";
 import { cmdPlanState } from "../lib/commands/plan-state.mjs";
-import { cmdNext, cmdAdvance, cmdAttempt, decorate } from "../lib/commands/advance.mjs";
+import { cmdNext, cmdNextProject, cmdAdvance, cmdAttempt, decorate } from "../lib/commands/advance.mjs";
 
-const BOOLEAN = new Set(["reject", "manual", "abandon", "clear", "json", "help", "amend", "dry-run", "agent", "open", "sample", "blocking", "withdraw", "resume", "ad-hoc"]);
+const BOOLEAN = new Set(["reject", "manual", "abandon", "clear", "json", "help", "amend", "dry-run", "agent", "open", "sample", "blocking", "withdraw", "resume", "ad-hoc", "allow-downgrade"]);
 
 // Options that may repeat (a batch of --ref/--hash pairs for cp ticket ready); every other repeated option keeps its last value.
 const REPEATABLE = new Set(["ref", "hash"]);
@@ -53,8 +54,14 @@ const USAGE = `cp ${RUNNER_VERSION} — gate runner for cp-workflow@2
   cp doc-change propose --run <id> --from <file>   the same inside a run: written to the run's doc-changes/, decided with cp decide
   cp tracker status|test|setup-labels    backlog kind, reachability, counts per status (test = read-only round trip and status_map check;
                                          setup-labels creates the epic and cp:* labels on GitHub, idempotent)
+  cp tracker migrate --to github|linear [--dry-run] [--archive]
+                                         move the file backlog into the tracker the profile names (idempotent; readiness records kept;
+                                         --archive then moves context/backlog/ to context/backlog/.moved/)
+  cp upgrade [--from <path or git-url[@tag]>] [--dry-run] [--allow-downgrade]
+                                         fetch a newer harness, report the changelog, install runner and skills, roll back on failure
   cp plan-state show|init|set-stage|accept|question|answer|freeze <release> …   planning state, document acceptance and the package freeze
-  cp next <id>                           the one action the run waits on (skill, decision, wait, operator, done)
+  cp next [<id>]                         the one action the run waits on (skill, decision, wait, operator, done);
+                                         without an ID: the project-level next action (setup, tracker, planning, tickets, runs)
   cp advance <id>                        run every runner-owned step allowed now, then return the action it stopped at
   cp attempt <id> <step> [P<N>|R<n>]     a stage skill opens its own attempt (idempotent; same checks as cp start)
   cp status <id>                         cp hash <id> <path>
@@ -75,7 +82,9 @@ const USAGE = `cp ${RUNNER_VERSION} — gate runner for cp-workflow@2
                                          feedback on an open PR (pr-checks, ready-for-human-approval): same run, same PR, no budget used
   cp revise <id> --drop FB1.2[,…] --reason "<why>" [--dry-run]   a human drops a feedback item that will not be acted on
   cp retire <id> [--reason "…"]   (after a return to intake that followed implementation, §6.1)
-  cp ui [--port N] [--open] [--sample]   serve the read-only Harness UI (default port 4317; --sample serves a demo project)
+  cp ui [--port N] [--open] [--sample] [--json] [--background]
+                                         serve the read-only Harness UI (default port 4317; --sample serves a demo project;
+                                         --json prints {url, pid}; --background starts it detached, prints that and returns)
   cp close <id> [--abandon --reason "…"] cp disable [<id>] [--reason …]   cp enable [<id>]
 
 Exit codes: 0 pass · 10 wait · 11 return · 12 block · 13 reject · 2 usage · 1 error. Add --json for machine output.`;
@@ -103,10 +112,11 @@ async function dispatch(cmd, pos, opts) {
         return cmdDocChange(ctx.run.worktree.path, pos[0], pos.slice(1), opts, { dir: ctx.dir, id: ctx.id, ref: ctx.run.source.ref });
       });
     }
-    case "tracker": return cmdTracker(root, pos[0]);
+    case "tracker": return cmdTracker(root, pos[0], opts);
+    case "upgrade": return cmdUpgrade(root, opts);
     case "plan-state": return cmdPlanState(root, pos[0], pos.slice(1), opts);
     case "new": return withProjectLock(root, "runs", () => cmdNew(root, opts));
-    case "next": return locked(cmdNext);
+    case "next": return id === undefined ? cmdNextProject(root) : locked(cmdNext);
     case "advance": return locked(cmdAdvance);
     case "attempt": return locked((c) => cmdAttempt(c, pos[1], pos[2], opts));
     case "status": return cmdStatus(load());
@@ -190,7 +200,7 @@ async function main() {
   let state = {};
   try {
     const stateId = cmd === "new" ? out.changeId : cmd === "doc-change" && opts.run && opts.run !== true ? opts.run : pos[0];
-    if (cmd !== "ui" && stateId && cmd !== "ticket" && cmd !== "plan-state" && cmd !== "docs" && cmd !== "tracker") {
+    if (cmd !== "ui" && stateId && cmd !== "ticket" && cmd !== "plan-state" && cmd !== "docs" && cmd !== "tracker" && cmd !== "upgrade") {
       const ctx = new RunCtx(primaryRoot(), stateId);
       if (ctx.exists()) {
         ctx.load(); state = { stage: ctx.run.stage, status: ctx.run.status };

@@ -1,6 +1,6 @@
 ---
 name: cp-onboard
-description: Read a repository checkout and write .cp/repository-profile.yaml (Shared Contracts §9) plus an onboarding report, so a repository the harness has never seen can pass the entry gate (I1) through its own profile. Every command the profile proposes (bootstrap, full_check, targeted_test, lint, build, QA start) is run once and recorded; a command that fails is recorded as a gap in the report. Uncertain values become saved questions with a recommended answer, asked one at a time. Runs inside an open attempt of its step in stage `entry`, either for an existing repository (the entry gate blocked `onboarding-required`, or the profile drifted) or as the last step of the greenfield route (after cp-tech-stack-selector and cp-bootstrapper). Never commits, never pushes, never edits source. Writes one handoff per attempt and stops; the runner gates it, re-runs full_check itself, and on a pass lets the entry gate (I1) pass. Use when the operator says "cp-onboard", "onboard this repository", "write the repository profile" or "resume the onboarding". Not for choosing a stack (cp-tech-stack-selector), scaffolding (cp-bootstrapper) or planning (cp-plan).
+description: Read a repository checkout and write .cp/repository-profile.yaml (Shared Contracts §9) plus an onboarding report, so a repository the harness has never seen can pass the entry gate (I1) through its own profile. Every command the profile proposes (bootstrap, full_check, targeted_test, lint, build, QA start) is run once and recorded; a command that fails is recorded as a gap in the report. Uncertain values become saved questions with a recommended answer, asked one at a time. Runs inside an open attempt of its step in stage `entry`, either for an existing repository (the entry gate blocked `onboarding-required`, or the profile drifted) or as the last step of the greenfield route (after cp-tech-stack-selector and cp-bootstrapper). Also runs in setup mode, invoked by cp-setup with no change ID, where it writes a schema_version 2 profile (with the tracker, backlog, parallel and qa.port_range sections) and reports the detected commands. Never commits, never pushes, never edits source. Writes one handoff per attempt and stops; the runner gates it, re-runs full_check itself, and on a pass lets the entry gate (I1) pass. Use when the operator says "cp-onboard", "onboard this repository", "write the repository profile" or "resume the onboarding". Not for choosing a stack (cp-tech-stack-selector), scaffolding (cp-bootstrapper) or planning (cp-plan).
 argument-hint: "<change-id>"
 allowed-tools:
   - Read
@@ -39,6 +39,27 @@ Your first runner call is `cp attempt <id> onboard` (idempotent: when `cp-run` a
 - Never write to `context/archive/`.
 
 `<skill-dir>` is the directory this SKILL.md was loaded from. Run every command from the repository's primary checkout.
+
+## Setup mode (invoked by `cp-setup`)
+
+`cp-setup` invokes you with **no change ID**. Then there is no run, no attempt, no ledger and no handoff: don't call `cp attempt`, `cp advance` or `scripts/cp-onboard.mjs`, and don't write a report. Your job is the profile and a plain account of it:
+
+1. Read the repository as in §2 and decide each field with its evidence. Ask what is uncertain **in the conversation**, one question at a time, with `AskUserQuestion` (your recommended answer first). Never guess.
+2. Write `.cp/repository-profile.yaml` (the only file you may change), **without** the `template: true` line and with the real repository id, in the format of `references/profile-format.md` but with `schema_version: 2` and these extra sections:
+
+   ```yaml
+   schema_version: 2
+   tracker: { kind: files }                 # cp-setup changes it when the user picks GitHub or Linear
+   backlog: { unplanned_release: unplanned }
+   parallel: { max_active_runs: 1 }         # ask only when the user wants several changes at once
+   qa: { …, port_range: [4100, 4199] }      # only when the repository serves a UI: ask for a free range or use this default
+   ```
+
+   Use the defaults unless the user says otherwise, and tell the user which ones you used.
+3. Prove each command you propose by running it once yourself in the checkout (bootstrap, the full check, lint, build, one targeted test). A command that fails is a finding to report, not something to repair in the repository. If a command rewrote a tracked file, `git restore` it and say so.
+4. Return to `cp-setup` with: the detected commands, which ones passed, the gaps, and the defaults you used. `cp-setup` confirms them with the user. The first change's entry gate verifies the profile again; nothing under `.cp/` other than the profile is written.
+
+Everything below is the attempt-based mode (a change ID, from `cp-run` or an operator action). It writes the profile the same way as setup mode: `schema_version: 2` with the extra sections above (keeping the values already in an existing profile). A profile that is already `schema_version: 1` stays valid, but write version 2 when you rewrite it.
 
 ## 1 · Inspect
 
