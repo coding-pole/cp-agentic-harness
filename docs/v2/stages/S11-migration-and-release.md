@@ -104,6 +104,7 @@ Existing v1 repositories can move to v2 in a conversation. The repository's docs
 - S11-AC-5: every stage S00 to S10 is `done` with a Completion record (checked at the end of phase A); the V2-D decisions are in requirements.md (V2-D26 added). S11 stays `in-progress` until phases B and C.
 - S11-AC-6: the full `npm test` result is in the orchestrator report. A clean-clone run happens in phase C.
 - S11-AC-3: **pending (pilots).** `docs/v2/pilots.md` is the skeleton with the report fields.
+- Fix round (migrate): the v1 profile copy is archived before the profile is overwritten (repeatable after a crash); `apply` refuses a plan whose source paths, epic IDs or slice keys leave the fixed v1 locations (`plan-invalid`); a slice ID that appears twice is warned about and kept once. Three tests in `harness/test/migrate.test.mjs`.
 
 **Deliverables**
 

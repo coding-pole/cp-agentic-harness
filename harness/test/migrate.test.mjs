@@ -3,7 +3,7 @@
 // v1-name scan in ac7.test.mjs.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { execFileSync, spawnSync } from "node:child_process";
@@ -621,5 +621,57 @@ test("S11-AC-1: the migrated package goes through acceptance and the freeze, whi
     assert.deepEqual(f.out.published.map((x) => x.ref), ["files:MVP-001", "files:MVP-002", "files:MVP-003"]);
     assert.match(execFileSync("git", ["log", "-1", "--format=%B"], { cwd: dir, encoding: "utf8" }), /CP-Freeze: mvp/);
     assert.equal(readdirSync(join(dir, "context/backlog/mvp")).filter((x) => x.endsWith(".md")).length, 3);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("F1: the v1 profile is archived before the profile is overwritten, so a crash at the profile write still ends archived after a re-run", { skip: process.getuid?.() === 0 }, () => {
+  const dir = greenfield();
+  try {
+    const plan = planOf(dir);
+    // the profile write fails (read-only .cp), as a crash at that step would
+    chmodSync(join(dir, ".cp"), 0o555);
+    const first = applyPlan(dir, plan);
+    chmodSync(join(dir, ".cp"), 0o755);
+    assert.notEqual(first.status, 0, "the profile write should have failed");
+    assert.equal(read(dir, "context/.v1-archive/repository-profile.v1.yaml"), PROFILE_V1);
+    assert.match(read(dir, ".cp/repository-profile.yaml"), /schema_version: 1/);
+    const again = applyPlan(dir, plan);
+    assert.equal(again.status, 0, again.stdout + again.stderr);
+    assert.equal(read(dir, "context/.v1-archive/repository-profile.v1.yaml"), PROFILE_V1);
+    assert.match(read(dir, ".cp/repository-profile.yaml"), /schema_version: 2/);
+  } finally { try { chmodSync(join(dir, ".cp"), 0o755); } catch { /* gone */ } rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("F2: a plan whose source path or epic leaves the fixed v1 locations is refused and writes nothing", () => {
+  const dir = greenfield();
+  try {
+    const plan = planOf(dir);
+    const before = tree(dir);
+    for (const [mut, text] of [
+      [(p) => { p.sources.prd.path = "../out.md"; }, /sources\.prd\.path must be/],
+      [(p) => { p.sources.stack.path = "context/foundation/../../x.md"; }, /sources\.stack\.path must be/],
+      [(p) => { p.tickets[0].epic = "../../evil"; }, /not an epic ID/],
+      [(p) => { p.tickets[0].key = "../k"; }, /not a slice ID/],
+    ]) {
+      const bad = structuredClone(plan);
+      mut(bad);
+      const r = applyPlan(dir, bad);
+      assert.equal(r.out.code, "plan-invalid");
+      assert.ok(r.out.reasons.some((x) => text.test(x)), r.out.reasons.join("|"));
+      assert.deepEqual(tree(dir), before);
+    }
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("F3: a slice ID that appears twice is warned about and kept once, so the plan and the apply agree", () => {
+  const dup = GREEN_ROADMAP.replace("### M-1/S-2:", "### M-1/S-1: Duplicate slice\n- Status: planned\n\n### M-1/S-2:");
+  const dir = repo({ [`context/foundation/${V1.prd}`]: GREEN_PRD, [`context/foundation/${V1.roadmap}`]: dup });
+  try {
+    const plan = planOf(dir);
+    assert.ok(plan.warnings.some((w) => /M-1\/S-1 appears more than once/.test(w)), plan.warnings.join("|"));
+    assert.equal(plan.tickets.filter((t) => t.key === "M-1/S-1").length + plan.history.filter((h) => h.key === "M-1/S-1").length, 1);
+    const r = applyPlan(dir, plan);
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    assert.equal(r.out.tickets.length, plan.tickets.length);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });

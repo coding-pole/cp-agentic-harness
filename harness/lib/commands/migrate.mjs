@@ -253,6 +253,15 @@ function buildPlan(root, opts) {
 
   // Roadmap: milestones are epics, planned and in-progress slices are draft tickets, done slices are the release history.
   const epics = road.milestones.map((m, i) => ({ id: m.id.replace(/^M-/, "E-"), title: m.title, outcome: m.outcome || "TODO: state the outcome of this epic.", order: i + 1, milestone: m.id, dependsOn: [] }));
+  // A slice ID that appears twice keeps its first occurrence; the later one is reported and left out.
+  const firstSeen = new Set();
+  for (const m of road.milestones) {
+    m.slices = m.slices.filter((s) => {
+      if (!firstSeen.has(s.id)) { firstSeen.add(s.id); return true; }
+      warnings.push(`slice ${s.id} appears more than once in the roadmap; only the first one was kept`);
+      return false;
+    });
+  }
   const epicOf = new Map(road.milestones.flatMap((m) => m.slices.map((s) => [s.id, m.id.replace(/^M-/, "E-")])));
   const sliceById = new Map(road.milestones.flatMap((m) => m.slices.map((s) => [s.id, s])));
   const epicEdges = new Map(), ticketEdges = new Map();
@@ -507,6 +516,18 @@ function readPlan(file) {
     for (const k of ["epics", "tickets", "history", "nfrs", "capabilityNotes", "unmapped", "documents", "archive", "adrs"]) if (!Array.isArray(plan[k])) bad.push(`${k} must be a list`);
     const ids = new Set((plan.epics || []).map((e) => e.id));
     for (const c of plan.capabilityNotes || []) if (c.epic !== null && !ids.has(c.epic)) bad.push(`a capability note names the unknown epic ${c.epic}`);
+    for (const [k, rel] of [["prd", V1_PRD], ["roadmap", V1_ROADMAP], ["stack", V1_STACK]]) {
+      const s = plan.sources?.[k];
+      if (s && s.path !== rel) bad.push(`sources.${k}.path must be ${rel}`);
+    }
+    for (const k of Object.keys(plan.sources || {})) if (!["prd", "roadmap", "stack"].includes(k)) bad.push(`sources.${k} is not a known source`);
+    const EPIC_ID = /^E-[1-9]\d*$/, TICKET_KEY = /^M-[1-9]\d*\/S-[1-9]\d*$/;
+    for (const e of plan.epics || []) if (!EPIC_ID.test(String(e?.id))) bad.push(`epic ID ${JSON.stringify(e?.id)} is not an epic ID`);
+    for (const t of plan.tickets || []) {
+      if (!TICKET_KEY.test(String(t?.key))) bad.push(`ticket key ${JSON.stringify(t?.key)} is not a slice ID`);
+      if (!EPIC_ID.test(String(t?.epic))) bad.push(`ticket ${t?.key} names ${JSON.stringify(t?.epic)}, which is not an epic ID`);
+      for (const d of Array.isArray(t?.dependsOn) ? t.dependsOn : [t?.dependsOn]) if (!TICKET_KEY.test(String(d))) bad.push(`ticket ${t?.key} depends on ${JSON.stringify(d)}, which is not a slice ID`);
+    }
     if (plan.tracker?.kind !== "files") bad.push("tracker.kind must be files (a tracker is connected afterwards)");
   }
   if (bad.length) throw reject("plan-invalid", `the plan is not valid: ${bad.join("; ")}`, { say: "The plan file has a mistake, so nothing was written.", reasons: bad });
@@ -608,14 +629,19 @@ function cmdApply(root, opts) {
       plan.tickets.forEach(make);
     });
 
-    if (profileOut) atomicWrite(join(root, PROFILE_REL), profileOut.after);
+    // The v1 copy is saved before the profile is overwritten, so a crash between the two still leaves it archived.
+    if (profileOut) {
+      mkdirSync(join(root, ARCHIVE), { recursive: true });
+      const copy = join(root, ARCHIVE, "repository-profile.v1.yaml");
+      if (!existsSync(copy)) atomicWrite(copy, profileOut.before);
+      atomicWrite(join(root, PROFILE_REL), profileOut.after);
+    }
 
     // The archive comes last: the v1 files move, they never disappear. The old profile is kept as a copy.
     const moved = [];
     mkdirSync(join(root, ARCHIVE), { recursive: true });
     if (profileOut) {
       const to = join(root, ARCHIVE, "repository-profile.v1.yaml");
-      if (!existsSync(to)) writeFileSync(to, profileOut.before);
       moved.push({ from: PROFILE_REL, to: relOf(root, to), copy: true });
     }
     for (const s of Object.values(plan.sources)) if (s) moveInto(root, s.path, archived(s.path), moved);
