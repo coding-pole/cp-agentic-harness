@@ -10,3 +10,7 @@
 .diff-new { color: var(--good); }
 
 .topbar-end{display:flex;align-items:center;gap:12px;flex-wrap:wrap;justify-content:flex-end}.live{display:inline-flex;align-items:center;gap:8px;color:var(--muted)}.live button{padding:2px 8px;font-size:12px}
+
+.markdown{overflow-wrap:anywhere}.markdown h2,.markdown h3,.markdown h4{margin:16px 0 6px}.markdown ul,.markdown ol{margin:6px 0;padding-left:22px}.markdown li.nested{margin-left:18px}.markdown blockquote{margin:8px 0;padding:2px 12px;border-left:3px solid var(--border);color:var(--muted)}
+.md-table{border-collapse:collapse;width:100%;margin:8px 0;font-size:14px}.md-table th,.md-table td{border:1px solid var(--border);padding:6px 9px;text-align:left;vertical-align:top}.md-table th{background:var(--bg)}
+.status.accepted,.status.ready,.status.resolved,.status.frozen{color:var(--good)}.status.in-progress,.status.in-review,.status.changed-since-accepted,.status.changed-since-ready{color:var(--warn)}.status.draft,.status.missing{color:var(--muted)}.tabs{flex-wrap:wrap}

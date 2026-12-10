@@ -2,21 +2,37 @@ import { lstat, readdir, realpath } from "node:fs/promises";
 import { isAbsolute, relative, resolve, sep } from "node:path";
 import { parseAcceptance, parseDependencies, parseFrontmatter, parsePlanMapping, section, text, json, exists } from "./parse.mjs";
 import { worktreeId as makeWorktreeId } from "../adapters/index.mjs";
-import { parseRoadmap, roadmapSnapshot, validateRoadmapText } from "../../lib/roadmap.mjs";
-import { chooseRun, evaluateRoadmapCandidates } from "./roadmap-candidates.mjs";
 import { readProjectFile, listProjectDirectory } from "../files.mjs";
 import { execFileSync } from "node:child_process";
 import { revisionHash } from "../../lib/util.mjs";
 import { planRevisionHash, parseReview } from "../../lib/markdown.mjs";
 import { parseYaml } from "../../lib/yaml.mjs";
+import { DOC_PATHS, changedSinceAccepted, docRevisionOfText, parseDoc, parseRelease, validateDoc } from "../../lib/docs.mjs";
+import { parseTicket as parseTicketV2 } from "../../lib/ticket.mjs";
+import { readRecord, readinessState } from "../../lib/readiness.mjs";
+import { FilesTracker } from "../../lib/tracker/files.mjs";
+import { loadProfileSettings } from "../../lib/tracker/index.mjs";
+import { TICKET_REF, assertEligible, isActiveRun, mergedTickets } from "../../lib/commands/intake.mjs";
+import { validate as validateSchema } from "../../lib/schema.mjs";
 
 const CHANGES = "context/changes";
-const ROADMAP = "context/foundation/roadmap.md";
 const safeId = (id) => typeof id === "string" && /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/.test(id);
 const canonical = async (root) => realpath(root);
 const abs = (root, path) => resolve(root, path);
 const nullable = (v) => typeof v === "string" && v.trim() ? v : null;
 const identity = (kind, ref) => `${kind}:${ref}`;
+
+// Which of several runs for one key a link should open: active first, then parked, then open, then closed.
+const isActive = (run) => run?.status === "active" || run?.stage === "ready-for-human-approval";
+const isParked = (run) => ["waiting", "blocked"].includes(run?.status);
+const isArchived = (run) => run?.archived || run?.stage === "closed";
+const runPriority = (run) => (isActive(run) ? 0 : isParked(run) ? 1 : !isArchived(run) ? 2 : 3);
+function chooseRun(matches, preferMerged = false) {
+  return [...matches].sort((a, b) => {
+    if (preferMerged && Boolean(a.merged) !== Boolean(b.merged)) return a.merged ? -1 : 1;
+    return runPriority(a) - runPriority(b);
+  })[0] ?? null;
+}
 
 async function dirs(root, base = CHANGES) {
   try { return (await listProjectDirectory(root, base)).filter(e => e.isDirectory()).map(e => e.name).sort(); }
@@ -123,6 +139,15 @@ async function requirements(root, rec) {
   } catch { /* no ticket yet */ }
   return null;
 }
+// A v2 snapshot is the canonical ticket (no frontmatter); its blocking dependencies are recorded in handoff.json.
+async function handoffDependencies(root, rec) {
+  const revision = rec.run?.handoffRevision;
+  if (!Number.isInteger(revision) || revision < 1) return [];
+  try {
+    const handoff = await json(root, `${rec.runPath}/${revision === 1 ? "handoff" : `handoff-r${revision}`}/handoff.json`);
+    return Array.isArray(handoff.dependencies) ? handoff.dependencies.filter(ref => typeof ref === "string").map(ref => ({ ref, kind: "blocks" })) : [];
+  } catch { return []; }
+}
 async function decisionFor(root, rec) {
   try {
     const path = `${rec.runPath}/discovery/questions.json`;
@@ -177,13 +202,6 @@ function lookupRuns(records) {
     const keys = [record.id, `change:${record.id}`];
     if (source?.kind && typeof source.ref === "string") {
       keys.push(identity(source.kind, source.ref), source.ref);
-      const slice = source.kind === "idea" && source.ref.match(/^roadmap slice (M-[1-9]\d*\/S-[1-9]\d*)$/);
-      if (slice) keys.push(slice[1]);
-    }
-    for (const event of record._events ?? []) if (event.type === "SLICE_SELECTED" && typeof event.slice === "string") keys.push(event.slice);
-    if (record._requirements) {
-      const slice = parseFrontmatter(record._requirements.source).data.slice;
-      if (typeof slice === "string") keys.push(slice);
     }
     for (const key of keys) {
       const other = map.get(key);
@@ -413,16 +431,6 @@ function parseCheckpoint(events, run) {
   const commit = [...events].reverse().find(e => e.type === "COMMIT_COMPLETED" && e.kind === "checkpoint" && typeof e.sha === "string");
   return commit?.sha ?? run?.worktree?.lastCheckpoint ?? null;
 }
-function normalizedRuns(records, eventsById) {
-  return records.map(r => ({
-    id: r.id, kind: r.source?.kind, ref: r.source?.ref, status: r.run?.status ?? null,
-    stage: r.run?.stage ?? null, archived: Boolean(r.archived),
-    merged: (eventsById.get(r.id) ?? []).some(e => e.type === "CLOSED" && e.outcome === "merged"),
-  }));
-}
-function claimsSlice(eventsById) {
-  return (run, sliceId) => (eventsById.get(run.id) ?? []).some(e => e.type === "SLICE_SELECTED" && e.slice === sliceId);
-}
 function downstreamFor(rec, all, lookup) {
   const out = [];
   const sourceKeys = new Set([`change:${rec.id}`, rec.source?.kind && `${rec.source.kind}:${rec.source.ref}`].filter(Boolean));
@@ -464,6 +472,7 @@ export async function readChange(rootArg, id) {
   for (const item of all) {
     item._requirements = await requirements(root, item);
     item._dependencies = item._requirements ? parseDependencies(item._requirements.source) : [];
+    if (!item._dependencies.length) item._dependencies = await handoffDependencies(root, item);
     const itemDiagnostics = [];
     const itemEvents = await readEvents(root, item, itemDiagnostics);
     item._events = itemEvents;
@@ -482,40 +491,8 @@ export async function readChange(rootArg, id) {
     runPath: rec.runPath, worktreePath: rec.worktreePath, worktreeBranch: rec.worktreeBranch,
     diagnostics: [...rec._diagnostics, ...localDiagnostics] };
 }
-export async function readRoadmap(rootArg) {
-  const root = await canonical(rootArg); const diagnostics = [];
-  let source = ""; let parsed = { milestones: [], errors: [] };
-  try { source = await text(root, abs(root, ROADMAP)); parsed = parseRoadmap(source); }
-  catch (e) { diagnostics.push(`Could not read ${ROADMAP}: ${e.message}`); }
-  if (parsed.errors?.length) diagnostics.push(...parsed.errors.map(e => `Roadmap: ${e}`));
-  const { records, diagnostics: changeDiagnostics } = await loadRuns(root); diagnostics.push(...changeDiagnostics);
-  const eventsById = new Map();
-  for (const rec of records) { const ds = []; eventsById.set(rec.id, await readEvents(root, rec, ds)); diagnostics.push(...ds); }
-  let eligibility = [];
-  if (source) {
-    const evaluated = evaluateRoadmapCandidates(source, { roadmapSnapshot, validateRoadmapText }, normalizedRuns(records, eventsById), claimsSlice(eventsById));
-    if (evaluated.errors.length) diagnostics.push(...evaluated.errors.map(e => `Roadmap: ${e}`));
-    eligibility = evaluated.candidates;
-  }
-  const eligibilityById = new Map(eligibility.map(c => [c.ref, c]));
-  const slices = parsed.milestones.flatMap(m => m.slices.map(s => {
-    const candidate = eligibilityById.get(s.id);
-    const reasons = candidate?.blockers?.slice() ?? [];
-    if (candidate?.duplicateRun && candidate.state !== "ready") reasons.push(`Already claimed by change ${candidate.duplicateRun.id} (${candidate.state})`);
-    if (s.status !== "planned") reasons.push(`Slice is ${s.status ?? "unknown"}`);
-    const claims = records.filter(r => (r.source?.kind === "idea" && r.source.ref === `roadmap slice ${s.id}`) || (eventsById.get(r.id) ?? []).some(e => e.type === "SLICE_SELECTED" && e.slice === s.id));
-    return { id: s.id, title: s.title, outcome: s.outcome, status: s.status,
-      changeIds: [...new Set([...claims.map(r => r.id), ...(candidate?.duplicateRun?.id ? [candidate.duplicateRun.id] : [])])],
-      eligibility: { eligible: s.status === "planned" && candidate?.state === "ready", reasons, evidence: candidate?.dependencies?.map(d => `${d.ref} is done in the roadmap`) ?? [] } };
-  }));
-  const sliceById = new Map(slices.map(s => [s.id, s]));
-  const milestones = parsed.milestones.map(m => ({ id: m.id, title: m.title, outcome: m.outcome,
-    slices: m.slices.map(s => sliceById.get(s.id) ?? { id: s.id, title: s.title, outcome: s.outcome, status: s.status, changeIds: [], eligibility: { eligible: false, reasons: s.errors ?? [], evidence: [] } }) }));
-  return { milestones, diagnostics };
-}
-
 // Cheap change marker for GET /api/version: stat (path, mtime, size) of exactly
-// what loadRuns/readRoadmap read. Keep next to those readers so they cannot drift.
+// what loadRuns and the v2 loaders read. Keep next to those readers so they cannot drift.
 async function statLine(label, path) {
   try { const s = await lstat(path); return `${label}:${s.mtimeMs}:${s.size}`; }
   catch { return `${label}:missing`; }
@@ -533,6 +510,13 @@ async function walkLines(base, label, out, depth = 0) {
     else out.push(await statLine(`${label}/${entry.name}`, child));
   }
 }
+/** Stat lines (path, mtime, size) of whole directory trees, for the v2 documents, backlog, readiness, planning and tracker cache. */
+export async function treeFingerprint(rootArg, bases) {
+  const root = await canonical(rootArg);
+  const lines = [];
+  for (const base of bases) await walkLines(abs(root, base), base, lines);
+  return lines.join("\n");
+}
 export async function dataFingerprint(rootArg) {
   const root = await canonical(rootArg);
   const lines = [];
@@ -543,6 +527,293 @@ export async function dataFingerprint(rootArg) {
     lines.push(await statLine(`dir:${base}`, abs(root, base)));
     for (const name of await dirs(root, base)) await walkLines(abs(root, `${base}/${name}`), `${base}/${name}`, lines);
   }
-  lines.push(await statLine(ROADMAP, abs(root, ROADMAP)));
   return lines.join("\n");
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// v2 loaders: documents, releases, backlog, planning. They read files (and the tracker cache) only, never a tracker.
+// ---------------------------------------------------------------------------------------------------------------------
+
+const PRODUCT_DOCS = [["prd", DOC_PATHS.prd], ["nfr", DOC_PATHS.nfr], ["stack", DOC_PATHS.stack], ["architecture", DOC_PATHS.architecture]];
+const TICKET_FILE = /^[A-Z][A-Z0-9]*-\d+\.md$/;
+const RELEASE_ID = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
+const stripComments = (value) => String(value ?? "").replace(/<!--[\s\S]*?-->/g, "");
+const names = async (root, dir, keep) => {
+  try { return (await listProjectDirectory(root, dir)).filter(keep).map(entry => entry.name).sort(); } catch { return []; }
+};
+
+async function documentPaths(root) {
+  const out = [];
+  for (const [kind, path] of PRODUCT_DOCS) if (await exists(root, path)) out.push({ kind, path });
+  for (const name of await names(root, DOC_PATHS.releasesDir, e => e.isFile() && e.name.endsWith(".md"))) out.push({ kind: "release", path: `${DOC_PATHS.releasesDir}/${name}` });
+  for (const name of await names(root, DOC_PATHS.adrDir, e => e.isFile() && e.name.endsWith(".md"))) out.push({ kind: "adr", path: `${DOC_PATHS.adrDir}/${name}` });
+  return out;
+}
+
+function documentSummary(kind, path, source) {
+  const fm = parseFrontmatter(source).data;
+  const { errors, warnings } = validateDoc(kind, source);
+  return {
+    path, kind, version: Number.isInteger(fm.version) ? fm.version : null, status: typeof fm.status === "string" ? fm.status : null,
+    changedSinceAccepted: changedSinceAccepted(source), warnings: [...errors, ...warnings].map(problem => problem.say),
+  };
+}
+
+export async function loadDocuments(rootArg) {
+  const root = await canonical(rootArg); const diagnostics = [], documents = [];
+  for (const { kind, path } of await documentPaths(root)) {
+    try { documents.push(documentSummary(kind, path, await text(root, path))); }
+    catch (e) { diagnostics.push(`Could not read ${path}: ${e.message}`); }
+  }
+  return { documents, diagnostics };
+}
+
+/** One v2 document with its rendered source: the Markdown body without frontmatter, and the version history. Null for a path that is not a v2 document. */
+export async function readProductDocument(rootArg, id) {
+  const root = await canonical(rootArg);
+  if (typeof id !== "string") return null;
+  const hit = (await documentPaths(root)).find(doc => doc.path === id);
+  if (!hit) return null;
+  let source;
+  try { source = await text(root, hit.path); } catch { return null; }
+  const doc = parseDoc(source);
+  const history = Array.isArray(doc.frontmatter?.history) ? doc.frontmatter.history.filter(entry => entry && typeof entry === "object")
+    .map(entry => ({ version: entry.version ?? null, date: entry.date == null ? null : String(entry.date), change: entry.change ?? null, byChange: entry.by_change ?? null, adrs: Array.isArray(entry.adrs) ? entry.adrs.map(String) : [] })) : [];
+  return {
+    ...documentSummary(hit.kind, hit.path, source), title: doc.body.match(/^#\s+(.+)$/m)?.[1]?.trim() ?? hit.path,
+    revision: docRevisionOfText(source), acceptedRevision: typeof doc.frontmatter?.accepted_revision === "string" ? doc.frontmatter.accepted_revision : null,
+    content: doc.body.replace(/^\n+/, ""), truncated: false, mediaType: "text/markdown", history,
+  };
+}
+
+// ---- backlog
+
+const CACHE_SAY = "No cache yet: ask the agent to refresh the backlog.";
+const CACHE_KINDS = /^[a-z]+$/;
+
+async function fileTickets(root, tracker, merged, diagnostics) {
+  const out = [];
+  const releases = await names(root, "context/backlog", e => e.isDirectory());
+  for (const release of releases) {
+    for (const name of await names(root, `context/backlog/${release}`, e => e.isFile() && TICKET_FILE.test(e.name))) {
+      const key = name.slice(0, -3), path = `context/backlog/${release}/${name}`;
+      try {
+        const parsed = parseTicketV2(await text(root, path));
+        if (parsed.errors.length) diagnostics.push(`${key}: ${parsed.errors.join("; ")}`);
+        const ticket = { ...parsed, id: key, release, ref: `files:${key}` };
+        let status = tracker.derivedStatus(ticket);
+        if (merged.has(ticket.ref) && status !== "cancelled") status = "done";
+        const readiness = readinessState(root, ticket);
+        out.push({
+          ref: ticket.ref, key, title: ticket.title || key, release, epic: ticket.meta.epic ?? null, status,
+          readiness: { state: readiness.state, approvedAt: readiness.record?.approvedAt ?? null },
+          dependencies: ticket.meta.dependencies ?? [], dependenciesKnown: true, lightCandidate: ticket.meta.light_candidate === true,
+        });
+      } catch (e) { diagnostics.push(`${key}: could not read ticket (${e.message})`); }
+    }
+  }
+  return out;
+}
+
+async function cachedTickets(root, kind, diagnostics) {
+  const path = `context/tracker-cache/${kind}.json`;
+  const info = { kind, source: "cache", fetchedAt: null, missing: true, say: CACHE_SAY };
+  if (!CACHE_KINDS.test(kind) || !(await exists(root, path))) return { tickets: [], info };
+  let cache;
+  try { cache = await json(root, path); } catch (e) { diagnostics.push(`Could not read ${path}: ${e.message}`); return { tickets: [], info }; }
+  if (!cache || typeof cache !== "object" || !Array.isArray(cache.tickets)) { diagnostics.push(`${path} has no tickets list`); return { tickets: [], info }; }
+  const usable = cache.tickets.filter(t => {
+    if (!t || typeof t.ref !== "string") return false;
+    if (!TICKET_REF.test(t.ref)) { diagnostics.push(`${path}: ignored a ticket with an invalid reference (${JSON.stringify(t.ref.slice(0, 60))})`); return false; }
+    return true;
+  });
+  const tickets = usable.map(t => {
+    let record = null;
+    try { record = readRecord(root, t.ref)?.record ?? null; } catch (e) { diagnostics.push(`${t.ref}: could not read readiness record (${e.message})`); }
+    return {
+      ref: t.ref, key: String(t.key ?? t.ref), title: nullable(t.title) ?? t.ref, release: nullable(t.release), epic: nullable(t.epic),
+      status: nullable(t.status) ?? "draft",
+      // A cached summary has no ticket text, so "changed since ready" cannot be told: a readiness record only shows as recorded.
+      readiness: { state: record ? "recorded" : "no-record", approvedAt: record?.approvedAt ?? null },
+      dependencies: [], dependenciesKnown: false, lightCandidate: false,
+    };
+  });
+  return { tickets, info: { ...info, fetchedAt: nullable(cache.fetchedAt), missing: false, say: null } };
+}
+
+function eligibilityOf(root, runs, ticket, settings) {
+  if (ticket.status !== "ready") return { eligible: false, code: "not-ready", reasons: [`The ticket is ${String(ticket.status).replaceAll("-", " ")}, not ready.`] };
+  if (ticket.blocked) return { eligible: false, code: "dependency-unmet", reasons: [`Waiting for ${ticket.blockedBy.join(", ")} to be done.`] };
+  try {
+    assertEligible(root, runs, ticket.ref, { meta: { dependencies: ticket.dependencies } }, settings);
+    return { eligible: true, code: null, reasons: [] };
+  } catch (e) {
+    if (!e?.code) throw e;
+    return { eligible: false, code: e.code, reasons: [e.extra?.say ?? e.message] };
+  }
+}
+
+export async function loadBacklog(rootArg) {
+  const root = await canonical(rootArg); const diagnostics = [];
+  const settings = loadProfileSettings(root);
+  const kind = settings.tracker.kind;
+  let merged = new Set();
+  try { merged = mergedTickets(root); } catch { /* no git history: nothing is known to be merged */ }
+  let tickets, tracker;
+  if (kind === "files") {
+    tickets = await fileTickets(root, new FilesTracker(root, { unplannedRelease: settings.backlog.unplanned_release }), merged, diagnostics);
+    tracker = { kind, source: "files", fetchedAt: null, missing: false, say: null };
+  } else {
+    const cached = await cachedTickets(root, kind, diagnostics);
+    tickets = cached.tickets; tracker = cached.info;
+  }
+  const { records, diagnostics: runDiagnostics } = await loadRuns(root);
+  diagnostics.push(...runDiagnostics);
+  const live = records.filter(rec => rec.run && !rec.archived).map(rec => ({ id: rec.id, run: rec.run }));
+  const statusOf = new Map(tickets.map(t => [t.ref, t.status]));
+  for (const ref of merged) if (statusOf.has(ref) && statusOf.get(ref) !== "cancelled") statusOf.set(ref, "done");
+  const entries = tickets.map(ticket => {
+    const dependencies = ticket.dependencies.map(ref => ({ ref, status: statusOf.get(ref) ?? "unknown" }));
+    const blockedBy = dependencies.filter(dep => dep.status !== "done").map(dep => dep.ref);
+    const runs = records.filter(rec => rec.source?.ref === ticket.ref).map(rec => ({
+      changeId: rec.id, stage: rec.run?.stage ?? null, status: rec.run?.status ?? null, archived: rec.archived,
+    }));
+    const run = chooseRun(runs.map(r => ({ ...r, merged: false }))) ?? null;
+    const entry = { ...ticket, dependencies, blocked: blockedBy.length > 0, blockedBy,
+      run: run && { changeId: run.changeId, stage: run.stage, status: run.status }, runs: runs.map(({ changeId, stage, status }) => ({ changeId, stage, status })) };
+    return { ...entry, eligibility: eligibilityOf(root, live, entry, settings) };
+  });
+  const active = live.filter(item => isActiveRun(item.run));
+  return { tickets: entries, tracker, parallel: { maxActiveRuns: settings.parallel.max_active_runs, activeRuns: active.length }, diagnostics };
+}
+
+// ---- releases
+
+const bullets = (source) => stripComments(source).split("\n").map(line => line.trim()).filter(Boolean).map(line => line.replace(/^[-*]\s+/, ""));
+const progressOf = (tickets) => {
+  const counted = tickets.filter(t => t.status !== "cancelled");
+  const count = (status) => counted.filter(t => t.status === status).length;
+  const done = count("done");
+  return { total: counted.length, done, inProgress: count("in-progress"), inReview: count("in-review"), ready: count("ready"), draft: count("draft"),
+    percent: counted.length ? Math.round(done / counted.length * 100) : null };
+};
+const epicStatus = (tickets) => {
+  const counted = tickets.filter(t => t.status !== "cancelled");
+  if (!counted.length) return "empty";
+  if (counted.every(t => t.status === "done")) return "done";
+  return counted.some(t => ["in-progress", "in-review", "done"].includes(t.status)) ? "in-progress" : counted.every(t => t.status === "draft") ? "draft" : "ready";
+};
+
+export async function loadReleases(rootArg) {
+  const root = await canonical(rootArg); const diagnostics = [];
+  const backlog = await loadBacklog(root);
+  diagnostics.push(...backlog.diagnostics);
+  const planning = await loadPlanning(root);
+  const byRelease = new Map();
+  for (const ticket of backlog.tickets) {
+    const id = ticket.release ?? "unplanned";
+    if (!byRelease.has(id)) byRelease.set(id, []);
+    byRelease.get(id).push(ticket);
+  }
+  const docs = new Map();
+  for (const name of await names(root, DOC_PATHS.releasesDir, e => e.isFile() && e.name.endsWith(".md"))) {
+    const id = name.slice(0, -3);
+    if (!RELEASE_ID.test(id)) { diagnostics.push(`Skipped release document with invalid ID: ${name}`); continue; }
+    try { docs.set(id, await text(root, `${DOC_PATHS.releasesDir}/${name}`)); } catch (e) { diagnostics.push(`Could not read release ${id}: ${e.message}`); }
+  }
+  const ids = [...new Set([...docs.keys(), ...byRelease.keys(), ...planning.planning.map(p => p.release)])].sort();
+  const releases = ids.map(id => {
+    const source = docs.get(id) ?? null;
+    const tickets = byRelease.get(id) ?? [];
+    const parsed = source ? parseRelease(source) : { epics: [], errors: [], frontmatter: {} };
+    const doc = source ? parseDoc(source) : null;
+    const section = (title) => bullets(doc?.sections.find(s => s.title.toLowerCase() === title)?.text ?? "");
+    const epics = parsed.epics.map(epic => ({ ...epic })).sort((a, b) => (a.order ?? 1e9) - (b.order ?? 1e9) || a.id.localeCompare(b.id)).map(epic => {
+      const own = tickets.filter(t => t.epic === epic.id);
+      return { id: epic.id, title: epic.title, outcome: epic.outcome, order: epic.order, dependsOn: epic.dependsOn ?? [], capabilities: epic.capabilities,
+        status: epicStatus(own), progress: progressOf(own), tickets: own };
+    });
+    const known = new Set(epics.map(e => e.id));
+    const unassigned = tickets.filter(t => !t.epic || !known.has(t.epic));
+    const fm = doc?.frontmatter ?? {};
+    return {
+      id, title: doc?.body.match(/^#\s+(.+)$/m)?.[1]?.trim() ?? id, kind: typeof fm.kind === "string" ? fm.kind : null,
+      path: source ? `${DOC_PATHS.releasesDir}/${id}.md` : null, status: typeof fm.status === "string" ? fm.status : null,
+      version: Number.isInteger(fm.version) ? fm.version : null, changedSinceAccepted: source ? changedSinceAccepted(source) : false,
+      goal: section("goal").join(" "), successCriteria: section("success criteria"), exitCriteria: section("exit criteria"),
+      planningStage: planning.planning.find(p => p.release === id)?.stage ?? null,
+      epics, unassigned, progress: progressOf(tickets), tracker: backlog.tracker,
+    };
+  });
+  return { releases, tracker: backlog.tracker, diagnostics };
+}
+
+// ---- planning
+
+const PLAN_DOCS = ["prd", "release", "nfr", "stack", "architecture"];
+
+async function planningDocument(root, release, entry, doc) {
+  const path = entry?.path ?? (doc === "release" ? DOC_PATHS.release(release) : DOC_PATHS[doc]);
+  let source = null;
+  try { source = await text(root, path); } catch { /* missing */ }
+  if (source === null) return { doc, path, state: "missing", recordedRevision: entry?.revision ?? null };
+  const fm = parseFrontmatter(source).data;
+  const changed = changedSinceAccepted(source) || Boolean(entry && entry.revision && entry.revision !== docRevisionOfText(source));
+  return { doc, path, state: fm.status === "accepted" ? (changed ? "changed-since-accepted" : "accepted") : "draft", recordedRevision: entry?.revision ?? null };
+}
+
+async function planningQuestions(root, release, diagnostics) {
+  const path = `context/planning/${release}/questions.json`;
+  if (!(await exists(root, path))) return [];
+  try {
+    const ledger = await json(root, path);
+    const questions = Array.isArray(ledger?.questions) ? ledger.questions.filter(q => q && typeof q.id === "string") : [];
+    const seen = new Set();
+    for (const q of questions) {
+      if (seen.has(q.id)) diagnostics.push(`${path}: question ${q.id} appears more than once`);
+      seen.add(q.id);
+    }
+    return questions.map(q => ({ id: q.id, text: String(q.text ?? ""), status: q.status ?? "open", blocking: q.blocking === true, owner: nullable(q.owner),
+      recommendedAnswer: nullable(q.recommendedAnswer), answer: nullable(q.answer) }));
+  } catch (e) { diagnostics.push(`Could not read ${path}: ${e.message}`); return []; }
+}
+
+async function docChanges(root, diagnostics) {
+  const out = [];
+  for (const name of await names(root, "context/planning/doc-changes", e => e.isFile() && /^D[1-9][0-9]*\.md$/.test(e.name))) {
+    try {
+      const fm = parseFrontmatter(await text(root, `context/planning/doc-changes/${name}`)).data;
+      out.push({ id: fm.id ?? name.slice(0, -3), doc: fm.doc ?? null, target: fm.target ?? null, section: fm.section ?? null, level: fm.level ?? null,
+        status: fm.status ?? "proposed", reason: fm.reason ?? null, changeId: fm.change_id ?? null });
+    } catch (e) { diagnostics.push(`Could not read doc change ${name}: ${e.message}`); }
+  }
+  return out.sort((a, b) => Number(String(a.id).slice(1)) - Number(String(b.id).slice(1)));
+}
+
+export async function loadPlanning(rootArg) {
+  const root = await canonical(rootArg); const diagnostics = [], planning = [];
+  for (const release of await names(root, "context/planning", e => e.isDirectory() && RELEASE_ID.test(e.name))) {
+    const path = `context/planning/${release}/state.json`;
+    if (!(await exists(root, path))) continue;
+    try {
+      const state = await json(root, path);
+      const problems = validateSchema("planning-state", state);
+      if (problems.length || state.release !== release) { diagnostics.push(`${path} is invalid: ${(problems[0] ?? "release does not match its folder")}`); continue; }
+      const questions = await planningQuestions(root, release, diagnostics);
+      const documents = [];
+      for (const doc of PLAN_DOCS) documents.push(await planningDocument(root, release, state.documents?.[doc], doc));
+      let draftState = "missing";
+      const draft = `context/planning/${release}/backlog-draft.md`;
+      try {
+        const source = await text(root, draft);
+        draftState = !state.backlog.accepted ? "draft" : state.backlog.accepted === revisionHash(source) ? "accepted" : "changed-since-accepted";
+      } catch { /* no draft yet */ }
+      planning.push({
+        release, kind: state.kind, context: state.context, stage: state.stage, updatedAt: state.updatedAt, documents,
+        backlog: { state: draftState, published: state.backlog.published.length },
+        questions, openQuestions: questions.filter(q => q.status === "open"),
+      });
+    } catch (e) { diagnostics.push(`Could not read ${path}: ${e.message}`); }
+  }
+  return { planning, docChanges: await docChanges(root, diagnostics), diagnostics };
 }

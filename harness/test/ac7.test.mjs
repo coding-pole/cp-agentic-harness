@@ -9,17 +9,12 @@ import { fileURLToPath } from "node:url";
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const V1 = new RegExp(["foundation/prd" + "\\.md", "roadmap" + "\\.md", "cp-" + "new", "cp-" + "shape", "cp-" + "prd", "cp-" + "roadmap", "cp-" + "ticket"].join("|"));
 
-// Narrowly scoped exclusions: each is a functional dependency that S08 (UI) or S10 (queue) replaces, so it stays working until then.
+// Narrowly scoped exclusions: each still holds a v1 name for a functional reason (the roadmap parser, and the UI change-evidence catalog).
 // Nothing else may match. Add to this list only with a reason and the stage that removes the dependency.
 const EXCLUDED = new Map([
-  ["harness/lib/roadmap.mjs", "the UI data layer still reads the v1 roadmap through it (S10)"],
-  ["harness/ui/data/index.mjs", "UI data layer reads context/foundation (S08)"],
-  ["harness/ui/data/roadmap-candidates.mjs", "UI roadmap candidates (S08)"],
-  ["harness/ui/adapters/index.mjs", "UI adapters (S08)"],
-  ["harness/ui/adapters/test/adapters.test.mjs", "tests of the UI adapters (S08)"],
-  ["harness/ui/sample/fixture.mjs", "UI sample data (S08)"],
-  ["harness/ui/test/fingerprint.test.mjs", "UI fingerprint test (S08)"],
-  ["harness/ui/test/server.test.mjs", "UI server test (S08)"],
+  ["harness/lib/roadmap.mjs", "the v1 roadmap parser, still in the runner library; the UI no longer reads it"],
+  ["harness/ui/adapters/index.mjs", "UI adapters: the change-evidence catalog still reads the older PRD layout (S10 leaves it untouched)"],
+  ["harness/ui/adapters/test/adapters.test.mjs", "tests of the UI adapters: the change-evidence catalog still reads the older PRD layout (S10 leaves it untouched)"],
 ]);
 
 function* walk(dir) {

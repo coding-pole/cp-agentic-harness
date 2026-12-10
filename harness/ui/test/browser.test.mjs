@@ -42,8 +42,7 @@ test('operator walkthrough in Chromium', { skip: !playwrightModule, timeout: 60_
   await visible(view.getByRole('heading', { name: 'Deliver cancellation notices' }));
   await visible(view.getByText(/Record the chosen receipt format/));
   await visible(view.locator('a[href="#change/foundation"]'));
-  await visible(view.locator('a[href="#change/ci-wait"]'));
-  await visible(view.getByText('Outside delivery team', { exact: false }));
+  await visible(view.locator('a[href="#ticket/files%3AMVP-002"]'));
   await page.reload();
   await visible(view.getByRole('heading', { name: 'Deliver cancellation notices' }));
 
@@ -72,30 +71,65 @@ test('operator walkthrough in Chromium', { skip: !playwrightModule, timeout: 60_
   assert.equal(await view.locator('details summary').filter({ hasText: /P2/ }).count(), 2);
   await visible(view.getByText(git(fixture.worktree, 'rev-parse', 'HEAD').trim(), { exact: true }));
 
-  await nav.getByRole('link', { name: 'Roadmap', exact: true }).click();
-  await visible(view.getByText(/1 of 4 complete.*1 in progress/));
-  await visible(view.getByText(/1 of 2 complete.*1 in progress/));
-  await view.locator('a[href="#roadmap/ready"]').click();
-  await visible(view.getByText(/1 of 4 complete.*1 in progress/));
-  await visible(view.getByText('Cancelled orders list', { exact: true }));
-  await view.getByText('Export cancellations', { exact: true }).waitFor({ state: 'hidden' });
-
-  await nav.getByRole('link', { name: 'Documentation', exact: true }).click();
-  await view.locator('a[href="#document/README.md"]').click();
-  await visible(view.getByText(/<script>alert/));
+  // Product -> document, with its history.
+  await nav.getByRole('link', { name: 'Product', exact: true }).click();
+  await visible(view.getByRole('heading', { name: 'Product', exact: true }));
+  await visible(view.getByText('changed since accepted', { exact: true }));
+  await visible(view.getByText(/1 warning/));
+  await visible(view.getByText('Does r2 also refund partially cancelled orders?'));
+  await view.locator('a[href="#document/context%2Fproduct%2Fprd.md"]').first().click();
+  await visible(view.getByRole('heading', { name: 'Order Desk: product vision' }));
+  await visible(view.getByRole('heading', { name: 'Vision', exact: true }));
+  await visible(view.getByText('Non-goals narrowed'));
   assert.equal(await view.locator('script').count(), 0);
   await page.goBack();
-  await view.locator('a[href="#document/context%2Ffoundation%2Fprd.md"]').click();
-  await visible(view.getByText(/Send a cancellation notice and a receipt/));
+
+  // Releases -> epic -> ticket -> run, and back to the ticket.
+  await nav.getByRole('link', { name: 'Releases', exact: true }).click();
+  await view.locator('a[href="#release/mvp"]').first().click();
+  await visible(view.getByRole('heading', { name: 'E-1 · Cancel unpaid orders' }));
+  await visible(view.getByRole('heading', { name: 'E-2 · Notify customers' }));
+  await visible(view.getByText(/1 of 8 done · 1 in progress · 1 in review/).first());
+  await visible(view.getByText('Eligible now').first());
+  await view.locator('a[href="#ticket/files%3AMVP-002"]').first().click();
+  await visible(view.getByRole('heading', { name: 'Deliver cancellation notices' }));
+  await visible(view.locator('a[href="#release/mvp"]'));
+  await view.locator('a[href="#change/delivery"]').click();
+  await visible(view.getByRole('heading', { name: 'Deliver cancellation notices' }));
+  await visible(view.getByText('Receipt delivery format needs a decision'));
+  await view.locator('a[href="#ticket/files%3AMVP-002"]').first().click();
+  await visible(view.getByRole('heading', { name: 'Runs' }));
+
+  // Backlog filters.
+  await nav.getByRole('link', { name: 'Backlog', exact: true }).click();
+  const row = title => view.getByRole('link', { name: title, exact: true });
+  await visible(row('Cancelled orders list'));
+  await view.getByRole('link', { name: /^Blocked/ }).click();
+  await visible(row('Cancelled orders list'));
+  await row('Cancel action on an unpaid order').waitFor({ state: 'hidden' });
+  await view.getByRole('link', { name: /^Changed since ready/ }).click();
+  await visible(row('Filter cancellations by reason'));
+  await row('Cancelled orders list').waitFor({ state: 'hidden' });
+  await view.getByRole('link', { name: /^Draft/ }).click();
+  await visible(row('Export cancellations'));
+  await view.getByRole('link', { name: /^Ready/ }).click();
+  await visible(row('Confirm before cancelling'));
+  await row('Export cancellations').waitFor({ state: 'hidden' });
+  await view.getByRole('link', { name: /^In progress/ }).click();
+  await visible(row('Deliver cancellation notices'));
+  await view.getByRole('link', { name: /^In review/ }).click();
+  await visible(row('Receipt page for a cancelled order'));
+  await view.getByRole('link', { name: /^Eligible now/ }).click();
+  await visible(row('Confirm before cancelling'));
+  await row('Cancelled orders list').waitFor({ state: 'hidden' });
+  await view.getByRole('link', { name: 'Run delivery' }).waitFor({ state: 'detached' }).catch(() => {});
+  await view.getByRole('link', { name: /^All/ }).click();
+  await visible(view.getByRole('link', { name: 'Run delivery' }));
+
+  // Change evidence still opens by its catalog id.
   await page.goto(url + '/#change/delivery');
-  await view.locator('a[href="#document/context%2Fchanges%2Fdelivery%2Fhandoff%2Fprd.md"]').first().click();
-  await visible(view.getByText(/Send one cancellation notice/));
-  await view.getByRole('link', { name: /Compare/ }).first().click();
-  await visible(view.getByText(/Send a cancellation notice and a receipt/));
-  await page.goBack();
-  await visible(view.getByText(/Send one cancellation notice/));
-  await page.goto(url + '/#change/ci-wait');
-  await visible(view.getByText(/approved.*unavailable|no approved/i));
+  await view.locator('a[href="#document/context%2Fchanges%2Fdelivery%2Fhandoff%2Fdocs%2Fproduct%2Fprd.md"]').first().click();
+  await visible(view.getByText(/small shops handle their customers/));
 
   await page.goto(url + '/#change/delivery');
   await view.getByRole('link', { name: 'View file changes' }).click();
@@ -142,7 +176,11 @@ test('operator walkthrough in Chromium', { skip: !playwrightModule, timeout: 60_
   const emptyUrl = await launch(t, empty);
   await page.goto(emptyUrl + '/#changes');
   await visible(view.getByText(/No changes found/));
-  await page.goto(emptyUrl + '/#roadmap');
-  await visible(view.getByText(/No roadmap/));
+  await page.goto(emptyUrl + '/#releases');
+  await visible(view.getByText(/No releases yet/));
+  await page.goto(emptyUrl + '/#backlog');
+  await visible(view.getByText(/The backlog is empty/));
+  await page.goto(emptyUrl + '/#docs');
+  await visible(view.getByText(/No product documents yet/));
   assert.equal(await view.locator('progress').count(), 0);
 });

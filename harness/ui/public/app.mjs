@@ -34,7 +34,7 @@ export function renderChangeDetail(change) {
   const requirements = approved.find(doc => doc.path?.endsWith('/requirements.md'));
   const plan = documents.find(doc => doc.path?.endsWith('/plan.md'));
   const acceptanceLinks = [requirements && docLink(requirements, 'Approved requirements'), plan && docLink(plan, 'Plan')].filter(Boolean);
-  return `<p class="breadcrumb"><a href="#changes">← All changes</a></p><div class="section-head"><div><h1>${esc(change.title || change.id)}</h1><p class="meta">${esc(change.id)}${change.source?.label || change.source?.ref ? ` · ${esc(change.source.label || change.source.ref)}` : ''}</p></div>${status(change.stage || change.status)}${change.stage && change.status ? status(change.status) : ''}</div>
+  return `<p class="breadcrumb"><a href="#changes">← All changes</a></p><div class="section-head"><div><h1>${esc(change.title || change.id)}</h1><p class="meta">${esc(change.id)}${change.source?.label || change.source?.ref ? ` · ${change.source.kind === 'ticket' ? `<a href="#ticket/${enc(change.source.ref)}">${esc(change.source.label || change.source.ref)}</a>` : esc(change.source.label || change.source.ref)}` : ''}</p></div>${status(change.stage || change.status)}${change.stage && change.status ? status(change.status) : ''}</div>
     ${change.outcome ? `<article class="card"><strong>Outcome</strong><p>${esc(change.outcome)}</p></article>`:''}
     ${change.blocker || change.decision ? `<article class="notice attention"><strong>${esc(change.decision?.question || change.blocker?.detail || 'Blocked')}</strong>${change.decision?.question && change.blocker?.detail && change.decision.question !== change.blocker.detail ? `<p>${esc(change.blocker.detail)}</p>` : ''}<p>Owner: ${esc(change.decision?.owner || change.blocker?.owner || 'Unassigned')}</p>${(change.blocker?.resolution || change.decision?.resolution) ? `<p>Clears when: ${esc(change.blocker?.resolution || change.decision?.resolution)}</p>`:''}</article>`:''}
     <div class="split"><section><h2>Prerequisites</h2>${edgeList(change.prerequisites,'prerequisites')}</section><section><h2>Dependents</h2>${edgeList(change.dependents,'dependents')}</section></div>
@@ -44,26 +44,190 @@ export function renderChangeDetail(change) {
     <p><strong>Last successful checkpoint:</strong> ${change.checkpoint ? `<code>${esc(change.checkpoint)}</code>` : 'None recorded'}</p>
     <h2>Documents</h2>${asArray(change.documents).length ? `<ul>${asArray(change.documents).map(d=>`<li>${docLink(d)} <span class="subtle">${esc(d.role)} · ${esc(d.revision || '')}</span></li>`).join('')}</ul>` : '<p class="subtle">No linked documents.</p>'}
     ${approved.length ? `<p>${approved.map(d=>docLink(d,`Open approved ${d.title || 'PRD'} and compare with current`)).join(' · ')}</p>` : '<p class="subtle">Approved copy unavailable; any linked requirement is a draft.</p>'}
-    <nav class="toolbar" aria-label="Change actions">${change.worktreeId ? `<a href="#git/${enc(change.worktreeId)}/status">View file changes</a>` : ''}<a href="#roadmap">Roadmap</a></nav>${diagnostics(change.diagnostics)}`;
+    <nav class="toolbar" aria-label="Change actions">${change.worktreeId ? `<a href="#git/${enc(change.worktreeId)}/status">View file changes</a>` : ''}<a href="#backlog">Backlog</a></nav>${diagnostics(change.diagnostics)}`;
 }
 
-export function roadmapProgress(slices) {
-  const all=asArray(slices), done=all.filter(s=>String(s.status).toLowerCase()==='done').length;
-  const active=all.filter(s=>String(s.status).toLowerCase()==='in-progress').length;
-  return {total:all.length,done,active,percent:all.length ? Math.round(done/all.length*100) : null};
+// ---- v2 views: Product, Releases, Backlog (read-only; the data is files or the tracker cache)
+const percent = p => p?.percent == null ? 'No tickets' : `${p.done} of ${p.total} done · ${p.inProgress} in progress · ${p.inReview} in review`;
+const bar = (p, name) => p?.total ? `<progress aria-label="${esc(name)}" value="${p.done}" max="${p.total}"></progress>` : '';
+export function timeAgo(iso, now = Date.now()) {
+  const then = Date.parse(iso);
+  if (!Number.isFinite(then)) return 'at an unknown time';
+  const s = Math.max(0, Math.round((now - then) / 1000));
+  if (s < 60) return 'just now';
+  const m = Math.round(s / 60);
+  if (m < 60) return `${m} min ago`;
+  const h = Math.round(m / 60);
+  return h < 48 ? `${h} h ago` : `${Math.round(h / 24)} days ago`;
 }
-function sliceCard(s) { return `<article class="row"><div class="row-title"><strong>${esc(s.title || s.id)}</strong>${s.outcome?`<p>${esc(s.outcome)}</p>`:''}</div>${status(s.status)}${asArray(s.changeIds).map(id=>`<a href="#change/${enc(id)}">${esc(id)}</a>`).join(' ')}${s.eligibility?.eligible ? '<span class="status passing">Ready to start</span>' : ''}${asArray(s.eligibility?.reasons).length ? `<details data-key="slice:${esc(s.id)}:reasons"><summary>Eligibility reasons</summary><ul>${s.eligibility.reasons.map(x=>`<li>${esc(typeof x==='string'?x:JSON.stringify(x))}</li>`).join('')}</ul></details>`:''}${asArray(s.eligibility?.evidence).length ? `<p class="subtle">Evidence: ${s.eligibility.evidence.map(x=>esc(typeof x==='string'?x:JSON.stringify(x))).join(' · ')}</p>`:''}</article>`; }
-export function renderRoadmap(data, readyOnly=false) {
-  const milestones=asArray(data?.milestones), slices=milestones.flatMap(m=>asArray(m.slices)), progress=roadmapProgress(slices);
-  return `<div class="section-head"><div><h1>Product roadmap</h1><p class="muted">Progress is calculated across every slice, including filtered views.</p></div><nav class="tabs"><a href="#roadmap" ${!readyOnly?'aria-current="page"':''}>All slices</a><a href="#roadmap/ready" ${readyOnly?'aria-current="page"':''}>Ready to start</a></nav></div>
-    <section class="card"><strong>Overall progress</strong>${progress.total ? `<progress aria-label="Completed slices" value="${progress.done}" max="${progress.total}"></progress><p class="stat">${progress.done} of ${progress.total} complete · ${progress.active} in progress</p>` : '<p class="stat">No roadmap progress to report.</p>'}</section>
-    ${milestones.map(m=>{const ms=asArray(m.slices), mp=roadmapProgress(ms), visible=readyOnly?ms.filter(s=>s.eligibility?.eligible):ms;if(!visible.length)return '';return `<section class="milestone"><h2>${esc(m.title)}</h2>${m.outcome?`<p>${esc(m.outcome)}</p>`:''}<p class="stat">${mp.total ? `${mp.done} of ${mp.total} complete · ${mp.active} in progress` : 'No slices'}</p>${mp.total?`<progress aria-label="${esc(m.title)} completed slices" value="${mp.done}" max="${mp.total}"></progress>`:''}${visible.map(sliceCard).join('')}</section>`}).join('') || `<div class="empty">${readyOnly?'No slices are ready to start.':'No roadmap is available for this project.'}</div>`}${diagnostics(data?.diagnostics)}`;
+export function trackerNote(tracker, now = Date.now()) {
+  if (!tracker || tracker.source !== 'cache') return '';
+  return tracker.missing
+    ? `<p class="notice">${esc(tracker.say || 'No cache yet: ask the agent to refresh the backlog.')}</p>`
+    : `<p class="subtle">${esc(tracker.kind)} tickets · cached ${esc(timeAgo(tracker.fetchedAt, now))}. The page never calls the tracker; ask the agent to refresh the backlog.</p>`;
 }
 
-export function renderDocuments(data) {
-  const docs=asArray(data?.documents);
-  return `<h1>Documentation</h1><p class="muted">Project documents and run evidence available through the document catalog.</p>${docs.length ? docs.map(d=>`<article class="row"><strong class="row-title">${docLink(d)}</strong><span class="mono">${esc(d.path || d.id)}</span>${status(d.role)}<span class="subtle">${esc(d.revision || '')}</span>${d.counterpartId ? ` · <a href="#document/${enc(d.id)}/compare">Compare revisions</a>`:''}</article>`).join('') : '<div class="empty">No supported documents found in this project.</div>'}${diagnostics(data?.diagnostics)}`;
+// A small, safe Markdown renderer: everything is escaped first, only http(s) links are anchors, no raw HTML.
+function inlineMd(source) {
+  return String(source ?? '').split(/(`[^`]+`)/).map((part, i) => i % 2 ? `<code>${esc(part.slice(1, -1))}</code>`
+    : esc(part).replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>').replace(/(^|[^*\w])\*([^*\s][^*]*)\*/g, '$1<em>$2</em>')
+      .replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, '<a href="$2" rel="noopener noreferrer">$1</a>').replace(/\[([^\]]+)\]\(([^)]*)\)/g, '$1')).join('');
 }
+export function renderMarkdown(source) {
+  const lines = String(source ?? '').replace(/<!--[\s\S]*?-->/g, '').replace(/\r\n?/g, '\n').split('\n');
+  const out = [];
+  let i = 0;
+  const cells = line => line.trim().replace(/^\||\|$/g, '').split('|').map(c => c.trim());
+  while (i < lines.length) {
+    const line = lines[i];
+    if (!line.trim()) { i++; continue; }
+    if (/^```/.test(line)) {
+      const code = [];
+      for (i++; i < lines.length && !/^```/.test(lines[i]); i++) code.push(lines[i]);
+      i++;
+      out.push(`<pre class="pre">${esc(code.join('\n'))}</pre>`);
+      continue;
+    }
+    const h = line.match(/^(#{1,6})\s+(.+?)\s*#*\s*$/);
+    if (h) { const level = Math.min(6, h[1].length + 1); out.push(`<h${level}>${inlineMd(h[2])}</h${level}>`); i++; continue; }
+    if (/^\s*([-*_])(\s*\1){2,}\s*$/.test(line)) { out.push('<hr>'); i++; continue; }
+    if (/^\s*\|/.test(line) && /^\s*\|?\s*:?-+/.test(lines[i + 1] ?? '')) {
+      const head = cells(line);
+      const rows = [];
+      for (i += 2; i < lines.length && /^\s*\|/.test(lines[i]); i++) rows.push(cells(lines[i]));
+      out.push(`<table class="md-table"><thead><tr>${head.map(c => `<th>${inlineMd(c)}</th>`).join('')}</tr></thead><tbody>${rows.map(r => `<tr>${r.map(c => `<td>${inlineMd(c)}</td>`).join('')}</tr>`).join('')}</tbody></table>`);
+      continue;
+    }
+    const list = line.match(/^(\s*)([-*]|\d+[.)])\s+/);
+    if (list) {
+      const tag = /\d/.test(list[2]) ? 'ol' : 'ul';
+      const items = [];
+      for (; i < lines.length; i++) {
+        const m = lines[i].match(/^(\s*)([-*]|\d+[.)])\s+(.*)$/);
+        if (m) items.push({ indent: m[1].length, text: m[3] });
+        else if (/^\s+\S/.test(lines[i]) && items.length) items[items.length - 1].text += ` ${lines[i].trim()}`;
+        else break;
+      }
+      out.push(`<${tag}>${items.map(item => `<li${item.indent >= 2 ? ' class="nested"' : ''}>${inlineMd(item.text)}</li>`).join('')}</${tag}>`);
+      continue;
+    }
+    if (/^>/.test(line)) {
+      const quote = [];
+      for (; i < lines.length && /^>/.test(lines[i]); i++) quote.push(lines[i].replace(/^>\s?/, ''));
+      out.push(`<blockquote>${inlineMd(quote.join(' '))}</blockquote>`);
+      continue;
+    }
+    const para = [];
+    for (; i < lines.length && lines[i].trim() && !/^(#{1,6}\s|```|\s*([-*]|\d+[.)])\s|>|\s*\|)/.test(lines[i]); i++) para.push(lines[i].trim());
+    if (!para.length) { para.push(lines[i].trim()); i++; }
+    out.push(`<p>${inlineMd(para.join(' '))}</p>`);
+  }
+  return out.join('\n');
+}
+
+const KIND_LABEL = { prd: 'Vision', release: 'Release', nfr: 'Non-functional requirements', stack: 'Tech stack', architecture: 'Architecture', adr: 'Decision record' };
+const docState = d => d.changedSinceAccepted ? 'changed since accepted' : d.status || 'unknown';
+const docStateClass = d => d.changedSinceAccepted ? 'stale' : d.status === 'accepted' ? 'passing' : '';
+const docRow = d => `<article class="row"><strong class="row-title"><a href="#document/${enc(d.path)}">${esc(KIND_LABEL[d.kind] ?? d.kind)}${d.kind === 'release' || d.kind === 'adr' ? ` · ${esc(d.path.split('/').pop().replace(/\.md$/, ''))}` : ''}</a></strong><span class="mono">${esc(d.path)}</span><span class="subtle">${d.version == null ? '' : `v${esc(d.version)}`}</span><span class="status ${docStateClass(d)}">${esc(docState(d))}</span>${asArray(d.warnings).length ? `<details data-key="warn:${esc(d.path)}"><summary>${d.warnings.length} warning${d.warnings.length === 1 ? '' : 's'}</summary><ul>${d.warnings.map(w => `<li>${esc(w)}</li>`).join('')}</ul></details>` : ''}</article>`;
+
+const questionRow = q => `<li>${status(q.status)} <strong>${esc(q.id)}</strong> ${esc(q.text)}${q.blocking ? ' <span class="status blocked">blocking</span>' : ''}${q.answer ? `<br><span class="subtle">Answer: ${esc(q.answer)}</span>` : q.recommendedAnswer ? `<br><span class="subtle">Recommended: ${esc(q.recommendedAnswer)}</span>` : ''}</li>`;
+export function planningCard(p) {
+  return `<article class="card"><div class="section-head"><h3>Planning ${esc(p.release)}</h3>${status(p.stage)}</div><p class="subtle">${esc(p.kind)} · ${esc(p.context)}${p.updatedAt ? ` · updated ${esc(p.updatedAt)}` : ''}</p>
+    <ul>${asArray(p.documents).map(d => `<li>${esc(d.doc)}: <a href="#document/${enc(d.path)}">${esc(d.path)}</a> ${status(d.state)}</li>`).join('')}<li>Backlog draft: ${status(p.backlog?.state)}${p.backlog?.published ? ` · ${esc(p.backlog.published)} published` : ''}</li></ul>
+    ${asArray(p.questions).length ? `<h4>Questions</h4><ul>${p.questions.map(questionRow).join('')}</ul>` : '<p class="subtle">No planning questions.</p>'}</article>`;
+}
+export function docChangeRows(changes) {
+  const pending = asArray(changes).filter(c => c.status === 'proposed');
+  return pending.length ? `<h2>Document changes waiting for a decision</h2>${pending.map(c => `<article class="card attention"><strong>${esc(c.id)} · ${esc(c.doc)} · ${esc(c.section)}</strong> ${status(c.status)}<p>${esc(c.reason)}</p><p class="subtle">${c.target ? `<a href="#document/${enc(c.target)}">${esc(c.target)}</a>` : ''}${c.changeId ? ` · raised in ${c.changeId ? `<a href="#change/${enc(c.changeId)}">${esc(c.changeId)}</a>` : ''}` : ''}</p></article>`).join('')}` : '';
+}
+
+export function renderProduct(data, planning) {
+  const docs = asArray(data?.documents);
+  const order = ['prd', 'release', 'nfr', 'stack', 'architecture', 'adr'];
+  const sorted = [...docs].sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind));
+  return `<h1>Product</h1><p class="muted">The product and technical documents, with their acceptance state.</p>
+    ${sorted.length ? sorted.map(docRow).join('') : '<div class="empty">No product documents yet. Planning a release creates them.</div>'}
+    ${docChangeRows(planning?.docChanges)}
+    ${asArray(planning?.planning).length ? `<h2>Planning in progress</h2>${planning.planning.map(planningCard).join('')}` : ''}
+    ${diagnostics([...asArray(data?.diagnostics), ...asArray(planning?.diagnostics)])}`;
+}
+
+export function renderProductDocument(doc) {
+  const history = asArray(doc.history);
+  return `<p class="breadcrumb"><a href="#docs">← Product</a></p><div class="section-head"><div><h1>${esc(doc.title || doc.path)}</h1><p class="meta">${esc(doc.path)} · ${esc(KIND_LABEL[doc.kind] ?? doc.kind)}${doc.version == null ? '' : ` · v${esc(doc.version)}`}</p></div><span class="status ${docStateClass(doc)}">${esc(docState(doc))}</span></div>
+    ${asArray(doc.warnings).length ? `<aside class="notice"><strong>Validation</strong><ul>${doc.warnings.map(w => `<li>${esc(w)}</li>`).join('')}</ul></aside>` : ''}
+    ${doc.changedSinceAccepted ? '<p class="notice">This document was edited after it was accepted. It needs to be accepted again.</p>' : ''}
+    <article class="card markdown">${renderMarkdown(doc.content)}</article>
+    <h2>History</h2>${history.length ? `<table class="md-table"><thead><tr><th>Version</th><th>Date</th><th>Change</th><th>Raised by</th><th>Decisions</th></tr></thead><tbody>${history.map(h => `<tr><td>v${esc(h.version)}</td><td>${esc(h.date)}</td><td>${esc(h.change)}</td><td>${esc(h.byChange)}</td><td>${esc(asArray(h.adrs).join(', '))}</td></tr>`).join('')}</tbody></table>` : '<p class="subtle">No history recorded.</p>'}
+    <p class="meta">Revision <code>${esc(doc.revision || '')}</code>${doc.acceptedRevision ? ` · accepted at <code>${esc(doc.acceptedRevision)}</code>` : ''}</p>`;
+}
+
+const readinessLabel = { ready: 'ready', 'no-record': 'not confirmed', 'not-ready': 'not ready', 'changed-since-ready': 'changed since ready', recorded: 'confirmed' };
+const readinessClass = { ready: 'passing', 'changed-since-ready': 'stale', 'not-ready': 'blocked' };
+const eligible = t => t.eligibility?.eligible ? '<span class="status passing" title="Can start a run now">Eligible now</span>' : '';
+export function ticketRow(t, extra = '') {
+  const searchable = `${t.ref} ${t.key} ${t.title} ${t.release ?? ''} ${t.epic ?? ''} ${t.status} ${t.readiness?.state ?? ''}`.toLowerCase();
+  return `<article class="row change-item" data-search="${esc(searchable)}"><span class="mono">${esc(t.key)}</span><strong class="row-title"><a href="#ticket/${enc(t.ref)}">${esc(t.title)}</a></strong>${extra}${status(t.status)}<span class="status ${readinessClass[t.readiness?.state] ?? ''}">${esc(readinessLabel[t.readiness?.state] ?? label(t.readiness?.state ?? 'unknown'))}</span>${t.blocked ? `<span class="status blocked" title="Waiting for ${esc(asArray(t.blockedBy).join(', '))}">blocked</span>` : ''}${eligible(t)}${t.run ? `<a href="#change/${enc(t.run.changeId)}">Run ${esc(t.run.changeId)}</a>` : ''}</article>`;
+}
+
+export function renderReleases(data, planning) {
+  const releases = asArray(data?.releases);
+  return `<h1>Releases</h1><p class="muted">Each release with its epics and tickets.</p>${trackerNote(data?.tracker)}
+    ${releases.length ? releases.map(r => `<article class="card"><div class="section-head"><h2><a href="#release/${enc(r.id)}">${esc(r.title)}</a></h2><span class="status ${docStateClass(r)}">${esc(r.path ? docState(r) : 'no document')}</span></div><p class="meta">${esc(r.id)}${r.kind ? ` · ${esc(r.kind)}` : ''} · ${asArray(r.epics).length} epic${asArray(r.epics).length === 1 ? '' : 's'}</p>${bar(r.progress, `${r.title} progress`)}<p class="stat">${esc(percent(r.progress))}</p>${r.planningStage ? `<p class="subtle">Planning stage: ${esc(r.planningStage)}</p>` : ''}</article>`).join('') : '<div class="empty">No releases yet. Planning a release creates the first one.</div>'}
+    ${diagnostics([...asArray(data?.diagnostics), ...asArray(planning?.diagnostics)])}`;
+}
+
+export function renderRelease(data, planning) {
+  const r = data?.release;
+  if (!r) return `<h1>Release not found</h1><p>The requested release is unavailable.</p><a href="#releases">Back to releases</a>`;
+  const plan = asArray(planning?.planning).find(p => p.release === r.id);
+  const epic = e => `<section class="milestone" id="epic-${esc(e.id)}"><div class="section-head"><h2>${esc(e.id)} · ${esc(e.title)}</h2>${status(e.status)}</div>${e.outcome ? `<p>${esc(e.outcome)}</p>` : ''}<p class="subtle">Order ${esc(e.order ?? '?')}${asArray(e.dependsOn).length ? ` · depends on ${esc(e.dependsOn.join(', '))}` : ' · no dependencies'}</p>${asArray(e.capabilities).length ? `<ul>${e.capabilities.map(c => `<li>${esc(c)}</li>`).join('')}</ul>` : ''}${bar(e.progress, `${e.id} progress`)}<p class="stat">${esc(percent(e.progress))}</p>${asArray(e.tickets).length ? e.tickets.map(t => ticketRow(t)).join('') : '<p class="subtle">No tickets in this epic yet.</p>'}</section>`;
+  return `<p class="breadcrumb"><a href="#releases">← Releases</a></p><div class="section-head"><div><h1>${esc(r.title)}</h1><p class="meta">${esc(r.id)}${r.kind ? ` · ${esc(r.kind)}` : ''}${r.version == null ? '' : ` · v${esc(r.version)}`}</p></div>${r.path ? `<span class="status ${docStateClass(r)}">${esc(docState(r))}</span>` : '<span class="status">no document</span>'}</div>
+    ${trackerNote(data.tracker)}${r.goal ? `<article class="card"><strong>Goal</strong><p>${esc(r.goal)}</p></article>` : ''}
+    <section class="card"><strong>Progress</strong>${bar(r.progress, 'Release progress')}<p class="stat">${esc(percent(r.progress))}</p></section>
+    ${asArray(r.successCriteria).length ? `<h2>Success criteria</h2><ul>${r.successCriteria.map(c => `<li>${esc(c)}</li>`).join('')}</ul>` : ''}
+    <h2>Epics</h2>${asArray(r.epics).length ? r.epics.map(epic).join('') : '<div class="empty">This release has no epics yet.</div>'}
+    ${asArray(r.unassigned).length ? `<h2>Tickets without an epic</h2>${r.unassigned.map(t => ticketRow(t)).join('')}` : ''}
+    ${r.path ? `<p><a href="#document/${enc(r.path)}">Open the release document</a></p>` : ''}
+    ${plan ? `<h2>Planning</h2>${planningCard(plan)}` : ''}${diagnostics([...asArray(data.diagnostics), ...asArray(planning?.diagnostics)])}`;
+}
+
+export const BACKLOG_FILTERS = [
+  ['all', 'All', () => true],
+  ['ready', 'Ready', t => t.status === 'ready'],
+  ['draft', 'Draft', t => t.status === 'draft'],
+  ['changed', 'Changed since ready', t => t.readiness?.state === 'changed-since-ready'],
+  ['blocked', 'Blocked', t => t.blocked === true],
+  ['in-progress', 'In progress', t => t.status === 'in-progress'],
+  ['in-review', 'In review', t => t.status === 'in-review'],
+  ['eligible', 'Eligible now', t => t.eligibility?.eligible === true],
+];
+export function filterBacklog(tickets, filter) {
+  const entry = BACKLOG_FILTERS.find(([id]) => id === filter) ?? BACKLOG_FILTERS[0];
+  return asArray(tickets).filter(entry[2]);
+}
+export function renderBacklog(data, filter = 'all') {
+  const tickets = asArray(data?.tickets), active = BACKLOG_FILTERS.some(([id]) => id === filter) ? filter : 'all';
+  const shown = filterBacklog(tickets, active);
+  const par = data?.parallel;
+  return `<div class="section-head"><div><h1>Backlog</h1><p class="muted">Tickets with their readiness, dependencies and runs.${par ? ` ${esc(par.activeRuns)} of ${esc(par.maxActiveRuns)} parallel runs active.` : ''}</p></div><label>Filter <input class="search" id="change-filter" type="search" placeholder="Filter tickets…" aria-label="Filter tickets"></label></div>
+    <nav class="tabs" aria-label="Backlog filters">${BACKLOG_FILTERS.map(([id, text, fn]) => `<a href="#backlog/${id}" ${id === active ? 'aria-current="page"' : ''}>${esc(text)} <span class="subtle">${tickets.filter(fn).length}</span></a>`).join('')}</nav>
+    ${trackerNote(data?.tracker)}
+    ${shown.length ? `<div id="change-list">${shown.map(t => ticketRow(t, `<span class="subtle">${esc([t.release, t.epic].filter(Boolean).join(' · '))}</span>`)).join('')}</div>` : `<div class="empty">${tickets.length ? 'No tickets match this filter.' : 'The backlog is empty.'}</div>`}
+    ${diagnostics(data?.diagnostics)}`;
+}
+
+export function renderTicket(data, ref) {
+  const t = asArray(data?.tickets).find(x => x.ref === ref);
+  if (!t) return `<h1>Ticket not found</h1><p>The requested ticket is not in the backlog.</p><a href="#backlog">Back to the backlog</a>`;
+  return `<p class="breadcrumb"><a href="#backlog">← Backlog</a></p><div class="section-head"><div><h1>${esc(t.title)}</h1><p class="meta">${esc(t.ref)}${t.release ? ` · <a href="#release/${enc(t.release)}">${esc(t.release)}</a>` : ''}${t.epic ? ` · ${esc(t.epic)}` : ''}</p></div>${status(t.status)}</div>
+    <p><span class="status ${readinessClass[t.readiness?.state] ?? ''}">${esc(readinessLabel[t.readiness?.state] ?? label(t.readiness?.state ?? 'unknown'))}</span>${t.readiness?.approvedAt ? ` <span class="subtle">confirmed ${esc(t.readiness.approvedAt)}</span>` : ''} ${eligible(t)}</p>
+    ${t.eligibility && !t.eligibility.eligible && asArray(t.eligibility.reasons).length ? `<p class="subtle">Not eligible now: ${t.eligibility.reasons.map(esc).join(' ')}</p>` : ''}
+    <h2>Dependencies</h2>${asArray(t.dependencies).length ? `<ul>${t.dependencies.map(d => `<li><a href="#ticket/${enc(d.ref)}">${esc(d.ref)}</a> ${status(d.status)}</li>`).join('')}</ul>` : `<p class="subtle">${t.dependenciesKnown === false ? 'Dependencies are not part of the cached summary.' : 'No dependencies.'}</p>`}
+    <h2>Runs</h2>${asArray(t.runs).length ? t.runs.map(r => `<article class="row"><a href="#change/${enc(r.changeId)}">${esc(r.changeId)}</a>${r.stage ? status(r.stage) : ''}${r.status ? status(r.status) : ''}</article>`).join('') : '<p class="subtle">No run has started on this ticket.</p>'}
+    ${trackerNote(data.tracker)}${diagnostics(data.diagnostics)}`;
+}
+
 function lineDiff(left, right) {
   const before = String(left ?? '').split('\n');
   const after = String(right ?? '').split('\n');
@@ -92,8 +256,8 @@ function lineDiff(left, right) {
   return `<div class="pre" aria-label="Changed lines">${lines.join('')}</div>`;
 }
 export function renderDocument(doc, counterpart=null, compare=false) {
-  if(!doc) return `<h1>Document not found</h1><p>This document is unavailable from the project catalog.</p><a href="#docs">Back to Documentation</a>`;
-  const body=`<p class="breadcrumb"><a href="#docs">← Documentation</a></p><div class="section-head"><div><h1>${esc(doc.title || doc.path || doc.id)}</h1><p class="meta">${esc(doc.path || doc.id)} · ${esc(doc.role || 'document')} · ${esc(doc.revision || 'revision unknown')}</p></div>${status(doc.role)}</div>
+  if(!doc) return `<h1>Document not found</h1><p>This document is unavailable from the project catalog.</p><a href="#docs">Back to Product</a>`;
+  const body=`<p class="breadcrumb"><a href="#docs">← Product</a></p><div class="section-head"><div><h1>${esc(doc.title || doc.path || doc.id)}</h1><p class="meta">${esc(doc.path || doc.id)} · ${esc(doc.role || 'document')} · ${esc(doc.revision || 'revision unknown')}</p></div>${status(doc.role)}</div>
     ${doc.truncated ? '<p class="notice">Content is truncated to the display limit.</p>':''}
     ${doc.mediaType?.startsWith('image/') && doc.content ? `<img alt="${esc(doc.title || 'Evidence image')}" src="data:${esc(['image/png','image/jpeg','image/gif','image/webp'].includes(doc.mediaType)?doc.mediaType:'image/png')};base64,${esc(doc.content)}">` : doc.content !== undefined ? `<pre class="pre">${esc(doc.content)}</pre>` : '<p class="notice">Content is unavailable.</p>'}
     ${doc.counterpartId ? `<p><a href="#document/${enc(doc.id)}/compare">${compare?'Showing comparison':'Compare with counterpart'}</a></p>`:''}
@@ -244,7 +408,7 @@ function fail(error, routePath) {
 }
 
 function setNav(page) {
-  const section = ({ change: 'changes', document: 'docs' })[page] ?? page;
+  const section = ({ change: 'changes', document: 'docs', release: 'releases', ticket: 'backlog' })[page] ?? page;
   for (const link of document.querySelectorAll('.primary-nav a')) {
     if (link.hash === `#${section}`) link.setAttribute('aria-current', 'page');
     else link.removeAttribute('aria-current');
@@ -255,16 +419,29 @@ let renderSerial=0;let initialWorktreeId=null;
 async function renderRoute(routePath = route(), moveFocus = false, live = false) {
   const serial=++renderSerial;if(!live){setBusy(true);setNav(routePath.page);}
   const saved=live?captureViewState($('#view')):null;
-  if(!live)loading(({changes:'Changes',change:'Change',roadmap:'Roadmap',docs:'Documentation',document:'Document',git:'Git status'})[routePath.page]||'Harness UI');
+  if(!live)loading(({changes:'Changes',change:'Change',docs:'Product',document:'Document',releases:'Releases',release:'Release',backlog:'Backlog',ticket:'Ticket',git:'Git status'})[routePath.page]||'Harness UI');
   try {
     let markup='';
     switch(routePath.page){
       case 'changes': markup=renderChangeList(await getJSON('/api/changes'));break;
       case 'change': markup=renderChangeDetail(await getJSON(`/api/changes/${enc(routePath.id)}`));break;
-      case 'roadmap': markup=renderRoadmap(await getJSON('/api/roadmap'),routePath.id==='ready');break;
-      case 'docs': markup=renderDocuments(await getJSON('/api/documents'));break;
+      case 'docs': {
+        const [documents,planning]=await Promise.all([getJSON('/api/documents'),getJSON('/api/planning')]);
+        markup=renderProduct(documents,planning);break;
+      }
+      case 'releases': {
+        const [releases,planning]=await Promise.all([getJSON('/api/releases'),getJSON('/api/planning')]);
+        markup=renderReleases(releases,planning);break;
+      }
+      case 'release': {
+        const [release,planning]=await Promise.all([getJSON(`/api/releases/${enc(routePath.id)}`),getJSON('/api/planning')]);
+        markup=renderRelease(release,planning);break;
+      }
+      case 'backlog': markup=renderBacklog(await getJSON('/api/backlog'),routePath.id);break;
+      case 'ticket': markup=renderTicket(await getJSON('/api/backlog'),routePath.id);break;
       case 'document': {
         const doc=await getJSON(`/api/documents/${enc(routePath.id)}`);
+        if(doc.kind){markup=renderProductDocument(doc);break;}
         let counterpart=null;const compare=routePath.mode==='compare';
         if(compare&&doc.counterpartId){try{counterpart=await getJSON(`/api/documents/${enc(doc.counterpartId)}`)}catch(e){if(e.status!==404)throw e;}}
         markup=renderDocument(doc,counterpart,compare);break;

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
-import {renderChangeList,renderChangeDetail,renderRoadmap,renderDocuments,renderDocument,renderGitList,roadmapProgress,applyViewState,shouldHold,startLive,liveLabel} from '../app.mjs';
+import {renderChangeList,renderChangeDetail,renderDocument,renderGitList,renderProduct,renderProductDocument,renderReleases,renderRelease,renderBacklog,renderTicket,filterBacklog,renderMarkdown,trackerNote,timeAgo,applyViewState,shouldHold,startLive,liveLabel} from '../app.mjs';
 
 test('change list groups blocker and CI wait by recorded owner and escapes untrusted content',()=>{
   const html=renderChangeList({changes:[
@@ -30,21 +30,118 @@ test('change detail renders immediate edges, acceptance evidence, attempts and a
   assert.match(html,/#git\/tree-1\/status/);
 });
 
-test('roadmap progress retains all denominators and renders milestone outcomes and eligible unticketed slices',()=>{
-  const roadmap={milestones:[{id:'m1',title:'Core',outcome:'Core outcome',slices:[{id:'done',title:'Done',status:'done',outcome:'First outcome'},{id:'active',title:'Active',status:'in-progress'},{id:'ready',title:'Ready',status:'planned',eligibility:{eligible:true,reasons:[],evidence:['candidate scan']}}]},{id:'m2',title:'Next',slices:[{id:'later',title:'Later',status:'planned'}]}]};
-  assert.deepEqual(roadmapProgress(roadmap.milestones.flatMap(m=>m.slices)),{total:4,done:1,active:1,percent:25});
-  const html=renderRoadmap(roadmap,true);
-  assert.match(html,/1 of 4 complete · 1 in progress/);
-  assert.match(html,/Core outcome/);
-  assert.match(html,/Ready to start/);
-  assert.match(html,/candidate scan/);
-  assert.doesNotMatch(html,/>Later</);
-  assert.match(renderRoadmap({milestones:[]}),/No roadmap progress to report/);
-  assert.doesNotMatch(renderRoadmap({milestones:[]}),/<progress/);
+const ticket=(o={})=>({ref:'files:MVP-1',key:'MVP-1',title:'Cancel <order>',release:'mvp',epic:'E-1',status:'ready',readiness:{state:'ready'},dependencies:[],blocked:false,blockedBy:[],run:null,runs:[],eligibility:{eligible:false,code:null,reasons:[]},...o});
+
+test('the Product view lists documents with state, warnings, pending changes and planning, and escapes text',()=>{
+  const html=renderProduct({documents:[
+    {path:'context/product/prd.md',kind:'prd',version:2,status:'accepted',changedSinceAccepted:false,warnings:[]},
+    {path:'context/product/nfr.md',kind:'nfr',version:1,status:'accepted',changedSinceAccepted:true,warnings:['target <missing>']},
+    {path:'context/tech/architecture.md',kind:'architecture',version:1,status:'draft',changedSinceAccepted:false,warnings:[]}]},
+    {planning:[{release:'r2',kind:'release',context:'brownfield',stage:'release',documents:[{doc:'prd',path:'context/product/prd.md',state:'accepted'}],backlog:{state:'missing',published:0},questions:[{id:'PQ-1',text:'Partial <refunds>?',status:'open',blocking:true,recommendedAnswer:'No'}]}],
+      docChanges:[{id:'D1',doc:'release',section:'Constraints',status:'proposed',reason:'Slow payments',target:'context/product/releases/mvp.md',changeId:'delivery'},{id:'D2',status:'approved'}]});
+  assert.match(html,/<h1>Product<\/h1>/);
+  assert.match(html,/href="#document\/context%2Fproduct%2Fprd\.md"/);
+  assert.match(html,/changed since accepted/);
+  assert.match(html,/1 warning/);
+  assert.match(html,/target &lt;missing&gt;/);
+  assert.doesNotMatch(html,/<missing>|<refunds>/);
+  assert.match(html,/Document changes waiting for a decision[\s\S]*D1/);
+  assert.doesNotMatch(html,/D2/);
+  assert.match(html,/Planning r2[\s\S]*PQ-1[\s\S]*blocking/);
+  assert.match(renderProduct({documents:[]},{}),/No product documents yet/);
 });
 
-test('documents distinguish empty catalog and compare text revisions as escaped content',()=>{
-  assert.match(renderDocuments({documents:[]}),/No supported documents/);
+test('a product document page renders Markdown safely beside its history',()=>{
+  const html=renderProductDocument({path:'context/product/prd.md',kind:'prd',title:'Vision',version:2,status:'accepted',changedSinceAccepted:true,warnings:[],
+    content:'## Goal\n\nShip **fast** <script>alert(1)</script> and [docs](https://example.test/a?b=1&c=2) or [file](../x.md).\n\n- one\n- two\n\n| a | b |\n| - | - |\n| 1 | 2 |\n\n```\n<b>code</b>\n```\n',
+    history:[{version:1,date:'2026-11-20',change:'Initial draft',byChange:'planning:mvp',adrs:[]},{version:2,date:'2026-11-24',change:'Narrowed',byChange:'groom:files:MVP-2',adrs:['ADR-0001']}],revision:'sha256:abc',acceptedRevision:'sha256:abd'});
+  assert.match(html,/<h3>Goal<\/h3>/);
+  assert.match(html,/<strong>fast<\/strong>/);
+  assert.match(html,/&lt;script&gt;alert\(1\)&lt;\/script&gt;/);
+  assert.doesNotMatch(html,/<script>/);
+  assert.match(html,/<a href="https:\/\/example\.test\/a\?b=1&amp;c=2" rel="noopener noreferrer">docs<\/a>/);
+  assert.doesNotMatch(html,/href="\.\.\/x\.md"/);
+  assert.match(html,/<ul><li>one<\/li><li>two<\/li><\/ul>/);
+  assert.match(html,/<table class="md-table">[\s\S]*<td>1<\/td>/);
+  assert.match(html,/<pre class="pre">&lt;b&gt;code&lt;\/b&gt;<\/pre>/);
+  assert.match(html,/History[\s\S]*v1[\s\S]*Initial draft[\s\S]*ADR-0001/);
+  assert.match(html,/edited after it was accepted/);
+  assert.doesNotMatch(renderMarkdown('<img src=x onerror=alert(1)> `<i>`'),/<img|<i>/);
+});
+
+test('the Releases view and a release page show epics in order with tickets, progress and links',()=>{
+  const progress={total:3,done:1,inProgress:1,inReview:0,ready:1,draft:0,percent:33};
+  const release={id:'mvp',title:'MVP <one>',kind:'mvp',path:'context/product/releases/mvp.md',status:'accepted',version:1,changedSinceAccepted:false,goal:'Cancel orders',successCriteria:['80% self-service'],progress,planningStage:null,
+    epics:[{id:'E-1',title:'Cancel',outcome:'Cancel alone',order:1,dependsOn:[],capabilities:['Cancel action'],status:'in-progress',progress,tickets:[ticket({status:'in-progress',run:{changeId:'delivery',stage:'implementing',status:'active'}}),ticket({ref:'files:MVP-2',key:'MVP-2',title:'Second',eligibility:{eligible:true}})]},
+      {id:'E-2',title:'Notify',outcome:'',order:2,dependsOn:['E-1'],capabilities:[],status:'draft',progress:{total:0},tickets:[]}],
+    unassigned:[ticket({ref:'files:MVP-9',key:'MVP-9',title:'Loose',epic:null})]};
+  const list=renderReleases({releases:[release],tracker:{source:'files'}},{});
+  assert.match(list,/href="#release\/mvp"/);
+  assert.match(list,/1 of 3 done · 1 in progress/);
+  assert.match(list,/MVP &lt;one&gt;/);
+  const page=renderRelease({release,tracker:{source:'files'},diagnostics:[]},{planning:[{release:'mvp',kind:'mvp',context:'greenfield',stage:'frozen',documents:[],backlog:{state:'accepted',published:3},questions:[]}]});
+  assert.ok(page.indexOf('E-1 · Cancel')<page.indexOf('E-2 · Notify'));
+  assert.match(page,/80% self-service/);
+  assert.match(page,/<progress aria-label="Release progress" value="1" max="3">/);
+  assert.match(page,/depends on E-1/);
+  assert.match(page,/href="#ticket\/files%3AMVP-1"/);
+  assert.match(page,/href="#change\/delivery">Run delivery/);
+  assert.match(page,/Eligible now/);
+  assert.match(page,/Tickets without an epic[\s\S]*Loose/);
+  assert.match(page,/No tickets in this epic yet/);
+  assert.match(page,/Planning mvp/);
+  assert.match(renderRelease({release:null}),/Release not found/);
+  assert.match(renderReleases({releases:[]},{}),/No releases yet/);
+});
+
+test('the Backlog view filters by state, keeps the totals and marks what is eligible now',()=>{
+  const tickets=[
+    ticket({key:'A',ref:'files:A',status:'ready',eligibility:{eligible:true}}),
+    ticket({key:'B',ref:'files:B',status:'draft',readiness:{state:'no-record'}}),
+    ticket({key:'C',ref:'files:C',status:'draft',readiness:{state:'changed-since-ready'}}),
+    ticket({key:'D',ref:'files:D',status:'ready',blocked:true,blockedBy:['files:A']}),
+    ticket({key:'E',ref:'files:E',status:'in-progress',run:{changeId:'delivery'},runs:[{changeId:'delivery',stage:'implementing',status:'active'}]}),
+    ticket({key:'F',ref:'files:F',status:'in-review'})];
+  const keys=filter=>filterBacklog(tickets,filter).map(t=>t.key).join('');
+  assert.equal(keys('all'),'ABCDEF');
+  assert.equal(keys('ready'),'AD');
+  assert.equal(keys('draft'),'BC');
+  assert.equal(keys('changed'),'C');
+  assert.equal(keys('blocked'),'D');
+  assert.equal(keys('in-progress'),'E');
+  assert.equal(keys('in-review'),'F');
+  assert.equal(keys('eligible'),'A');
+  assert.equal(keys('nonsense'),'ABCDEF');
+  const html=renderBacklog({tickets,parallel:{maxActiveRuns:3,activeRuns:2},tracker:{source:'files'}},'blocked');
+  assert.match(html,/2 of 3 parallel runs active/);
+  assert.match(html,/<a href="#backlog\/blocked" aria-current="page">Blocked <span class="subtle">1<\/span>/);
+  assert.match(html,/<a href="#backlog\/ready" >Ready <span class="subtle">2<\/span>/);
+  assert.match(html,/blocked/);
+  assert.doesNotMatch(html,/Eligible now<\/span><\/article>/);
+  const all=renderBacklog({tickets,tracker:{source:'files'}});
+  assert.match(all,/Eligible now/);
+  assert.match(all,/changed since ready/);
+  assert.match(all,/href="#change\/delivery">Run delivery/);
+  assert.match(all,/id="change-filter"/);
+  assert.match(renderBacklog({tickets:[]}),/The backlog is empty/);
+  assert.match(renderBacklog({tickets},'in-review').replace(/\s+/g,' '),/F/);
+  assert.match(renderBacklog({tickets:[ticket()]},'blocked'),/No tickets match this filter/);
+  assert.match(renderTicket({tickets,tracker:{source:'files'}},'files:E'),/href="#change\/delivery"/);
+  assert.match(renderTicket({tickets},'files:none'),/Ticket not found/);
+});
+
+test('a cached backlog says how old it is, and a missing cache says what to ask for',()=>{
+  const now=Date.parse('2026-11-27T12:00:00Z');
+  assert.match(trackerNote({source:'cache',kind:'github',missing:true,say:'No cache yet: ask the agent to refresh the backlog.'},now),/No cache yet: ask the agent to refresh the backlog/);
+  assert.match(trackerNote({source:'cache',kind:'linear',missing:false,fetchedAt:'2026-11-27T10:00:00Z'},now),/linear tickets · cached 2 h ago/);
+  assert.equal(trackerNote({source:'files'},now),'');
+  assert.equal(timeAgo('2026-11-27T11:59:50Z',now),'just now');
+  assert.equal(timeAgo('2026-11-27T11:30:00Z',now),'30 min ago');
+  assert.equal(timeAgo('2026-11-20T12:00:00Z',now),'7 days ago');
+  assert.match(renderBacklog({tickets:[],tracker:{source:'cache',kind:'github',missing:true,say:'No cache yet: ask the agent to refresh the backlog.'}}),/No cache yet/);
+});
+
+test('catalog documents still render with a comparison, as escaped content',()=>{
   const html=renderDocument({id:'approved',title:'Approved',role:'approved',counterpartId:'current',content:'Keep <safe>.'},{id:'current',title:'Current',role:'current',content:'Keep <safe>!'},true);
   assert.match(html,/Showing comparison/);
   assert.match(html,/− Keep &lt;safe&gt;\./);
@@ -52,6 +149,7 @@ test('documents distinguish empty catalog and compare text revisions as escaped 
   assert.doesNotMatch(html,/<safe>/);
   assert.match(renderDocument({id:'draft',role:'draft',counterpartId:'missing',content:'Draft text'},null,true),/Approved copy unavailable/);
 });
+
 
 test('Git view distinguishes absent registration, unavailable tree, clean tree, and untracked entries',()=>{
   assert.match(renderGitList({worktrees:[]},'', 'status',null),/No worktrees are registered/);

@@ -3,7 +3,8 @@ import { mkdtemp, mkdir, readFile, realpath, rm, symlink, writeFile } from 'node
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
-import { createFixture, git } from '../../test/fixture.mjs';
+import { createFixture, git, write } from '../../test/fixture.mjs';
+import { revisionHash } from '../../../lib/util.mjs';
 import { listDocuments, listWorktrees, readDocument, readWorktree, worktreeId } from '../index.mjs';
 
 const scratch = [];
@@ -15,6 +16,24 @@ async function fixture(t) {
   return createFixture(await realpath(dir));
 }
 
+// The change-evidence catalog also reads the older layout (a shared PRD plus a run's frozen PRD and roadmap copies).
+// The sample project is on the v2 layout, so these files are added here.
+const approvedPrd = '---\nproject: Order Desk\nversion: 1\nstatus: locked\n---\n\n# Product requirements\n\nSend one cancellation notice.\n';
+const currentPrd = approvedPrd.replace('version: 1', 'version: 2').replace('Send one cancellation notice.', 'Send a cancellation notice and a receipt.');
+async function addLegacyCatalog(f) {
+  const dir = join(f.root, 'context/changes/delivery');
+  const roadmap = '# Roadmap\n\nFrozen copy.\n';
+  write(join(f.root, 'context/foundation/prd.md'), currentPrd);
+  write(join(dir, 'handoff/prd.md'), approvedPrd);
+  write(join(dir, 'handoff/roadmap.md'), roadmap);
+  write(join(dir, 'requirements/ticket.md'), '# Draft ticket\n');
+  const runPath = join(dir, 'run.json');
+  const run = JSON.parse(await readFile(runPath, 'utf8'));
+  run.pins.prd = revisionHash(approvedPrd);
+  run.pins.roadmap = revisionHash(roadmap);
+  await writeFile(runPath, JSON.stringify(run));
+}
+
 function recordsFor(f) {
   return [
     { id: 'delivery', runPath: 'context/changes/delivery', worktreePath: f.worktree, worktreeBranch: 'cp/delivery' },
@@ -24,6 +43,7 @@ function recordsFor(f) {
 
 test('catalog opens the pinned PRD snapshot after the current PRD changes', async t => {
   const f = await fixture(t);
+  await addLegacyCatalog(f);
   const records = recordsFor(f);
   const { documents } = await listDocuments(f.root, records);
   const current = documents.find(doc => doc.id === 'context/foundation/prd.md');
@@ -51,6 +71,7 @@ test('catalog opens the pinned PRD snapshot after the current PRD changes', asyn
 
 test('catalog includes README and leaves an unapproved PRD snapshot labeled draft', async t => {
   const f = await fixture(t);
+  await addLegacyCatalog(f);
   const rec = { id: 'delivery', runPath: 'context/changes/delivery' };
   const runPath = join(f.root, rec.runPath, 'run.json');
   const run = JSON.parse(await readFile(runPath, 'utf8'));
