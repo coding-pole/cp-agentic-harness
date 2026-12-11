@@ -1,4 +1,5 @@
 // verifying → publishing → pr-checks → ready-for-human-approval → closed.
+import { isClosedRun } from "./intake.mjs";
 import { syncStatus, carryPending } from "../tracker/sync.mjs";
 import { existsSync, readdirSync, openSync, closeSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
@@ -624,9 +625,9 @@ const portsDir = (ctx) => join(G.commonDir(ctx.root), "cp", "qa-ports");
 const portFile = (ctx, port) => join(portsDir(ctx), `${port}.json`);
 
 /** Does the run that holds a port reservation still exist and not stand closed? A reservation of a vanished or closed run is stale. */
-function holderLive(ctx, id) {
+export function holderLive(ctx, id) {
   if (typeof id !== "string" || !/^[a-z][a-z0-9]*(-[a-z0-9]+)*$/.test(id)) return false;
-  try { return readJson(join(changeDir(ctx.root, id), "run.json")).stage !== "closed"; } catch { return false; }
+  try { const run = readJson(join(changeDir(ctx.root, id), "run.json")); return run.stage !== "closed" && !isClosedRun(ctx.root, id, run); } catch { return false; }
 }
 
 const portFree = (port) => new Promise((resolve) => {

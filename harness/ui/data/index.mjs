@@ -12,7 +12,7 @@ import { parseTicket as parseTicketV2 } from "../../lib/ticket.mjs";
 import { readRecord, readinessState } from "../../lib/readiness.mjs";
 import { FilesTracker } from "../../lib/tracker/files.mjs";
 import { loadProfileSettings } from "../../lib/tracker/index.mjs";
-import { TICKET_REF, assertEligible, isActiveRun, mergedTickets } from "../../lib/commands/intake.mjs";
+import { TICKET_REF, assertEligible, isActiveRun, isClosedRun, mergedTickets } from "../../lib/commands/intake.mjs";
 import { validate as validateSchema } from "../../lib/schema.mjs";
 
 const CHANGES = "context/changes";
@@ -683,7 +683,7 @@ export async function loadBacklog(rootArg) {
       run: run && { changeId: run.changeId, stage: run.stage, status: run.status }, runs: runs.map(({ changeId, stage, status }) => ({ changeId, stage, status })) };
     return { ...entry, eligibility: eligibilityOf(root, live, entry, settings) };
   });
-  const active = live.filter(item => isActiveRun(item.run));
+  const active = live.filter(item => isActiveRun(item.run) && !isClosedRun(root, item.id, item.run));
   return { tickets: entries, tracker, parallel: { maxActiveRuns: settings.parallel.max_active_runs, activeRuns: active.length }, diagnostics };
 }
 

@@ -16,7 +16,7 @@ import { validateProfileText } from "../validators.mjs";
 import { validate } from "../schema.mjs";
 import { getTracker, loadProfileSettings } from "../tracker/index.mjs";
 import { trackerDown } from "../tracker/exec.mjs";
-import { gateIntake, gateEntry, needsRetire, reopenIntake } from "./intake.mjs";
+import { gateIntake, isClosedRun, gateEntry, needsRetire, reopenIntake } from "./intake.mjs";
 import { STEPS, cmdStart, cmdGateSkill, ticketEditedSinceApproval } from "./steps.mjs";
 import { cmdVerify, cmdPublish, cmdCi, cmdReady, cmdQaEnv, acceptedReviewEvents, acceptedQaEvents } from "./pr.mjs";
 import { cmdResume } from "./resume.mjs";
@@ -363,7 +363,7 @@ function planningInProgress(root) {
 function openRuns(root) {
   const out = [];
   for (const id of listDirs(join(root, "context", "changes"))) {
-    try { const ctx = new RunCtx(root, id).load(); if (ctx.run.stage !== "closed") out.push(ctx); } catch { /* an older or unreadable run is not this command's business */ }
+    try { const ctx = new RunCtx(root, id).load(); if (ctx.run.stage !== "closed" && !isClosedRun(root, id, ctx.run)) out.push(ctx); } catch { /* an older or unreadable run is not this command's business */ }
   }
   return out;
 }

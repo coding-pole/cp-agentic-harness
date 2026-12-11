@@ -128,3 +128,9 @@ Existing v1 repositories can move to v2 in a conversation. The repository's docs
 **Known limits, for the next phases**
 
 - `cp plan-state freeze` reports `created` as the number of published tickets, not the number actually created; harmless here.
+
+**Pilot fixes**
+
+- P-v2-1: a merged PR leaves its mirror (`run.json` at `pr-checks`, status `active`) on the base branch, so each merged ticket leaked an active-run slot (`parallel-limit`, `dependency-active`, the `cp next` "Also in progress" list). `isClosedRun` in `intake.mjs` now excludes a run from all of these when (1) a closed record `<git-common-dir>/cp/closed/<id>-<ms>/` exists for the same ticket and PR, or (2) the primary checkout is on the run's base branch, the run folder is tracked there, and the worktree path and local branch the run recorded are both gone (merged mirror, fresh clone). Fresh clone with no closed record: case (2) applies, so a merged change never blocks forever; the tracked-mirror rule applies only while the primary checkout is on the run's base branch; a mirror whose worktree or local branch still exists, or one seen from another branch, is still counted. No file format changed. The `parallel-limit` refusal now names the active changes. The UI goes through `assertEligible`, and its `activeRuns` counter now filters with `isClosedRun` too (`ui/data/index.mjs`). Test: `harness/test/closed-runs.test.mjs`.
+- The UI's `activeRuns` count and the existing UI data test's refusal wording (`/still being worked on/`) were updated; `closed-runs.test.mjs` asserts the backlog count ignores merged mirrors.
+- `holderLive` (QA-port reservations, `pr.mjs`) also uses `isClosedRun`, so a merged mirror no longer holds a port. `closed-runs.test.mjs` has a negative table (worktree exists, only the branch exists, other branch, untracked, not at `pr-checks`, archive with another PR or ticket) and the archive fixture carries `stage: closed` plus a `CLOSED` event.

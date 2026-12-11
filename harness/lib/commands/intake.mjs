@@ -84,12 +84,38 @@ const ACTIVE_STAGES = new Set(["intake", "requirements-approval", "entry", "plan
 export const isActiveRun = (run) => ACTIVE_STAGES.has(run?.stage);
 
 /**
+ * Has this run already ended although its mirror says otherwise? A merged PR leaves `context/changes/<id>/run.json` on the base
+ * branch at stage `pr-checks` for good, and `cp close` only moves the canonical copy away. Two signals, no file format changes:
+ *  1. the closed record `<git-common-dir>/cp/closed/<id>-<ms>/` (the archive `cp close` writes) for the same ticket and PR;
+ *  2. the folder is tracked in the primary checkout while it is on the run's base branch and the run's worktree and local branch are both gone. A live run's canonical copy is never
+ *     committed there (only its branch carries the mirror), so a tracked folder is a merged mirror. This is the fresh-clone
+ *     outcome: with no local record, a mirror that arrived through the base branch counts as merged and never blocks.
+ */
+export function isClosedRun(root, id, run) {
+  try {
+    const archive = join(G.commonDir(root), "cp", "closed");
+    if (existsSync(archive)) {
+      for (const n of readdirSync(archive)) {
+        if (!n.startsWith(`${id}-`) || !/^\d+$/.test(n.slice(id.length + 1))) continue;
+        const a = readJsonSafe(join(archive, n, "run.json"));
+        if (a?.source?.ref === run?.source?.ref && (a?.pr?.number ?? null) === (run?.pr?.number ?? null)) return true;
+      }
+    }
+    const base = run?.repository?.baseBranch;
+    if (base && run?.stage === "pr-checks" && typeof run.worktree?.path === "string" && !existsSync(run.worktree.path) && !G.revParse(root, `refs/heads/${run.worktree.branch}`) && G.git(root, ["rev-parse", "--abbrev-ref", "HEAD"], { allowFail: true }) === base
+      && G.git(root, ["ls-files", "--", `context/changes/${id}/run.json`], { allowFail: true })) return true;
+  } catch { /* an unreadable record leaves the run as it is */ }
+  return false;
+}
+
+/**
  * A run may start when no blocking dependency of its ticket is in a run that has not closed (`dependency-active`) and fewer
  * than `parallel.max_active_runs` runs are active (`parallel-limit`). A dependency that is neither done nor in a run is not a
  * refusal here: the intake gate waits for it (`dependency-unmet`).
  */
 export function assertEligible(root, runs, ref, view, settings) {
   const deps = new Set((view.meta?.dependencies || []).map(String));
+  runs = runs.filter((x) => !isClosedRun(root, x.id, x.run));
   for (const { id, run } of runs) {
     const dep = run.source?.ref;
     if (dep && deps.has(dep) && run.stage !== "closed") {
@@ -103,8 +129,8 @@ export function assertEligible(root, runs, ref, view, settings) {
   const active = runs.filter((x) => isActiveRun(x.run));
   if (active.length >= max) {
     throw reject("parallel-limit", `${active.length} change(s) are active and parallel.max_active_runs is ${max}: ${active.map((x) => x.id).join(", ")}`, {
-      say: `${active.length === 1 ? "One change is" : `${active.length} changes are`} already in progress, which is the limit for this project (${max} at a time). Finish one of them first, or ask to raise the limit.`,
-      fix: "Wait until an active change reaches ready for review, or raise parallel.max_active_runs in the repository profile.",
+      say: `${active.length === 1 ? "The change" : "The changes"} ${active.map((x) => x.id).join(", ")} ${active.length === 1 ? "is" : "are"} still being worked on, and this project runs at most ${max} at a time.`,
+      fix: `Wait until one of ${active.map((x) => x.id).join(", ")} is ready for review, or raise parallel.max_active_runs in the repository profile.`,
     });
   }
 }
@@ -139,7 +165,7 @@ export function cmdNew(root, opts) {
   }
   // One open run per ticket, and the parallel rules (architecture §10, R-20).
   const runs = allRuns(root);
-  const other = runs.find((x) => x.run.source?.ref === ref && x.run.stage !== "closed");
+  const other = runs.find((x) => x.run.source?.ref === ref && x.run.stage !== "closed" && !isClosedRun(root, x.id, x.run));
   if (other) throw reject("ticket-active", `ticket ${ref} is already being worked on in change ${other.id} (stage ${other.run.stage})`, { say: `That ticket is already being worked on in the change ${other.id}. Continue that one instead.`, fix: "Continue the open change for this ticket, or close it first." });
   assertEligible(root, runs, ref, view, settings);
 

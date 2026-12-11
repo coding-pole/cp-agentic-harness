@@ -82,7 +82,7 @@ test("eligibility reuses the runner's parallel-limit rule", async (t) => {
   const tickets = byKey((await loadBacklog(root)).tickets);
   assert.equal(tickets.get("MVP-004").eligibility.eligible, false);
   assert.equal(tickets.get("MVP-004").eligibility.code, "parallel-limit");
-  assert.match(tickets.get("MVP-004").eligibility.reasons[0], /limit for this project/);
+  assert.match(tickets.get("MVP-004").eligibility.reasons[0], /still being worked on/);
 });
 
 test("S10-AC-1: documents carry version, status, changed-since-accepted and validation warnings", async (t) => {
