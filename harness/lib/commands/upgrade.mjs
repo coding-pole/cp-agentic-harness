@@ -12,6 +12,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { CpError, reject, usage } from "../util.mjs";
 import { withProjectLock } from "../lock.mjs";
+import { isClosedRun } from "./intake.mjs";
 
 /** The skills directory of each supported agent (kept in step with setup.mjs AGENTS). */
 const SKILL_DIRS = { claude: ".claude/skills", codex: ".agents/skills", cursor: ".cursor/skills", gemini: ".gemini/skills", opencode: ".opencode/skills", copilot: ".github/skills" };
@@ -126,7 +127,10 @@ function openAttempts(root) {
   for (const id of readdirSync(dir)) {
     try {
       const run = JSON.parse(readFileSync(join(dir, id, "run.json"), "utf8"));
-      if (run.stage !== "closed" && run.attempt && !run.attempt.finishedAt) out.push(id);
+      const mergedV2Mirror = run.schemaVersion === 2 && run.workflowVersion === "cp-workflow@2" && run.changeId === id
+        && run.source?.kind === "ticket" && /^(files|github|linear):(#?[1-9][0-9]*|[A-Z][A-Z0-9]*-[0-9]+)$/.test(run.source.ref ?? "")
+        && run.stage === "pr-checks" && run.status === "active" && Number.isInteger(run.pr?.number) && run.pr.number > 0;
+      if (run.stage !== "closed" && !(mergedV2Mirror && isClosedRun(root, id, run, { requireMergedV2Archive: true })) && run.attempt && !run.attempt.finishedAt) out.push(id);
     } catch { /* an unreadable run is not this command's business */ }
   }
   return out;

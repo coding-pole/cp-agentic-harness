@@ -39,6 +39,8 @@ Before a tagged release is available, check out a specific commit, or switch to 
 
 From `0.6.0` on, a repository that already has the harness can also be upgraded in the conversation: say "upgrade the harness" and name the clone or its address. The agent shows a dry run first (the version change, the changelog highlights, whether an unfinished attempt blocks it), asks, installs the runner and the skills together, and restores the previous version if the install fails. It offers one commit of the changed files and never pushes.
 
+If the installed runner blocks because it mistakes an already-merged pull request for an unfinished attempt, it cannot repair itself. Ask your agent to use the trusted local harness checkout that contains the fix to upgrade this repository. The agent should preview the change from that checkout, show you the result and ask before applying it. This also works when the version number stays the same: if the runner content differs, the preview still reports an upgrade even with an empty changelog and no changed skills. The preview does not list individual runner files, so review the resulting files after the upgrade. The fixed runner still blocks on a genuine unfinished attempt, checks again under its project lock, discovers the installed agents' skill folders, and restores the previous runner and skills if installation fails. Your other uncommitted work remains in place; review the resulting files before deciding whether to commit them.
+
 Check `.cp/harness/VERSION.json` for the installed runner version, its content hash and where it came from. Each run records the version and hash it started with in `run.json`.
 
 ## Upgrade from 0.5.x

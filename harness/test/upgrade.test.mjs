@@ -8,7 +8,8 @@ import { basename, dirname, join } from "node:path";
 import { execFileSync, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { changelogBetween, parseFrom } from "../lib/commands/upgrade.mjs";
-import { RUNNER_VERSION } from "../lib/state.mjs";
+import { RUNNER_VERSION, runnerHash } from "../lib/state.mjs";
+import { isClosedRun } from "../lib/commands/intake.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const NEW = "0.7.0";
@@ -49,6 +50,20 @@ function makeClone(dir, version = NEW) {
   return dir;
 }
 
+/** A consuming checkout from the previous upgrade attempt-predicate, without depending on repository history. */
+function makePreviousAttemptPredicateCheckout(dir) {
+  mkdirSync(dir, { recursive: true });
+  for (const f of ["harness", "skills", "setup.mjs", "package.json"]) cpSync(join(ROOT, f), join(dir, f), { recursive: true, filter: (p) => basename(p) !== "node_modules" });
+  const file = join(dir, "harness/lib/commands/upgrade.mjs");
+  const source = readFileSync(file, "utf8");
+  const current = 'if (run.stage !== "closed" && !(mergedV2Mirror && isClosedRun(root, id, run, { requireMergedV2Archive: true })) && run.attempt && !run.attempt.finishedAt) out.push(id);';
+  const previous = 'if (run.stage !== "closed" && run.attempt && !run.attempt.finishedAt) out.push(id);';
+  assert.ok(source.includes(current), "the fixture source must contain the exact current predicate before replacement");
+  writeFileSync(file, source.replace(current, previous));
+  assert.ok(readFileSync(file, "utf8").includes(previous), "the explicit previous-attempt predicate replacement must be present");
+  return dir;
+}
+
 before(() => {
   base = realpathSync(mkdtempSync(join(tmpdir(), "cp-upgrade-test-")));
   clone = makeClone(join(base, "clone"));
@@ -68,6 +83,10 @@ function target(name, from = ROOT) {
 }
 const cp = (repo, ...args) => {
   const r = spawnSync(process.execPath, [join(repo, ".cp/harness/bin/cp.mjs"), ...args, "--json"], { cwd: repo, encoding: "utf8" });
+  return { status: r.status, out: JSON.parse(r.stdout.trim().split("\n").pop()), stderr: r.stderr };
+};
+const fixedSourceCp = (repo, ...args) => {
+  const r = spawnSync(process.execPath, [join(ROOT, "harness/bin/cp.mjs"), ...args, "--json"], { cwd: repo, encoding: "utf8" });
   return { status: r.status, out: JSON.parse(r.stdout.trim().split("\n").pop()), stderr: r.stderr };
 };
 const version = (repo) => JSON.parse(readFileSync(join(repo, ".cp/harness/VERSION.json"), "utf8"));
@@ -152,6 +171,129 @@ test("S09-AC-2: an open attempt blocks the upgrade; a dry run says so", () => {
   // A finished attempt does not block.
   writeFileSync(join(dir, "run.json"), JSON.stringify({ stage: "implementing", attempt: { id: "A1", finishedAt: "2026-12-10T01:00:00Z" } }));
   assert.equal(cp(repo, "upgrade", "--from", clone).status, 0);
+});
+
+test("the fixed source CLI clears the previous vendored false blocker for same-version preview and apply", () => {
+  const previous = makePreviousAttemptPredicateCheckout(join(base, "previous-attempt-predicate"));
+  const previousUpgradeSource = readFileSync(join(previous, "harness/lib/commands/upgrade.mjs"), "utf8");
+  assert.match(previousUpgradeSource, /if \(run\.stage !== "closed" && run\.attempt && !run\.attempt\.finishedAt\) out\.push\(id\);/);
+  const repo = target("closed-mirror", previous);
+  const id = "ticket-6-scaffold-r2";
+  const run = {
+    schemaVersion: 2,
+    changeId: id,
+    workflowVersion: "cp-workflow@2",
+    stage: "pr-checks",
+    status: "active",
+    source: { kind: "ticket", ref: "github:6" },
+    repository: { baseBranch: "main" },
+    worktree: { path: join(repo, "../missing-worktree"), branch: "cp/ticket-6-scaffold-r2" },
+    pr: { number: 14 },
+    attempt: { id: "A1", startedAt: "2026-12-10T00:00:00Z", finishedAt: null },
+  };
+  const mirror = join(repo, "context/changes", id);
+  mkdirSync(mirror, { recursive: true });
+  writeFileSync(join(mirror, "run.json"), JSON.stringify(run));
+  const closed = join(repo, ".git/cp/closed", `${id}-1796940000000`);
+  mkdirSync(closed, { recursive: true });
+  writeFileSync(join(closed, "run.json"), JSON.stringify({ ...run, stage: "closed", status: "closed" }));
+  writeFileSync(join(closed, "events.jsonl"), `${JSON.stringify({ type: "CLOSED", outcome: "merged", pr: 14 })}\n`);
+
+  const oldCliPreview = cp(repo, "upgrade", "--from", ROOT, "--dry-run");
+  assert.equal(oldCliPreview.status, 0, oldCliPreview.stderr);
+  assert.deepEqual(oldCliPreview.out.openAttempts, [id]);
+  assert.equal(oldCliPreview.out.blocked, true, "the fixture's own vendored CLI reproduces the previous false blocker");
+
+  const oldHash = version(repo).hash;
+  const preview = fixedSourceCp(repo, "upgrade", "--from", ROOT, "--dry-run");
+  assert.equal(preview.status, 0, preview.stderr);
+  assert.deepEqual(preview.out.openAttempts, []);
+  assert.equal(preview.out.blocked, false);
+  assert.equal(preview.out.upToDate, false, "same-version source content differs");
+  assert.deepEqual(preview.out.changedSkills, []);
+  assert.match(preview.out.say, /0 skill\(s\) changed/);
+
+  const upgraded = fixedSourceCp(repo, "upgrade", "--from", ROOT);
+  assert.equal(upgraded.status, 0, upgraded.stderr);
+  assert.equal(upgraded.out.installed, true);
+  assert.equal(version(repo).version, RUNNER_VERSION);
+  assert.notEqual(version(repo).hash, oldHash, "the fixed runner content hash was installed");
+  assert.equal(version(repo).hash, runnerHash());
+  assert.deepEqual(cp(repo, "upgrade", "--from", ROOT, "--dry-run").out.openAttempts, []);
+});
+
+test("legacy archive matching remains available to regular eligibility but does not hide live upgrade attempts", () => {
+  const repo = target("legacy-archive");
+  const id = "legacy-run";
+  const run = { stage: "pr-checks", status: "active", source: { ref: "github:6" }, pr: { number: null }, attempt: { id: "A1", finishedAt: null } };
+  const mirror = join(repo, "context/changes", id);
+  mkdirSync(mirror, { recursive: true });
+  writeFileSync(join(mirror, "run.json"), JSON.stringify(run));
+  const closed = join(repo, ".git/cp/closed", `${id}-1796940000000`);
+  mkdirSync(closed, { recursive: true });
+  writeFileSync(join(closed, "run.json"), JSON.stringify({ stage: "closed", source: { ref: "github:6" }, pr: { number: null } }));
+  assert.equal(isClosedRun(repo, id, run), true, "the shared eligibility helper keeps its original legacy archive match");
+  const dry = cp(repo, "upgrade", "--from", ROOT, "--dry-run");
+  assert.equal(dry.status, 0, dry.stderr);
+  assert.deepEqual(dry.out.openAttempts, [id], "the stricter upgrade proof leaves a legacy live attempt blocked");
+  assert.equal(dry.out.blocked, true);
+});
+
+test("a tracked mirror without a closed archive still blocks an upgrade", () => {
+  const repo = target("tracked-mirror-no-archive");
+  const id = "ticket-6-scaffold-r2";
+  const run = {
+    schemaVersion: 2, changeId: id, workflowVersion: "cp-workflow@2", stage: "pr-checks", status: "active",
+    source: { kind: "ticket", ref: "github:6" }, repository: { baseBranch: "main" },
+    worktree: { path: join(repo, "../missing-worktree"), branch: `cp/${id}` },
+    pr: { number: 14 }, attempt: { id: "A1", finishedAt: null },
+  };
+  const mirror = join("context/changes", id, "run.json");
+  mkdirSync(dirname(join(repo, mirror)), { recursive: true });
+  writeFileSync(join(repo, mirror), JSON.stringify(run));
+  sh(repo, "add", "--", mirror);
+  sh(repo, "commit", "-qm", "Merge run mirror");
+
+  assert.equal(isClosedRun(repo, id, run), true, "eligibility still recognizes the tracked mirror");
+  const dry = cp(repo, "upgrade", "--from", clone, "--dry-run");
+  assert.equal(dry.status, 0, dry.stderr);
+  assert.deepEqual(dry.out.openAttempts, [id]);
+  assert.equal(dry.out.blocked, true);
+});
+
+test("only a genuine closed v2 merged-PR mirror gets the upgrade exemption", (t) => {
+  const cases = [
+    ["v1 mirror with a matching archive", { mirror: { schemaVersion: 1 }, archive: { schemaVersion: 1 } }],
+    ["v1 mirror with null PR identity and matching archive", { mirror: { schemaVersion: 1, pr: { number: null } }, archive: { schemaVersion: 1, pr: { number: null } } }],
+    ["v2 mirror with null PR identity", { mirror: { pr: { number: null } } }],
+    ["v2 mirror at the wrong stage", { mirror: { stage: "implementing" } }],
+    ["malformed archive event", { archiveEvents: "not-json\n" }],
+    ["archive without a merged close event", { archiveEvents: `${JSON.stringify({ type: "CLOSED", outcome: "abandoned", pr: 14 })}\n` }],
+    ["archive whose run is not closed", { archive: { status: "active" } }],
+  ];
+  for (const [index, [label, patch]] of cases.entries()) {
+    const repo = target(`invalid-closed-${index}`);
+    const id = "ticket-6-scaffold-r2";
+    const run = {
+      schemaVersion: 2, changeId: id, workflowVersion: "cp-workflow@2", stage: "pr-checks", status: "active",
+      source: { kind: "ticket", ref: "github:6" }, repository: { baseBranch: "main" },
+      worktree: { path: join(repo, "../missing-worktree"), branch: "cp/ticket-6-scaffold-r2" },
+      pr: { number: 14 }, attempt: { id: "A1", startedAt: "2026-12-10T00:00:00Z", finishedAt: null },
+      ...patch.mirror,
+    };
+    const mirror = join(repo, "context/changes", id);
+    mkdirSync(mirror, { recursive: true });
+    writeFileSync(join(mirror, "run.json"), JSON.stringify(run));
+    const closed = join(repo, ".git/cp/closed", `${id}-1796940000000`);
+    mkdirSync(closed, { recursive: true });
+    writeFileSync(join(closed, "run.json"), JSON.stringify({ ...run, stage: "closed", status: "closed", ...patch.archive }));
+    writeFileSync(join(closed, "events.jsonl"), patch.archiveEvents ?? `${JSON.stringify({ type: "CLOSED", outcome: "merged", pr: 14 })}\n`);
+    const dry = cp(repo, "upgrade", "--from", clone, "--dry-run");
+    assert.equal(dry.status, 0, dry.stderr);
+    assert.deepEqual(dry.out.openAttempts, [id], label);
+    assert.equal(dry.out.blocked, true, label);
+    t.after(() => rmSync(repo, { recursive: true, force: true }));
+  }
 });
 
 test("S09-AC-2: when the install fails midway, the previous runner and skills are restored (crash point after the runner is replaced)", () => {

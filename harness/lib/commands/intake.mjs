@@ -91,16 +91,28 @@ export const isActiveRun = (run) => ACTIVE_STAGES.has(run?.stage);
  *     committed there (only its branch carries the mirror), so a tracked folder is a merged mirror. This is the fresh-clone
  *     outcome: with no local record, a mirror that arrived through the base branch counts as merged and never blocks.
  */
-export function isClosedRun(root, id, run) {
+export function isClosedRun(root, id, run, { requireMergedV2Archive = false } = {}) {
   try {
     const archive = join(G.commonDir(root), "cp", "closed");
     if (existsSync(archive)) {
       for (const n of readdirSync(archive)) {
         if (!n.startsWith(`${id}-`) || !/^\d+$/.test(n.slice(id.length + 1))) continue;
         const a = readJsonSafe(join(archive, n, "run.json"));
-        if (a?.source?.ref === run?.source?.ref && (a?.pr?.number ?? null) === (run?.pr?.number ?? null)) return true;
+        if (requireMergedV2Archive) {
+          const prNumber = run?.pr?.number;
+          const isV2PrRun = run?.schemaVersion === 2 && run?.workflowVersion === "cp-workflow@2" && run?.changeId === id
+            && run?.source?.kind === "ticket" && TICKET_REF.test(run?.source?.ref ?? "") && Number.isInteger(prNumber) && prNumber > 0;
+          if (!isV2PrRun || a?.schemaVersion !== 2 || a?.workflowVersion !== "cp-workflow@2" || a?.changeId !== id || a?.stage !== "closed" || a?.status !== "closed"
+            || a?.source?.kind !== "ticket" || a?.source?.ref !== run.source.ref || a?.pr?.number !== prNumber) continue;
+          let events;
+          try { events = readText(join(archive, n, "events.jsonl")).split(/\r?\n/); } catch { continue; }
+          if (events.some((line) => {
+            try { const event = JSON.parse(line); return event.type === "CLOSED" && event.outcome === "merged" && event.pr === prNumber; } catch { return false; }
+          })) return true;
+        } else if (a?.source?.ref === run?.source?.ref && (a?.pr?.number ?? null) === (run?.pr?.number ?? null)) return true;
       }
     }
+    if (requireMergedV2Archive) return false;
     const base = run?.repository?.baseBranch;
     if (base && run?.stage === "pr-checks" && typeof run.worktree?.path === "string" && !existsSync(run.worktree.path) && !G.revParse(root, `refs/heads/${run.worktree.branch}`) && G.git(root, ["rev-parse", "--abbrev-ref", "HEAD"], { allowFail: true }) === base
       && G.git(root, ["ls-files", "--", `context/changes/${id}/run.json`], { allowFail: true })) return true;
