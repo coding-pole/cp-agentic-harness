@@ -1,7 +1,7 @@
 ---
 id: S11
 title: Migration, documentation, pilots and release 0.6.0
-status: in-progress
+status: done
 depends_on: [S07, S08, S09, S10]
 requirements: [R-22, R-23, R-17]
 size: L
@@ -94,7 +94,21 @@ Existing v1 repositories can move to v2 in a conversation. The repository's docs
 
 ## Completion record
 
-**Phase A (build) done; phases B (pilots) and C (final check, tag) are pending with the maintainer.** The frontmatter stays `in-progress`.
+**Phases A (build), B (pilots) and C (final check) are done. Only the tag `v0.6.0` is pending: it waits for the maintainer's go-ahead (stage brief: "Ask me before tagging or pushing anything").** The final check was run by the orchestrator on 2026-12-13 on commit `8d1ffd2`; the results are in the Final check table of [pilots.md](../pilots.md#final-check-phase-c).
+
+**Proof (final, per AC)**
+
+- **S11-AC-1: pass.** `harness/test/migrate.test.mjs` (see phase A below: open v1 run refused and listed, documented mapping on the fixtures, `apply` output passes `cp docs check --release`, tickets parse, v1 files in `context/.v1-archive/`), plus the P-v2-2 fix tests (v1 run retirement, user-defined epics). In the field: P-v2-2 migrated a real v1 repository; its migrated documents were accepted and frozen (pilots.md, P-v2-2; the migration defects found there are fixed in `2c3313a` or are known limitation #14). Part of the clean-clone `npm test` run (AC-6).
+- **S11-AC-2: pass.** `test/skill-text.test.mjs` scans `README.md` and `docs/*.md` (phase A below) and passes in the clean-clone `npm test`. The same rules, applied to P-v2-1's 21 installed v2 skills (`.claude/skills/cp-*`), give 0 hits; the only hits are in 5 leftover v1 skills in that pilot repository, known limitation [#13](https://github.com/coding-pole/cp-agentic-harness/issues/13).
+- **S11-AC-3: pass.** Both pilots reached PR readiness: P-v2-1 (GitHub Issues) with PRs #14, #15, #16, #17 and #19, including two parallel runs, one ad-hoc bug and one doc change; P-v2-2 (Linear, brownfield migration) with RUN-5 as PR #3 and the status sync verified in Linear. `docs/v2/pilots.md` lists the user-typed commands of each pilot: only the setup command (no credential login was needed; `gh` and the Linear CLI were already logged in). Every defect in both defect tables has a fix commit (`5366162`, `4bbfd71`, `2c3313a`), a known limitation with a GitHub issue (#1 to #15), or a note that it is not a harness defect or not a fault per the log (rows 11d, 11e, 15 and P2-19); no row is open.
+- **S11-AC-4: pass except the tag.** `CHANGELOG.md` `0.6.0` has Breaking, Added, Changed, Removed and Migration. `package.json`, `RUNNER_VERSION` in `harness/lib/state.mjs` (the source of `VERSION.json`, written by setup) and `CHANGELOG.md` all say `0.6.0` (final check, 2026-12-13). **The tag `v0.6.0` is not created yet**; it is pending the maintainer's go-ahead, and the tag row of the Final check table stays pending.
+- **S11-AC-5: pass.** S00 to S10 are `status: done` with Completion records (final check, 2026-12-13); S11 is `done` with this record. V2-D1 to V2-D26 are all in requirements.md.
+- **S11-AC-6: pass.** Clean clone of `v2` at `8d1ffd2` in a scratch directory, full `npm test`: 951 tests, 949 pass, 2 skipped, 0 fail, exit 0 (2026-12-13).
+- **`cp ui --sample`: pass.** `cp ui --sample --background --port 0 --json` started the server; `/api/version`, `/api/project`, `/api/documents` (Product), `/api/releases` (Releases), `/api/backlog` (Backlog) and `/api/planning` returned correct JSON for the sample project `order-desk`; the server was stopped.
+
+**Commits (phases B and C):** `fe6ff2d` (P-v2-1 report), `ee275d5` (P-v2-2 log), `9545039` (P-v2-2 report), `2c3313a` (P-v2-2 fixes: retire stuck v1 runs, define epics in migration), `8d1ffd2` (pilot defects recorded as known limitations). P-v2-1 fixes: `5366162` (closed-runs), `4bbfd71` (upgrade gate).
+
+**For the maintainer:** create and push the tag `v0.6.0` on the release commit, then mark the tag row of the Final check table in pilots.md. Open known limitations are tracked as GitHub issues #1 to #16 in `coding-pole/cp-agentic-harness`.
 
 **Proof (phase A)**
 

@@ -1,6 +1,6 @@
 # Pilots
 
-Release `0.6.0` ships after both pilots reach pull request readiness (R-23, S11-AC-3). The pilots are run with the maintainer in a real conversation, on real repositories. This page is the record. Every field below is left to fill in when the pilot has run. Nothing here has been run yet.
+Release `0.6.0` ships after both pilots reach pull request readiness (R-23, S11-AC-3). The pilots are run with the maintainer in a real conversation, on real repositories. This page is the record of both pilots and the final check.
 
 **What counts as a user-typed command.** Anything the user typed in a terminal during the pilot, other than the answers given to the agent in the conversation. The target list holds only the setup command and credential logins. Anything else is a friction point and a defect or a known limitation.
 
@@ -32,7 +32,7 @@ Release `0.6.0` ships after both pilots reach pull request readiness (R-23, S11-
 
 | # | Command | Why it was needed |
 | --- | --- | --- |
-| 1 | `node /Users/polszacki/Developer/CodingPole/AgenticHarness/setup.mjs /Users/polszacki/Developer/CodingPole/cp-harness-scratch --agent claude` | `5366162` |
+| 1 | `node /Users/polszacki/Developer/CodingPole/AgenticHarness/setup.mjs /Users/polszacki/Developer/CodingPole/cp-harness-scratch --agent claude` | The initial harness install in the new pilot repository, the one allowed setup command (Step 1). |
 
 The log shows no other user-typed command. Segments 32 to 36 say so explicitly. The merges of #14 and #15 (`gh pr merge`) and the push of `main` (Segments 12, 13) are marked "user-authorized", and the log does not say who typed them. The agent's own push of `main` (Segment 11) is marked "not a user-typed command". No credential login is recorded. `gh` was already logged in (Segment 1).
 
@@ -78,7 +78,7 @@ The log shows no other user-typed command. Segments 32 to 36 say so explicitly. 
 | 11b | "No CI" passes silently, with `requiredChecks: []` (Segments 11, 14, 22, 24) | known limitation, [#10](https://github.com/coding-pole/cp-agentic-harness/issues/10) |
 | 11c | The `operatorRunsNext` command string appears in the handoff output (Segment 8) | known limitation, [#11](https://github.com/coding-pole/cp-agentic-harness/issues/11) |
 | 11d | AC-4's "one-line" error is two lines in practice (Segment 14) | not a harness defect (the pilot product's own error text) |
-| 11e | The plan-review subagent did not use the Explore subagents the skill asks for. The log does not record this | not recorded |
+| 11e | The plan-review subagent did not use the Explore subagents the skill asks for. The log does not record this | not a defect: not observed in the log, no fix |
 | 12 | No supported base-sync for code-file merge conflicts. #8's PR #17 conflicted with merged #9 in `src/cli.js`. `cmdReady`'s runner-managed base merge covers only pinned documents, and `cp-implement` forbids Git writes (Segments 27, 28) | known limitation, [#2](https://github.com/coding-pole/cp-agentic-harness/issues/2) |
 | 13 | Upgrade gate: the installed runner treated merged, archived run mirrors (`ticket-6-scaffold-r2`, `ticket-7-add-a-habit`) as open attempts and blocked the upgrade. It could not repair itself (Segments 16 to 19) | `4bbfd71` |
 | 14 | `cp doc-change propose --from` input (`doc`, `section`, `reason`, `level_justification`, whole-section `new_text`) is not documented in any skill (Segment 33, D-33a) | known limitation, [#7](https://github.com/coding-pole/cp-agentic-harness/issues/7) |
@@ -174,7 +174,7 @@ After both pilots: the full `npm test`, the skill-text lint on the installed ski
 
 | Check | Result |
 | --- | --- |
-| `npm test` on a clean clone | _pending_ |
-| Skill-text lint on a pilot repository's installed skills | _pending_ |
-| `cp ui --sample` renders the Product, Releases and Backlog views | _pending_ |
-| Tag `v0.6.0` matches `package.json` and `VERSION.json` | _pending_ |
+| `npm test` on a clean clone | Pass (2026-12-13). A clean clone of `v2` at `8d1ffd2` in a scratch directory: 951 tests, 949 pass, 2 skipped, 0 fail, exit 0 |
+| Skill-text lint on a pilot repository's installed skills | Pass (2026-12-13). The rules of `test/skill-text.test.mjs`, applied by a scratch script to P-v2-1's `.claude/skills/cp-*`: 21 installed v2 skills, 0 hits. The only hits are in 5 leftover v1 skills in that repository, a known limitation tracked as [#13](https://github.com/coding-pole/cp-agentic-harness/issues/13). Nothing was changed in either repository |
+| `cp ui --sample` renders the Product, Releases and Backlog views | Pass (2026-12-13). `cp ui --sample --background --port 0 --json` started the server. `/api/version`, `/api/project`, `/api/documents` (Product), `/api/releases` (Releases), `/api/backlog` (Backlog) and `/api/planning` returned correct JSON for the sample project `order-desk`. The server was stopped |
+| Tag `v0.6.0` matches `package.json` and `VERSION.json` | _pending_ (the tag waits for the maintainer's go-ahead). `package.json`, `RUNNER_VERSION` in `harness/lib/state.mjs` (which setup writes to `VERSION.json`) and `CHANGELOG.md` all say `0.6.0` |
