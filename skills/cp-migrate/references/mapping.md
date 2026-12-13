@@ -29,6 +29,14 @@ Architecture and stack documents that the release kind requires but the old file
 | A slice's "blocks" dependency | A ticket dependency when both slices are tickets; an epic dependency when the slices are in different milestones. A dependency that would close a cycle is dropped and reported. "Relates" links are not carried. |
 | A roadmap in a legacy layout (a table or bare slice IDs, no milestone headings) | One epic holding a ticket per slice line, with a warning to check titles, statuses and dependencies. |
 
+## Epics when there is no roadmap
+
+With no roadmap the plan has `epics: []` and the release document gets one epic, `E-1 Migrated scope`, holding every capability note. To use the user's own epics instead, the skill writes entries into the plan file's `epics` (only when the plan has none, only with titles the user agreed): `{ id: "E-n", title, outcome: "TODO: …", order, dependsOn: [] }`. `cp migrate apply` checks the ID pattern, a non-empty title, an integer order, no duplicate IDs and a `dependsOn` list of known epic IDs, and refuses with `plan-invalid` and the reason otherwise. Each capability note's `epic` then names one of them.
+
+## Open runs of the older harness
+
+An open older run blocks the plan. `cp close <id> --abandon --reason "<text>"` retires it after the user's explicit yes: `stage` and `status` become `closed`, `retired` records who, why and when, a `CLOSED` event is appended, and every file stays. Without `--abandon` and `--reason` it refuses.
+
 ## Tech documents
 
 - The old tech stack file becomes `tech/stack.md`. The starter fields in its frontmatter are kept; the PRD pin is dropped. A file with no rationale section gets a placeholder for it.

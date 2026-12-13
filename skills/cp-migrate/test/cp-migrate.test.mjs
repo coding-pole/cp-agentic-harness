@@ -35,9 +35,20 @@ test("it has no run: it calls no attempt or advance, only the project-level help
 
 test("S11-AC-1: it stops for open changes of the older harness, says what each needs, and edits none of their files", () => {
   assert.match(plain, /Open changes block the move/);
-  assert.match(plain, /finish or abandon them with the older harness version/);
+  assert.match(plain, /can be \*\*retired\*\*/);
+  assert.match(plain, /explicit yes per change and for a reason/);
+  assert.match(plain, /Never retire on your own/);
+  assert.ok(text.includes('cp close <id> --abandon --reason "<reason>"'));
+  assert.ok(!/0\.5\.x/.test(text));
   assert.match(plain, /Do not edit their files/);
   assert.match(plain, /stop/i);
+});
+
+test("P2: with no epics in the plan it offers the single epic or the user's own, written as plan epics only with agreed titles", () => {
+  assert.match(plain, /E-1 Migrated scope/);
+  assert.match(plain, /When the plan has no epics/);
+  assert.ok(text.includes('"outcome": "TODO: state the outcome of this epic."'));
+  assert.match(plain, /only with titles the user agreed/);
 });
 
 test("it asks the release ID and kind, the tracker and the epic of each capability note, one question at a time", () => {

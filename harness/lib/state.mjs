@@ -114,8 +114,8 @@ export class RunCtx {
     // A run from before cp-workflow@2 is refused before any other check, and nothing in v2 changes it (V2-D4).
     if (run && typeof run === "object" && (run.workflowVersion !== WORKFLOW || run.schemaVersion === 1)) {
       throw reject("workflow-unsupported", `run ${this.id} uses ${String(run.workflowVersion)}; this runner implements ${WORKFLOW}`, {
-        say: "This change was started with an older version of the harness. Finish it with harness 0.5.x, or migrate it after it closes.",
-        fix: "Tell the user the change belongs to an older harness version and cannot be continued here. Do not edit its files.",
+        say: "This change was started with an older version of the harness and cannot be continued here. With the user's explicit yes and a reason, it can be retired (marked closed, files kept), and then migrated.",
+        fix: `Tell the user the change belongs to an older harness version. Offer to retire it: ask for an explicit yes and a reason, then retire it as the migration skill describes. Never retire without the yes. Do not edit its files.`,
       });
     }
     const errors = validate("run", run);

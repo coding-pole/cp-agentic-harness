@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 // cp — the Coding Pole gate runner (cp-workflow@2). No dependencies; Node >= 20.
 // Run from the target repository's primary checkout:  node .cp/harness/bin/cp.mjs <command> …
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { CpError, EXIT } from "../lib/util.mjs";
 import { RunCtx, primaryRoot, assertId, changeDir, RUNNER_VERSION } from "../lib/state.mjs";
 import { withRunLock, withProjectLock } from "../lib/lock.mjs";
@@ -18,7 +20,7 @@ import { cmdDocsCheck } from "../lib/commands/docs.mjs";
 import { cmdTicket, cmdTracker } from "../lib/commands/ticket.mjs";
 import { cmdDocChange } from "../lib/commands/doc-change.mjs";
 import { cmdPlanState } from "../lib/commands/plan-state.mjs";
-import { cmdMigrate } from "../lib/commands/migrate.mjs";
+import { cmdMigrate, retireV1Run } from "../lib/commands/migrate.mjs";
 import { cmdNext, cmdNextProject, cmdAdvance, cmdAttempt, decorate } from "../lib/commands/advance.mjs";
 
 const BOOLEAN = new Set(["reject", "manual", "abandon", "clear", "json", "help", "amend", "dry-run", "agent", "open", "sample", "blocking", "withdraw", "resume", "ad-hoc", "allow-downgrade"]);
@@ -147,7 +149,16 @@ async function dispatch(cmd, pos, opts) {
     case "ready": return locked(cmdReady);
     case "block": return locked((c) => cmdBlock(c, opts));
     case "resume": return locked((c) => cmdResume(c, opts));
-    case "close": return locked((c) => cmdClose(c, opts));
+    case "close": {
+      assertId(id);
+      return withRunLock(changeDir(root, id), () => {
+        // A run of the older harness cannot be loaded; it can only be retired (marked closed, files kept).
+        let raw = null;
+        try { raw = JSON.parse(readFileSync(join(changeDir(root, id), "run.json"), "utf8")); } catch { /* the normal load reports it */ }
+        if (raw && typeof raw === "object" && (raw.workflowVersion === "cp-workflow@1" || raw.schemaVersion === 1)) return retireV1Run(root, id, opts);
+        return cmdClose(load(), opts);
+      });
+    }
     case "revise": return locked((c) => cmdRevise(c, opts));
     case "retire": return locked((c) => cmdRetire(c, opts));
     case "disable": return cmdKill(root, id, true, opts, RunCtx);

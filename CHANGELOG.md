@@ -32,6 +32,8 @@ Release policy and upgrade steps: [docs/versioning.md](docs/versioning.md).
 - **A conversation-only interface.** `cp next`, `cp advance` and `cp attempt` give the agent one structured action at a time, and skills open and close their own attempts. A lint over every `SKILL.md`, the README and the user-facing docs enforces that no skill or doc tells the user to type a runner command.
 - **One-command setup and `cp-setup`.** `node setup.mjs <repo>` prints one line; the rest (onboarding, tracker, status mapping, upgrade, the UI) is a conversation. `cp upgrade` backs up, installs and rolls back on failure.
 - **`cp-migrate`** and `cp migrate plan|apply` for repositories that used `cp-workflow@1` (see Migration).
+- **`cp close <id> --abandon --reason "…"` retires an open `cp-workflow@1` run** (marked closed, files kept, who and why recorded), so it no longer blocks the migration; the agent asks the user first.
+- **A PRD-only repository can be migrated with the user's own epics:** the plan's `epics` may be written by `cp-migrate` and are validated (`plan-invalid`).
 - **Harness UI.** Product, Releases (release, epics, tickets, runs) and Backlog (ready, draft, blocked, eligible now) views, read from the file backlog or the tracker cache, and a refreshed `cp ui --sample`.
 - **Maintainer commands:** `cp docs check`, `cp plan-state`, `cp ticket`, `cp doc-change`, `cp tracker`, `cp upgrade`, `cp migrate`.
 
@@ -48,7 +50,7 @@ Release policy and upgrade steps: [docs/versioning.md](docs/versioning.md).
 
 From `0.5.x` (details in [docs/versioning.md](docs/versioning.md#upgrade-from-05x)):
 
-1. **Finish the runs.** Merge or close every pull request of an open change and close the change with the `0.5.x` runner that started it. `cp migrate` refuses while one is open and lists it.
+1. **Finish the runs.** Merge or close every pull request of an open change and close the change with the `0.5.x` runner that started it, or, if that is no longer possible, retire it with `cp close <id> --abandon --reason "…"` (your agent asks you first). `cp migrate` refuses while one is open and lists it.
 2. **Upgrade.** Run `node setup.mjs <repo> --force` from a `0.6.0` clone, and commit the updated runner and skills.
 3. **Migrate.** Tell your agent "migrate this repository to v2". `cp-migrate` splits the PRD (vision, non-functional requirements, capability notes in a release document), turns milestones into epics, open slices into draft tickets and done slices into the release history, moves the tech stack, links the ADRs, converts the profile, and archives the old files in `context/.v1-archive/`. You accept each document and freeze the package.
 4. **Optionally connect a tracker** ("connect Linear"), then **groom** the draft tickets.

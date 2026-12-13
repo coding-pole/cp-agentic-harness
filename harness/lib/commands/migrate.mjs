@@ -9,8 +9,9 @@
 // The v1 file names are built from fragments because the runner and the skills carry no v1 names outside the explicit exclusions
 // (harness/test/ac7.test.mjs); this file is the migrator, so it reads those files, but it must not match that scan.
 // It never commits: the planning freeze that follows makes the one local commit.
-import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmdirSync, statSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmdirSync, statSync, writeFileSync } from "node:fs";
 import { join, relative, dirname } from "node:path";
+import { execFileSync } from "node:child_process";
 import { atomicWrite, atomicWriteJson, reject, usage, today, nowIso, revisionHash } from "../util.mjs";
 import { parseFrontmatter, sections as mdSections } from "../markdown.mjs";
 import { DOC_PATHS, RELEASE_KINDS, validateDoc } from "../docs.mjs";
@@ -53,20 +54,44 @@ export function openV1Runs(root) {
     const p = join(dir, c, "run.json");
     if (!existsSync(p)) continue;
     let r;
-    try { r = JSON.parse(readFileSync(p, "utf8")); } catch { out.push({ id: c, stage: "unreadable", status: null, needs: "its state file is checked by hand, with the harness version that started it" }); continue; }
+    try { r = JSON.parse(readFileSync(p, "utf8")); } catch { out.push({ id: c, stage: "unreadable", status: null, needs: "its state file is checked by hand; it cannot be retired here while it cannot be read" }); continue; }
     if (r && (r.workflowVersion === "cp-workflow@2" || r.schemaVersion === 2)) continue;
     if (r && r.stage === "closed") continue;
-    out.push({ id: c, stage: r?.stage ?? "unknown", status: r?.status ?? null, needs: NEEDS[r?.stage] || "it is finished with harness 0.5.x, or abandoned there" });
+    out.push({ id: c, stage: r?.stage ?? "unknown", status: r?.status ?? null, needs: `${NEEDS[r?.stage] || "its work is finished or given up"}; the older harness is no longer installed, so the user may retire it here (it is marked closed and its files stay)` });
   }
   return out;
+}
+
+/** Retire an open v1 run (cp close <id> --abandon --reason): marks it closed and keeps every file. The skill asks the user first. */
+export function retireV1Run(root, id, opts = {}) {
+  const dir = join(root, "context", "changes", id);
+  const p = join(dir, "run.json");
+  let r;
+  try { r = JSON.parse(readFileSync(p, "utf8")); } catch (e) { throw reject("v1-run-unreadable", `run ${id} cannot be read: ${e.message}`, { say: "This older change's state file cannot be read, so it cannot be retired here.", fix: "Tell the user. Do not edit its files." }); }
+  if (r.stage === "closed") throw reject("closed", "the run is already closed");
+  if (!opts.abandon || !opts.reason || opts.reason === true) throw reject("v1-retire-needs-reason", `run ${id} belongs to the older harness; it can only be retired: cp close ${id} --abandon --reason "<why>"`, {
+    say: "This change was started with the older harness and cannot be continued or merged here. It can be retired: marked closed, with its files kept.",
+    fix: `Explain this to the user, ask for an explicit yes and a reason, then retire it as the migration skill describes. Never retire without the yes.`,
+  });
+  let by = process.env.USER || "unknown";
+  try { by = execFileSync("git", ["config", "user.name"], { cwd: root, encoding: "utf8" }).trim() || by; } catch { /* no git identity */ }
+  const at = nowIso();
+  const reason = String(opts.reason);
+  appendFileSync(join(dir, "events.jsonl"), JSON.stringify({ ts: at, type: "CLOSED", outcome: "retired-v1", reason, by, fromStage: r.stage }) + "\n");
+  r.retired = { by, reason, at, fromStage: r.stage, fromStatus: r.status ?? null };
+  r.stage = "closed";
+  r.status = "closed";
+  r.updatedAt = at;
+  atomicWriteJson(p, r);
+  return { gate: "close", result: "pass", reasons: [`older-harness run ${id} retired (was at ${r.retired.fromStage}); its files are kept`], retired: r.retired };
 }
 
 function refuseOpenRuns(root) {
   const runs = openV1Runs(root);
   if (!runs.length) return;
   throw reject("v1-runs-open", `${runs.length} run(s) of the older harness are still open: ${runs.map((r) => r.id).join(", ")}`, {
-    say: `These changes were started with the older harness and are still open: ${runs.map((r) => `${r.id} (at ${r.stage})`).join(", ")}. Finish or abandon each one first; the migration can start when none is open.`,
-    fix: "Tell the user which changes are open and what each one needs. Do not edit their files, and do not migrate yet.",
+    say: `These changes were started with the older harness and are still open: ${runs.map((r) => `${r.id} (at ${r.stage})`).join(", ")}. The older harness cannot continue them. With the user's explicit yes and a reason, each can be retired (marked closed, nothing deleted); the migration can start when none is open.`,
+    fix: "Tell the user which changes are open and what each one needs. Offer to retire each one: explain that retiring marks it closed and keeps its files, ask for an explicit yes and a reason, then retire it as the migration skill describes. Never retire without the user's yes. Do not edit their files.",
     reasons: runs.map((r) => `${r.id}: at ${r.stage}${r.status ? ` (${r.status})` : ""}; needs: ${r.needs}`),
   });
 }
@@ -522,7 +547,16 @@ function readPlan(file) {
     }
     for (const k of Object.keys(plan.sources || {})) if (!["prd", "roadmap", "stack"].includes(k)) bad.push(`sources.${k} is not a known source`);
     const EPIC_ID = /^E-[1-9]\d*$/, TICKET_KEY = /^M-[1-9]\d*\/S-[1-9]\d*$/;
-    for (const e of plan.epics || []) if (!EPIC_ID.test(String(e?.id))) bad.push(`epic ID ${JSON.stringify(e?.id)} is not an epic ID`);
+    const seenEpic = new Set();
+    for (const e of plan.epics || []) {
+      if (!EPIC_ID.test(String(e?.id))) { bad.push(`epic ID ${JSON.stringify(e?.id)} is not an epic ID`); continue; }
+      if (seenEpic.has(e.id)) bad.push(`epic ${e.id} is listed twice`);
+      seenEpic.add(e.id);
+      if (typeof e.title !== "string" || !e.title.trim()) bad.push(`epic ${e.id} needs a non-empty title`);
+      if (!Number.isInteger(e.order)) bad.push(`epic ${e.id} needs an integer order`);
+      if (!Array.isArray(e.dependsOn)) bad.push(`epic ${e.id} needs dependsOn as a list of epic IDs`);
+      else for (const d of e.dependsOn) if (!ids.has(d)) bad.push(`epic ${e.id} depends on ${JSON.stringify(d)}, which is not an epic of the plan`);
+    }
     for (const t of plan.tickets || []) {
       if (!TICKET_KEY.test(String(t?.key))) bad.push(`ticket key ${JSON.stringify(t?.key)} is not a slice ID`);
       if (!EPIC_ID.test(String(t?.epic))) bad.push(`ticket ${t?.key} names ${JSON.stringify(t?.epic)}, which is not an epic ID`);

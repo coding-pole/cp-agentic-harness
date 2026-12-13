@@ -675,3 +675,87 @@ test("F3: a slice ID that appears twice is warned about and kept once, so the pl
     assert.equal(r.out.tickets.length, plan.tickets.length);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
+
+// ---------------------------------------------------------------- pilot fixes (P-v2-2)
+
+test("P2: an open v1 run (pr-checks, unfinished attempt, no worktree) is retired by cp close --abandon --reason, then the plan passes", () => {
+  const dir = greenfield();
+  try {
+    const v1 = { workflowVersion: "cp-workflow@1", schemaVersion: 1, stage: "pr-checks", status: "active", attempt: { id: "context-commit-1", kind: "context-commit", finishedAt: null }, worktree: { path: "/elsewhere/clone-worktrees/order-cancel" } };
+    run(dir, "order-cancel", v1);
+    writeFileSync(join(dir, "context/changes/order-cancel/events.jsonl"), '{"type":"ATTEMPT_OPENED"}\n');
+    writeFileSync(join(dir, "context/changes/order-cancel/change.md"), "# keep me\n");
+    // the refusal names the way out, not 0.5.x
+    const refused = cp(dir, "migrate", "plan");
+    assert.equal(refused.out.code, "v1-runs-open");
+    assert.ok(!/0\.5/.test(JSON.stringify(refused.out)));
+    assert.match(refused.out.reasons[0], /retire/);
+    assert.match(refused.out.fix, /retire/);
+    // without --abandon and --reason it refuses and changes nothing
+    const before = tree(dir);
+    assert.equal(cp(dir, "close", "order-cancel").out.code, "v1-retire-needs-reason");
+    assert.equal(cp(dir, "close", "order-cancel", "--abandon").out.code, "v1-retire-needs-reason");
+    assert.deepEqual(tree(dir), before);
+    // status names the way out too
+    assert.match(cp(dir, "status", "order-cancel").out.fix ?? "", /retire/);
+    // retire
+    const r = cp(dir, "close", "order-cancel", "--abandon", "--reason", "clone is gone");
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    const after = JSON.parse(read(dir, "context/changes/order-cancel/run.json"));
+    assert.equal(after.stage, "closed");
+    assert.equal(after.workflowVersion, "cp-workflow@1");
+    assert.deepEqual(after.attempt, v1.attempt);
+    assert.equal(after.retired.reason, "clone is gone");
+    assert.equal(after.retired.fromStage, "pr-checks");
+    assert.ok(after.retired.by);
+    assert.match(read(dir, "context/changes/order-cancel/events.jsonl"), /ATTEMPT_OPENED[\s\S]*"CLOSED"[\s\S]*clone is gone/);
+    assert.equal(read(dir, "context/changes/order-cancel/change.md"), "# keep me\n");
+    assert.equal(cp(dir, "close", "order-cancel", "--abandon", "--reason", "x").out.code, "closed");
+    assert.equal(cp(dir, "migrate", "plan").status, 0);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("P2: a PRD-only repository migrates with epics the user agreed; docs check --release passes", () => {
+  const dir = repo({ [`context/foundation/${V1.prd}`]: BROWN_PRD, ".cp/repository-profile.yaml": PROFILE_V1 });
+  try {
+    const plan = planOf(dir);
+    assert.deepEqual(plan.epics, []);
+    plan.epics = [
+      { id: "E-1", title: "Reminders", outcome: "TODO: state the outcome of this epic.", order: 1, dependsOn: [] },
+      { id: "E-2", title: "Scheduling", outcome: "TODO: state the outcome of this epic.", order: 2, dependsOn: ["E-1"] },
+    ];
+    plan.capabilityNotes.forEach((c, i) => { c.epic = i % 2 ? "E-2" : "E-1"; });
+    const r = applyPlan(dir, plan);
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    const rel = read(dir, "context/product/releases/mvp.md");
+    assert.match(rel, /### E-1 · Reminders/);
+    assert.match(rel, /### E-2 · Scheduling[\s\S]*Depends on: E-1/);
+    assert.ok(!/Migrated scope/.test(rel));
+    const check = cp(dir, "docs", "check", "--release", "mvp");
+    assert.equal(check.status, 0, JSON.stringify(check.out.reasons));
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("P2: invalid epic entries in the plan are refused as plan-invalid with a reason, and nothing is written", () => {
+  const dir = repo({ [`context/foundation/${V1.prd}`]: BROWN_PRD, ".cp/repository-profile.yaml": PROFILE_V1 });
+  try {
+    const good = { id: "E-1", title: "Reminders", outcome: "TODO: x", order: 1, dependsOn: [] };
+    const cases = [
+      [{ ...good, id: "epic1" }, /not an epic ID/],
+      [{ ...good, title: "  " }, /non-empty title/],
+      [{ ...good, order: "1" }, /integer order/],
+      [{ ...good, dependsOn: "E-2" }, /dependsOn as a list/],
+      [{ ...good, dependsOn: ["E-9"] }, /E-9/],
+    ];
+    const before = tree(dir);
+    for (const [epic, re] of cases) {
+      const plan = planOf(dir);
+      plan.epics = [epic];
+      plan.capabilityNotes.forEach((c) => { c.epic = null; });
+      const r = applyPlan(dir, plan);
+      assert.equal(r.out.code, "plan-invalid");
+      assert.match(r.out.reasons.join("; "), re);
+    }
+    assert.deepEqual(tree(dir), before);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
