@@ -32,7 +32,7 @@ Release `0.6.0` ships after both pilots reach pull request readiness (R-23, S11-
 
 | # | Command | Why it was needed |
 | --- | --- | --- |
-| 1 | `node /Users/polszacki/Developer/CodingPole/AgenticHarness/setup.mjs /Users/polszacki/Developer/CodingPole/cp-harness-scratch --agent claude` | The one-command setup (Segment 1). |
+| 1 | `node /Users/polszacki/Developer/CodingPole/AgenticHarness/setup.mjs /Users/polszacki/Developer/CodingPole/cp-harness-scratch --agent claude` | `5366162` |
 
 The log shows no other user-typed command. Segments 32 to 36 say so explicitly. The merges of #14 and #15 (`gh pr merge`) and the push of `main` (Segments 12, 13) are marked "user-authorized", and the log does not say who typed them. The agent's own push of `main` (Segment 11) is marked "not a user-typed command". No credential login is recorded. `gh` was already logged in (Segment 1).
 
@@ -65,26 +65,26 @@ The log shows no other user-typed command. Segments 32 to 36 say so explicitly. 
 | # | Defect | Fix (commit) or known limitation |
 | --- | --- | --- |
 | 1 | Slot leak. A closed, merged run's mirror stayed tracked on `main`, so `cp next` and `parallel.max_active_runs` counted it as active, and `cp new` for #8 and #9 was rejected with `parallel-limit` (Segments 12, 14, 15) | `5366162` |
-| 2 | The plan format docs and the installed template do not match the sections `cp-plan.mjs` requires, and `plan-brief.md` has no template. "P1, P2" in one Acceptance Mapping cell fails, and the rule that a Progress row needs a command is undocumented. Hit on #6, #7, #8, #9 and #18. Handoff defect 2 and D-32b are the same defect (Segments 8, 10, 13, 20, 32) | open |
-| 3 | Greenfield: the profile requires `full_check` before code exists. The workaround was a failing placeholder, then `node --test`, then `npm test`. Nothing says when to replace it (Segments 2, 5, 9, 12) | open |
-| 4 | Greenfield: an empty remote has no base branch, and the publish decision does not mention it. The agent pushed `main` on the user's yes (Segments 10, 11) | open |
-| 5 | A profile change made mid-run, even an approved one, cannot be re-pinned (`profile-drift`). `cp close` refuses with `attempt-open` until a blocked handoff is written, and `cp new --ticket` returns the closed run unless a new `--id` is given (Segment 9) | open |
-| 6 | The `cp close` `next` hint says pull first, but the pull fails on untracked run files. Closing first works (Segment 12) | open |
-| 7 | `cp-setup` does not handle a missing git identity, and `gh auth status` prints a masked token prefix although the skill says no secret is printed (Segments 1, 2) | open |
-| 8 | `cp-groom` does not document the JSON input format of `cp ticket update --from` (Segments 7, 30) | open |
-| 9 | Planning mode of `cp-tech-stack-selector` points at run-mode commands. Documents are accepted one at a time, and `cp-release` and `cp-product` ask the same epic and accept question twice (Segments 4, 5) | open |
-| 10 | Planning state (`context/planning/mvp/events.jsonl`) is left uncommitted on `main` after the freeze and readiness commits (Segments 8, 18, 36) | open |
-| 11a | The PR body names the check commit, not the head (Segment 11) | open |
-| 11b | "No CI" passes silently, with `requiredChecks: []` (Segments 11, 14, 22, 24) | open |
-| 11c | The `operatorRunsNext` command string appears in the handoff output (Segment 8) | open |
-| 11d | AC-4's "one-line" error is two lines in practice (Segment 14) | open |
+| 2 | The plan format docs and the installed template do not match the sections `cp-plan.mjs` requires, and `plan-brief.md` has no template. "P1, P2" in one Acceptance Mapping cell fails, and the rule that a Progress row needs a command is undocumented. Hit on #6, #7, #8, #9 and #18. Handoff defect 2 and D-32b are the same defect (Segments 8, 10, 13, 20, 32) | known limitation, [#1](https://github.com/coding-pole/cp-agentic-harness/issues/1) |
+| 3 | Greenfield: the profile requires `full_check` before code exists. The workaround was a failing placeholder, then `node --test`, then `npm test`. Nothing says when to replace it (Segments 2, 5, 9, 12) | known limitation, [#3](https://github.com/coding-pole/cp-agentic-harness/issues/3) |
+| 4 | Greenfield: an empty remote has no base branch, and the publish decision does not mention it. The agent pushed `main` on the user's yes (Segments 10, 11) | known limitation, [#3](https://github.com/coding-pole/cp-agentic-harness/issues/3) |
+| 5 | A profile change made mid-run, even an approved one, cannot be re-pinned (`profile-drift`). `cp close` refuses with `attempt-open` until a blocked handoff is written, and `cp new --ticket` returns the closed run unless a new `--id` is given (Segment 9) | known limitation, [#4](https://github.com/coding-pole/cp-agentic-harness/issues/4) |
+| 6 | The `cp close` `next` hint says pull first, but the pull fails on untracked run files. Closing first works (Segment 12) | known limitation, [#5](https://github.com/coding-pole/cp-agentic-harness/issues/5) |
+| 7 | `cp-setup` does not handle a missing git identity, and `gh auth status` prints a masked token prefix although the skill says no secret is printed (Segments 1, 2) | known limitation, [#6](https://github.com/coding-pole/cp-agentic-harness/issues/6) |
+| 8 | `cp-groom` does not document the JSON input format of `cp ticket update --from` (Segments 7, 30) | known limitation, [#7](https://github.com/coding-pole/cp-agentic-harness/issues/7) |
+| 9 | Planning mode of `cp-tech-stack-selector` points at run-mode commands. Documents are accepted one at a time, and `cp-release` and `cp-product` ask the same epic and accept question twice (Segments 4, 5) | known limitation, [#8](https://github.com/coding-pole/cp-agentic-harness/issues/8) |
+| 10 | Planning state (`context/planning/mvp/events.jsonl`) is left uncommitted on `main` after the freeze and readiness commits (Segments 8, 18, 36) | known limitation, [#9](https://github.com/coding-pole/cp-agentic-harness/issues/9) |
+| 11a | The PR body names the check commit, not the head (Segment 11) | known limitation, [#10](https://github.com/coding-pole/cp-agentic-harness/issues/10) |
+| 11b | "No CI" passes silently, with `requiredChecks: []` (Segments 11, 14, 22, 24) | known limitation, [#10](https://github.com/coding-pole/cp-agentic-harness/issues/10) |
+| 11c | The `operatorRunsNext` command string appears in the handoff output (Segment 8) | known limitation, [#11](https://github.com/coding-pole/cp-agentic-harness/issues/11) |
+| 11d | AC-4's "one-line" error is two lines in practice (Segment 14) | not a harness defect (the pilot product's own error text) |
 | 11e | The plan-review subagent did not use the Explore subagents the skill asks for. The log does not record this | not recorded |
-| 12 | No supported base-sync for code-file merge conflicts. #8's PR #17 conflicted with merged #9 in `src/cli.js`. `cmdReady`'s runner-managed base merge covers only pinned documents, and `cp-implement` forbids Git writes (Segments 27, 28) | open |
+| 12 | No supported base-sync for code-file merge conflicts. #8's PR #17 conflicted with merged #9 in `src/cli.js`. `cmdReady`'s runner-managed base merge covers only pinned documents, and `cp-implement` forbids Git writes (Segments 27, 28) | known limitation, [#2](https://github.com/coding-pole/cp-agentic-harness/issues/2) |
 | 13 | Upgrade gate: the installed runner treated merged, archived run mirrors (`ticket-6-scaffold-r2`, `ticket-7-add-a-habit`) as open attempts and blocked the upgrade. It could not repair itself (Segments 16 to 19) | `4bbfd71` |
-| 14 | `cp doc-change propose --from` input (`doc`, `section`, `reason`, `level_justification`, whole-section `new_text`) is not documented in any skill (Segment 33, D-33a) | open |
+| 14 | `cp doc-change propose --from` input (`doc`, `section`, `reason`, `level_justification`, whole-section `new_text`) is not documented in any skill (Segment 33, D-33a) | known limitation, [#7](https://github.com/coding-pole/cp-agentic-harness/issues/7) |
 | 15 | The cp-implement script refuses to run from the worktree (`not-primary`) (Segment 33, D-33b). The log calls it expected | not a fault per the log. No fix |
-| 16 | The reviewer handoff needs a `CI at review:` line that the review skill does not state. Reported by the reviewer and not reproduced (Segment 35, D-35a) | open |
-| 17 | `VERSION.json` metadata says `cp-workflow@1`, while `harness/lib/state.mjs` declares `cp-workflow@2`. No change was made (Segment 19) | open |
+| 16 | The reviewer handoff needs a `CI at review:` line that the review skill does not state. Reported by the reviewer and not reproduced (Segment 35, D-35a) | known limitation, [#7](https://github.com/coding-pole/cp-agentic-harness/issues/7) |
+| 17 | `VERSION.json` metadata says `cp-workflow@1`, while `harness/lib/state.mjs` declares `cp-workflow@2`. No change was made (Segment 19) | known limitation, [#12](https://github.com/coding-pole/cp-agentic-harness/issues/12) |
 
 Environment note (not a harness defect): subagents could not invoke the project skills through the Skill tool (`Unknown skill: cp-plan`), because the skills under `.claude/skills/` were not in the agent's skill list. The agent read the skill file instead (Segment 32, D-32a).
 
@@ -144,27 +144,27 @@ The log records no command typed by the user in a terminal (every segment says "
 
 | # | Defect | Fix (commit) or known limitation |
 | --- | --- | --- |
-| P2-1 | A v1 run mirror cloned to a new machine, with a merged PR and an open `context-commit` attempt, has no runner close path. `close` and `close --abandon` give `attempt-open`, `resume` gives `worktree-missing`, `resume --abandon` gives `no-attempt`, and the status `next` text names a gate that does not exist (`unknown gate "context-commit"`) (Segments 2 to 4) | open |
-| P2-2 | `setup.mjs` has no dry-run. It does not check for or warn about open v1 runs. The in-conversation upgrade does not exist for 0.5.x (Segments 5, 6) | open |
-| P2-3 | After the install, `cp upgrade --dry-run` reports `blocked: true` and `openAttempts` although the install is complete. The old v1 skills stay installed beside the v2 ones (Segment 6) | open |
-| P2-4 | `VERSION.json` keeps `"workflow": "cp-workflow@1"` after the upgrade, while the runner says `cp-workflow@2`. Same as P-v2-1 #17 (Segment 6) | open |
-| P2-5 | Project-level `cp next` says "done, nothing is waiting" while an open v1 run exists. `cp status` and `cp next <id>` on that run say to finish it with 0.5.x, which was just replaced (Segment 6) | open |
-| P2-6 | The v2 `cp close` (even with `--abandon`) refuses a v1 run with `workflow-unsupported`, while `cp migrate plan` refuses to start with `v1-runs-open`. The migrator also treats a merged-PR run as open unless `stage` is `closed`. **Workaround: the v1 run was closed by a hand edit of `run.json`** (`stage` to `closed`, attempt `finishedAt` set), approved once by the maintainer, backup kept (Segments 7, 8) | open |
-| P2-7 | The migration plan reports `context: greenfield` for an app that already has delivered code (Segment 8) | open |
-| P2-8 | A repository with a PRD and no roadmap cannot be migrated by following `cp-migrate`. The plan's `epics` is empty and `migrate apply` rejects notes that name an epic (`plan-invalid`). The skill gives no way to define epics. **Workaround: the 3 epics were added to the plan file by hand** (Segments 12, 13) | open |
-| P2-9 | Migrated capability notes are raw single lines, often whole multi-requirement paragraphs with remarks inline (Segment 13) | open |
-| P2-10 | Migrated NFR titles are truncated at 80 characters, and both targets are `# TODO` (Segments 13, 15) | open |
-| P2-11 | Migrated `stack.md` has an empty `## Stack` section and a duplicated `## Why this stack` heading (Segment 16) | open |
-| P2-12 | Migrated `architecture.md` is empty although the v1 `architecture.md` exists (Segments 13, 16) | open |
-| P2-13 | The accepted PRD keeps the `Problem` placeholder, and `docs check` warns `section-todo-only` (Segment 16) | open |
-| P2-14 | A fresh clone has no git identity, so `plan-state freeze` fails with "Author identity unknown". Same as P-v2-1 #7 (Segment 17) | open |
-| P2-15 | After the failed freeze, the retry reports "already frozen ... created 0" although the first attempt had created the tickets, and it still makes the commit (Segment 17) | open |
-| P2-16 | The tracker reference does not mention that `linear issue list` was removed in linear-cli 4.0 (Segment 18) | open |
-| P2-17 | `cp-groom` does not document the JSON input of `cp ticket update --from`. Same as P-v2-1 #8 (Segment 18) | open |
-| P2-18 | After upgrade, migration and a tracker change, the first run reports `onboarding-required` ("not set up yet"). The real cause is profile drift against the old `.cp/onboarding.json`, and the `cp-setup` tracker flow does not mention re-running onboarding (Segment 19) | open |
+| P2-1 | A v1 run mirror cloned to a new machine, with a merged PR and an open `context-commit` attempt, has no runner close path. `close` and `close --abandon` give `attempt-open`, `resume` gives `worktree-missing`, `resume --abandon` gives `no-attempt`, and the status `next` text names a gate that does not exist (`unknown gate "context-commit"`) (Segments 2 to 4) | `2c3313a` |
+| P2-2 | `setup.mjs` has no dry-run. It does not check for or warn about open v1 runs. The in-conversation upgrade does not exist for 0.5.x (Segments 5, 6) | known limitation, [#13](https://github.com/coding-pole/cp-agentic-harness/issues/13) |
+| P2-3 | After the install, `cp upgrade --dry-run` reports `blocked: true` and `openAttempts` although the install is complete. The old v1 skills stay installed beside the v2 ones (Segment 6) | known limitation, [#13](https://github.com/coding-pole/cp-agentic-harness/issues/13) |
+| P2-4 | `VERSION.json` keeps `"workflow": "cp-workflow@1"` after the upgrade, while the runner says `cp-workflow@2`. Same as P-v2-1 #17 (Segment 6) | known limitation, [#12](https://github.com/coding-pole/cp-agentic-harness/issues/12) |
+| P2-5 | Project-level `cp next` says "done, nothing is waiting" while an open v1 run exists. `cp status` and `cp next <id>` on that run say to finish it with 0.5.x, which was just replaced (Segment 6) | known limitation, [#13](https://github.com/coding-pole/cp-agentic-harness/issues/13) |
+| P2-6 | The v2 `cp close` (even with `--abandon`) refuses a v1 run with `workflow-unsupported`, while `cp migrate plan` refuses to start with `v1-runs-open`. The migrator also treats a merged-PR run as open unless `stage` is `closed`. **Workaround: the v1 run was closed by a hand edit of `run.json`** (`stage` to `closed`, attempt `finishedAt` set), approved once by the maintainer, backup kept (Segments 7, 8) | `2c3313a` |
+| P2-7 | The migration plan reports `context: greenfield` for an app that already has delivered code (Segment 8) | known limitation, [#14](https://github.com/coding-pole/cp-agentic-harness/issues/14) |
+| P2-8 | A repository with a PRD and no roadmap cannot be migrated by following `cp-migrate`. The plan's `epics` is empty and `migrate apply` rejects notes that name an epic (`plan-invalid`). The skill gives no way to define epics. **Workaround: the 3 epics were added to the plan file by hand** (Segments 12, 13) | `2c3313a` |
+| P2-9 | Migrated capability notes are raw single lines, often whole multi-requirement paragraphs with remarks inline (Segment 13) | known limitation, [#14](https://github.com/coding-pole/cp-agentic-harness/issues/14) |
+| P2-10 | Migrated NFR titles are truncated at 80 characters, and both targets are `# TODO` (Segments 13, 15) | known limitation, [#14](https://github.com/coding-pole/cp-agentic-harness/issues/14) |
+| P2-11 | Migrated `stack.md` has an empty `## Stack` section and a duplicated `## Why this stack` heading (Segment 16) | known limitation, [#14](https://github.com/coding-pole/cp-agentic-harness/issues/14) |
+| P2-12 | Migrated `architecture.md` is empty although the v1 `architecture.md` exists (Segments 13, 16) | known limitation, [#14](https://github.com/coding-pole/cp-agentic-harness/issues/14) |
+| P2-13 | The accepted PRD keeps the `Problem` placeholder, and `docs check` warns `section-todo-only` (Segment 16) | known limitation, [#14](https://github.com/coding-pole/cp-agentic-harness/issues/14) |
+| P2-14 | A fresh clone has no git identity, so `plan-state freeze` fails with "Author identity unknown". Same as P-v2-1 #7 (Segment 17) | known limitation, [#6](https://github.com/coding-pole/cp-agentic-harness/issues/6) |
+| P2-15 | After the failed freeze, the retry reports "already frozen ... created 0" although the first attempt had created the tickets, and it still makes the commit (Segment 17) | known limitation, [#6](https://github.com/coding-pole/cp-agentic-harness/issues/6) |
+| P2-16 | The tracker reference does not mention that `linear issue list` was removed in linear-cli 4.0 (Segment 18) | known limitation, [#15](https://github.com/coding-pole/cp-agentic-harness/issues/15) |
+| P2-17 | `cp-groom` does not document the JSON input of `cp ticket update --from`. Same as P-v2-1 #8 (Segment 18) | known limitation, [#7](https://github.com/coding-pole/cp-agentic-harness/issues/7) |
+| P2-18 | After upgrade, migration and a tracker change, the first run reports `onboarding-required` ("not set up yet"). The real cause is profile drift against the old `.cp/onboarding.json`, and the `cp-setup` tracker flow does not mention re-running onboarding (Segment 19) | known limitation, [#4](https://github.com/coding-pole/cp-agentic-harness/issues/4) |
 | P2-19 | The Skill tool could not invoke `cp-onboard`, `cp-plan` or `cp-tdd` because the skills were installed mid-session. The agent followed the `SKILL.md` files by hand. The log does not call it a harness defect (Segments 19 to 21) | not a fault per the log. No fix |
-| P2-20 | `cp-plan check` requires sections that the installed template and `plan-format.md` do not list, and a Progress row needs a command. Same as P-v2-1 #2 (Segments 20, 21) | open |
-| P2-21 | The PR body says "Local check: passed at 532cb28" while the PR head is 20a71fb. Same as P-v2-1 #11a (Segment 22) | open |
+| P2-20 | `cp-plan check` requires sections that the installed template and `plan-format.md` do not list, and a Progress row needs a command. Same as P-v2-1 #2 (Segments 20, 21) | known limitation, [#1](https://github.com/coding-pole/cp-agentic-harness/issues/1) |
+| P2-21 | The PR body says "Local check: passed at 532cb28" while the PR head is 20a71fb. Same as P-v2-1 #11a (Segment 22) | known limitation, [#10](https://github.com/coding-pole/cp-agentic-harness/issues/10) |
 
 **Result:** PR readiness reached. RUN-5 reached PR readiness as PR #3 (not merged), with the status sync verified in Linear. It needed two hand-edit workarounds: the v1 run `foundation-baseline` was closed by editing `run.json`, and the three epics were added to the migration plan file by hand.
 

@@ -55,6 +55,25 @@ From `0.5.x` (details in [docs/versioning.md](docs/versioning.md#upgrade-from-05
 3. **Migrate.** Tell your agent "migrate this repository to v2". `cp-migrate` splits the PRD (vision, non-functional requirements, capability notes in a release document), turns milestones into epics, open slices into draft tickets and done slices into the release history, moves the tech stack, links the ADRs, converts the profile, and archives the old files in `context/.v1-archive/`. You accept each document and freeze the package.
 4. **Optionally connect a tracker** ("connect Linear"), then **groom** the draft tickets.
 
+### Known limitations
+
+Found in the two v2 pilots ([docs/v2/pilots.md](docs/v2/pilots.md)). None blocks delivery; each has a workaround and a tracking issue.
+
+- **Plan format.** The plan template and `plan-format.md` don't list every section the plan check requires, so the first check of a plan usually fails and names what is missing ([#1](https://github.com/coding-pole/cp-agentic-harness/issues/1)).
+- **Code merge conflicts.** There is no runner-managed way to resolve a conflict with the base branch in code files. Repair the change on the same pull request through feedback ([#2](https://github.com/coding-pole/cp-agentic-harness/issues/2)).
+- **Greenfield start.** The full check must be set before code exists, and an empty remote needs `main` pushed before the first pull request ([#3](https://github.com/coding-pole/cp-agentic-harness/issues/3)).
+- **Profile drift.** An approved profile change mid-run can't be re-pinned, so the run is abandoned and restarted; after a migration, the first run may ask for onboarding again ([#4](https://github.com/coding-pole/cp-agentic-harness/issues/4)).
+- **Closing a merged run.** Close the change before pulling the base branch ([#5](https://github.com/coding-pole/cp-agentic-harness/issues/5)).
+- **Git identity.** Set a git user name and email before setup and the planning freeze ([#6](https://github.com/coding-pole/cp-agentic-harness/issues/6)).
+- **Agent-facing inputs.** Some JSON inputs and report fields are not described in the skills, so agents find them through the runner's error messages ([#7](https://github.com/coding-pole/cp-agentic-harness/issues/7)).
+- **Planning.** Documents are accepted one at a time, and some questions are asked twice ([#8](https://github.com/coding-pole/cp-agentic-harness/issues/8)); the planning event log stays uncommitted after the freeze ([#9](https://github.com/coding-pole/cp-agentic-harness/issues/9)).
+- **Pull request evidence.** The body names the checked commit rather than the head, and a repository with no CI passes the CI gate ([#10](https://github.com/coding-pole/cp-agentic-harness/issues/10)); one handoff field can show a runner command ([#11](https://github.com/coding-pole/cp-agentic-harness/issues/11)).
+- **Version metadata.** `VERSION.json` still names `cp-workflow@1` ([#12](https://github.com/coding-pole/cp-agentic-harness/issues/12)).
+- **Upgrade from 0.5.x.** The upgrade has no preview, doesn't warn about open runs, and leaves the old v1 skills installed ([#13](https://github.com/coding-pole/cp-agentic-harness/issues/13)).
+- **Migrated documents.** Capability notes come over as raw paragraphs, and the stack and architecture documents need filling in with their skills ([#14](https://github.com/coding-pole/cp-agentic-harness/issues/14)).
+- **Linear CLI 4.0.** The tracker reference doesn't mention that `linear issue list` was removed ([#15](https://github.com/coding-pole/cp-agentic-harness/issues/15)).
+- **Migration plan checks.** Some edge cases in plan epics and in retiring an old run are not yet validated ([#16](https://github.com/coding-pole/cp-agentic-harness/issues/16)).
+
 ## 0.5.0 — 2026-12-08
 
 Compatible feature. Existing runs resume unchanged; `runnerHash` excludes `ui/`. Reinstall with `setup.mjs --force` (runner and skills together).
