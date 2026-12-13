@@ -106,31 +106,67 @@ Environment note (not a harness defect): subagents could not invoke the project 
 
 | Field | Value |
 | --- | --- |
-| Date | _to fill in_ |
-| Upgraded from / to | _to fill in_ |
-| v1 runs finished or closed before the migration | _to fill in_ |
-| Migration plan summary (epics, draft tickets, done slices, notes needing an epic) | _to fill in_ |
-| Release ID and kind chosen | _to fill in_ |
-| Documents accepted as migrated / revised | _to fill in_ |
-| Pull request (link), at PR readiness | _to fill in_ |
-| Status sync verified in Linear (states, comments, PR link) | _to fill in_ |
-| Cost (model usage) | _to fill in_ |
+| Date | 2026-12-12 to 2026-12-13 (from the orchestrator session; the log itself has no dated entries). Harness at `v2` `fe6ff2d`, version `0.6.0` |
+| Upgraded from / to | `0.5.0` (`cp-workflow@1`) to `0.6.0` (Segments 1, 6). Done with the setup command `node .../AgenticHarness/setup.mjs .../runready-v03-pilot --agent claude --force`, run by the agent on the user's behalf and counted as the one allowed setup command. The in-conversation upgrade was not available, because the 0.5.0 install has no `cp-setup` (Segments 1, 5, 6). The harness commit and tag are not recorded (`VERSION.json` source tag is null) |
+| v1 runs finished or closed before the migration | One open run, `foundation-baseline` (PR #1 already merged). No runner command could close it (Segments 1 to 4, 6, 7). It was closed only by an approved hand edit of `run.json` (`stage` set to `closed`, attempt `finishedAt` set). `status` was left `active` (Segment 8). Workaround, not a supported path |
+| Migration plan summary (epics, draft tickets, done slices, notes needing an epic) | Plan: release `mvp`, 0 epics, 0 draft tickets, 2 non-functional requirements, 12 capability notes, all 12 still needing an epic. Done slices and a roadmap: none recorded (the plan had no roadmap) (Segment 8). The user approved 3 epics (E-1, E-2, E-3). The agent added them to the plan file by hand so that `migrate apply` would accept them (Segments 11 to 13). Apply wrote 7 document files and 0 draft tickets. The agent later drafted 3 tickets, frozen as MVP-001 to MVP-003 and moved to Linear as RUN-5 to RUN-7 (Segments 13, 17, 18) |
+| Release ID and kind chosen | `mvp`, kind `mvp`, as the plan proposed (Segment 9). `plan-state init` used `--context greenfield` (Segment 13) |
+| Documents accepted as migrated / revised | Accepted as migrated: `prd` (Segment 14). Agent-drafted, then accepted as is: `release` (8 TODOs filled), `nfr` (titles fixed, targets written), `stack` (Stack section filled, duplicate heading removed), `architecture` (all six sections written), `backlog` (3 tickets) (Segments 14 to 17). The user accepted release, nfr and architecture. The orchestrator accepted `stack` and `backlog` under the maintainer's delegation (Segment 17) |
+| Pull request (link), at PR readiness | [#3](https://github.com/coding-pole/runready/pull/3) for RUN-5, open, ready for human review, not merged (Segment 22) |
+| Status sync verified in Linear (states, comments, PR link) | RUN-5 checked with `linear issue view` (Segment 22). State: In Progress (in-review is mapped to In Progress, because team RUN has no In Review state). PR link: attachment `coding-pole/runready#3`. Comments: "Started: ...", "Draft pull request opened: ...", "PR ready for review: ...". Earlier state Todo after `ticket ready` (Segment 18). RUN-6 and RUN-7 stayed drafts in Backlog |
+| Cost (model usage) | Not measured. The log records no token or cost figures |
 
 **Commands the user typed** (expected: the setup command and credential logins only):
 
 | # | Command | Why it was needed |
 | --- | --- | --- |
-| _to fill in_ | | |
+| 1 | `node /Users/polszacki/Developer/CodingPole/AgenticHarness/setup.mjs /Users/polszacki/Developer/CodingPole/runready-v03-pilot --agent claude --force` | The upgrade from 0.5.0. It was run by the agent on the user's behalf, not typed by the user, and counted as the one allowed setup command (Segment 6). |
 
-**Friction points:** _to fill in_
+The log records no command typed by the user in a terminal (every segment says "Typed by human: none"). The maintainer was already logged into the Linear CLI before the pilot (log header). No credential login happened during the pilot.
+
+**Friction points:**
+
+- Docs offered no dry-run for `setup.mjs`, and for a 0.5.x repository the in-conversation upgrade does not exist (Segment 5).
+- The docs say to finish v1 runs with 0.5.x first, but the setup replaced 0.5.x. The runner then gave no way out (Segments 6 to 8).
+- The setup left the old v1 skills (`cp-new`, `cp-prd`, `cp-roadmap`, `cp-shape`, `cp-ticket`) installed beside the v2 ones (Segment 6).
+- `cp-migrate` does not say how to create epics when the plan has none. The epic outcomes, the capability bullets (whole multi-requirement paragraphs with remarks inline) and most document sections came out as TODO or raw text (Segments 10, 13).
+- `cp-groom` does not state the JSON shape for `cp ticket update --from` (Segment 18).
+- `linear issue list` was removed in linear-cli 4.0 and the tracker reference does not say so (Segment 18).
+- The tracker repeat step prints "0 ticket(s) created" for the archive run, which is expected on a repeat (Segment 18).
+- Team RUN has no In Review state, so in-review maps to In Progress. The `status_map` handled it (Segments 18, 22).
+- The "Started" comment in Linear carries a repo-relative path to `plan.md` that means nothing there (Segment 22).
+- The agent pushed `main` (plain push) so that the PR diff held only the ticket's change. It was a delegated workaround and not a user-typed command (Segment 21).
+- The Skill tool could not invoke `cp-onboard`, `cp-plan` or `cp-tdd` mid-session. The agent followed their `SKILL.md` files by hand (Segments 19, 20, 21).
+- Plan Progress rows without a backticked command needed `--row N.i=<command>` (Segment 21).
+- From Segment 17 on, decisions were taken by the orchestrator under the maintainer's standing delegation ("a working solution as soon as possible", with listed exceptions). This covers accepting `stack` and `backlog`, the 3-ticket backlog, connecting Linear, the grooming batch of one ticket, the readiness decision, the local commits, plan approval and the publish decision (Segments 17, 18, 19, 21). Hand edits of harness or run files were not in the delegation, and the maintainer approved that workaround separately (Segment 8).
 
 **Defects found:**
 
 | # | Defect | Fix (commit) or known limitation |
 | --- | --- | --- |
-| _to fill in_ | | |
+| P2-1 | A v1 run mirror cloned to a new machine, with a merged PR and an open `context-commit` attempt, has no runner close path. `close` and `close --abandon` give `attempt-open`, `resume` gives `worktree-missing`, `resume --abandon` gives `no-attempt`, and the status `next` text names a gate that does not exist (`unknown gate "context-commit"`) (Segments 2 to 4) | open |
+| P2-2 | `setup.mjs` has no dry-run. It does not check for or warn about open v1 runs. The in-conversation upgrade does not exist for 0.5.x (Segments 5, 6) | open |
+| P2-3 | After the install, `cp upgrade --dry-run` reports `blocked: true` and `openAttempts` although the install is complete. The old v1 skills stay installed beside the v2 ones (Segment 6) | open |
+| P2-4 | `VERSION.json` keeps `"workflow": "cp-workflow@1"` after the upgrade, while the runner says `cp-workflow@2`. Same as P-v2-1 #17 (Segment 6) | open |
+| P2-5 | Project-level `cp next` says "done, nothing is waiting" while an open v1 run exists. `cp status` and `cp next <id>` on that run say to finish it with 0.5.x, which was just replaced (Segment 6) | open |
+| P2-6 | The v2 `cp close` (even with `--abandon`) refuses a v1 run with `workflow-unsupported`, while `cp migrate plan` refuses to start with `v1-runs-open`. The migrator also treats a merged-PR run as open unless `stage` is `closed`. **Workaround: the v1 run was closed by a hand edit of `run.json`** (`stage` to `closed`, attempt `finishedAt` set), approved once by the maintainer, backup kept (Segments 7, 8) | open |
+| P2-7 | The migration plan reports `context: greenfield` for an app that already has delivered code (Segment 8) | open |
+| P2-8 | A repository with a PRD and no roadmap cannot be migrated by following `cp-migrate`. The plan's `epics` is empty and `migrate apply` rejects notes that name an epic (`plan-invalid`). The skill gives no way to define epics. **Workaround: the 3 epics were added to the plan file by hand** (Segments 12, 13) | open |
+| P2-9 | Migrated capability notes are raw single lines, often whole multi-requirement paragraphs with remarks inline (Segment 13) | open |
+| P2-10 | Migrated NFR titles are truncated at 80 characters, and both targets are `# TODO` (Segments 13, 15) | open |
+| P2-11 | Migrated `stack.md` has an empty `## Stack` section and a duplicated `## Why this stack` heading (Segment 16) | open |
+| P2-12 | Migrated `architecture.md` is empty although the v1 `architecture.md` exists (Segments 13, 16) | open |
+| P2-13 | The accepted PRD keeps the `Problem` placeholder, and `docs check` warns `section-todo-only` (Segment 16) | open |
+| P2-14 | A fresh clone has no git identity, so `plan-state freeze` fails with "Author identity unknown". Same as P-v2-1 #7 (Segment 17) | open |
+| P2-15 | After the failed freeze, the retry reports "already frozen ... created 0" although the first attempt had created the tickets, and it still makes the commit (Segment 17) | open |
+| P2-16 | The tracker reference does not mention that `linear issue list` was removed in linear-cli 4.0 (Segment 18) | open |
+| P2-17 | `cp-groom` does not document the JSON input of `cp ticket update --from`. Same as P-v2-1 #8 (Segment 18) | open |
+| P2-18 | After upgrade, migration and a tracker change, the first run reports `onboarding-required` ("not set up yet"). The real cause is profile drift against the old `.cp/onboarding.json`, and the `cp-setup` tracker flow does not mention re-running onboarding (Segment 19) | open |
+| P2-19 | The Skill tool could not invoke `cp-onboard`, `cp-plan` or `cp-tdd` because the skills were installed mid-session. The agent followed the `SKILL.md` files by hand. The log does not call it a harness defect (Segments 19 to 21) | not a fault per the log. No fix |
+| P2-20 | `cp-plan check` requires sections that the installed template and `plan-format.md` do not list, and a Progress row needs a command. Same as P-v2-1 #2 (Segments 20, 21) | open |
+| P2-21 | The PR body says "Local check: passed at 532cb28" while the PR head is 20a71fb. Same as P-v2-1 #11a (Segment 22) | open |
 
-**Result:** _pending_
+**Result:** PR readiness reached. RUN-5 reached PR readiness as PR #3 (not merged), with the status sync verified in Linear. It needed two hand-edit workarounds: the v1 run `foundation-baseline` was closed by editing `run.json`, and the three epics were added to the migration plan file by hand.
 
 ## Final check (phase C)
 
