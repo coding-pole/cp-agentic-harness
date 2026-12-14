@@ -2,7 +2,7 @@
 
 Release policy and upgrade steps: [docs/versioning.md](docs/versioning.md).
 
-## 0.6.0 — Unreleased
+## 0.6.0 — 2026-12-14
 
 **Breaking.** The workflow is `cp-workflow@2`. The runner and skills must be installed together. Finish or abandon open `cp-workflow@1` runs on their original runner before upgrading. The v2 runner cannot resume them.
 
