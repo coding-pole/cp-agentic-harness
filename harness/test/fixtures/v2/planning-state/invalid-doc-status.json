@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "release": "mvp",
+  "kind": "mvp",
+  "context": "greenfield",
+  "stage": "nfr",
+  "documents": {
+    "prd": {
+      "path": "context/product/prd.md",
+      "status": "frozen",
+      "revision": null
+    }
+  },
+  "backlog": {
+    "drafted": null,
+    "accepted": null,
+    "published": []
+  },
+  "openQuestions": [
+    "PQ-3"
+  ],
+  "updatedAt": "2026-12-08T10:00:00Z"
+}

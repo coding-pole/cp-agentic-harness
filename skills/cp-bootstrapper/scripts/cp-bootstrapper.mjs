@@ -4,7 +4,7 @@
 //   inspect   --id <id>   READ-ONLY. Where the attempt stands: tech-stack.md against the revision the stack gate recorded, the registry card, the
 //                         resolved scaffold command and strategy, whether the working tree is populated, the progress recorded so far.
 //   ask       --id <id> --text … --recommended … [--blocking true|false]
-//                         Append one question to discovery/questions.json (a custom starter's command needs a human's yes before it runs).
+//                         Append one question to questions.json (a custom starter's command needs a human's yes before it runs).
 //   scaffold  --id <id> [--command "<cmd>"]
 //                         Generate in an attempt-owned stage, validate output, and integrate it into the checkout.
 //                         Record marker checks and process output in the bootstrap verification artifacts.
@@ -27,7 +27,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const SKILL_DIR = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const LEDGER = "discovery/questions.json";
+const LEDGER = "questions.json";
 
 function parseArgs(argv) {
   const o = { _: [] };
@@ -84,9 +84,9 @@ try { ob = await lib("commands/onboard.mjs"); } catch { /* the runner predates t
 if (!ob || !(ob.ONBOARD_ROUTE_REV >= 10)) {
   stop("runner-too-old", "the vendored runner does not have the onboarding and greenfield route", `node "<harness source>/install.mjs" ${root} --force`);
 }
-if (!util.KEBAB.test(id)) stop("bad-id", `change ID "${id}" is not kebab-case`, "use the change ID from cp-new");
+if (!util.KEBAB.test(id)) stop("bad-id", `change ID "${id}" is not kebab-case`, "use the change ID of the run you were given");
 const ctx = new state.RunCtx(root, id);
-if (!ctx.exists()) stop("no-run", `context/changes/${id}/run.json does not exist`, `cp-new ${id} …`);
+if (!ctx.exists()) stop("no-run", `context/changes/${id}/run.json does not exist`, "start the run from a ready ticket first");
 try {
   ctx.load();
 } catch (e) {
@@ -190,7 +190,7 @@ function ask() {
   const blocking = args.blocking === undefined ? true : String(args.blocking) === "true";
   const owner = typeof args.owner === "string" ? args.owner : "approver";
   const lr = readLedger();
-  if (!lr.ok) stop("ledger-invalid", lr.errors.join("; "), "repair discovery/questions.json by hand");
+  if (!lr.ok) stop("ledger-invalid", lr.errors.join("; "), "repair questions.json by hand");
   const l = lr.ledger;
   const dup = l.questions.find((q) => q.status === "open" && normText(q.text) === normText(text));
   if (dup) return out({ case: "exists", question: dup, answerCommand: answerCommand(dup.id) });
@@ -199,7 +199,7 @@ function ask() {
   const q = { id: nextQuestionId(l), text, recommendedAnswer: recommended, blocking, status: "open", owner, askedAt: util.nowIso(), answer: null, resolvedAt: null };
   l.questions.push(q);
   const errs = validators.validateLedger(l);
-  if (errs.length) stop("ledger-invalid", errs.join("; "), "repair discovery/questions.json by hand");
+  if (errs.length) stop("ledger-invalid", errs.join("; "), "repair questions.json by hand");
   util.atomicWriteJson(abs(LEDGER), l);
   out({ case: "appended", question: q, answerCommand: answerCommand(q.id), note: blocking ? "show the operator the ID, the question, the options and your recommendation plus answerCommand; a human runs it, you never do" : "non-blocking: you adopt the recommended answer and say so in the report" });
 }
@@ -248,7 +248,7 @@ function writeHandoff(spec) {
   const untrusted = parseUntrusted();
   if (untrusted.some((u) => !u.source || !u.text)) usage('--untrusted "source=>text"');
   const lr = readLedger();
-  if (!lr.ok) stop("ledger-invalid", lr.errors.join("; "), "repair discovery/questions.json by hand");
+  if (!lr.ok) stop("ledger-invalid", lr.errors.join("; "), "repair questions.json by hand");
   const l = lr.ledger;
   const openBlocking = l.questions.filter((q) => q.status === "open" && q.blocking).map((q) => q.id);
   if (status === "completed" && blockers.length) usage("completed takes no --blocker");
@@ -280,7 +280,6 @@ function writeHandoff(spec) {
   const p = run.pins, pinned = {};
   const hd = ctx.handoffDirName();
   if (p.requirements) pinned[`${hd}/requirements.md`] = p.requirements;
-  if (p.prd) { pinned[`${hd}/prd.md`] = p.prd; pinned["context/foundation/prd.md"] = p.prd; }
   const errors = validators.validateHandoff(h, {
     run, attempt: myAttempt, expectedSkill: SKILL,
     ledgerIds: new Set(l.questions.map((q) => q.id)),
@@ -310,7 +309,7 @@ function stackState() {
   const p = join(root, TECH_STACK);
   if (!existsSync(p)) return { exists: false, errors: [`${TECH_STACK} does not exist`] };
   const text = readText(p);
-  const v = ob.validateTechStack(text, { prdSha: run.pins.prd });
+  const v = ob.validateTechStack(text, { prdSha: (run.pins.docs || {})["context/product/prd.md"] });
   const sha = util.fileHash(p);
   const fm = mdlib.parseFrontmatter(text);
   return { exists: true, sha256: sha, gated: details.techStackSha ?? null, atGatedRevision: Boolean(details.techStackSha) && sha === details.techStackSha, errors: v.errors, data: fm.error ? null : fm.data };
@@ -430,7 +429,7 @@ function inspect() {
     progress: prog, packageScripts: pkg?.scripts ?? null,
     ledger: ledgerFacts(l), lastGateErrors: lastGateErrors(), priorHandoffs: priorHandoffs(),
   };
-  if (!l.ok) return out({ ...facts, case: "ledger-invalid", action: "stop", detail: l.errors.join("; "), clearedBy: "repair discovery/questions.json by hand, then cp resume --clear" }, 3);
+  if (!l.ok) return out({ ...facts, case: "ledger-invalid", action: "stop", detail: l.errors.join("; "), clearedBy: "repair questions.json by hand, then cp resume --clear" }, 3);
   if (pre) return out({ ...facts, case: "ready", action: "blocked", blocker: pre, detail: `write the blocked handoff ${pre.code}: ${pre.detail}` });
   if (facts.ledger.openBlocking.length) return out({ ...facts, case: "ready", action: "resume-question", detail: `a blocking question is open: ${facts.ledger.openBlocking[0]}; never re-ask ledger.resolved` });
   if (integrated(prog?.scaffold)) return out({ ...facts, case: "ready", action: prog.result === "verified" ? "finish" : "verify", detail: prog.result === "verified" ? "the scaffold is verified: run check, then handoff --status completed" : "the scaffold ran (an earlier session): continue with verify commands; do not scaffold again" });

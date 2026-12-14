@@ -1,6 +1,6 @@
 # Loosening harness rules: discovery
 
-**Status:** discovery, not approved · **Started:** 2026-12-01 · **Last updated:** 2026-12-02 · Builds on [contracts](contracts.md) (`cp-workflow@1`) and the review notes in `cp-agentic-harness-review.md` (repo root, untracked).
+**Status:** discovery, not approved · **Started:** 2026-12-01 · **Last updated:** 2026-12-02 · Builds on [contracts](contracts-v1.md) (`cp-workflow@1`) and the review notes in `cp-agentic-harness-review.md` (repo root, untracked).
 
 ## Context: what we're doing and why
 
@@ -8,7 +8,7 @@ Working with the harness has too much friction. The question: would loosening so
 
 The answer so far is yes, but only selectively. Most of the friction comes from rules that guard against formatting mistakes or small slips, and those rules are as strict as the ones that guard against real failures. The plan is to relax that first group and leave the core invariants alone.
 
-**Sources used so far:** `docs/contracts.md` (§1, §6, §6.1, §7), `skills/cp-run/references/stage-map.md`, `harness/lib/commands/common.mjs`, `harness/lib/commands/tdd.mjs` and `cp-agentic-harness-review.md`. **No pilot logs yet.** We haven't checked which stops or rejections actually happen most often in real runs.
+**Sources used so far:** `docs/contracts-v1.md` (§1, §6, §6.1, §7), `skills/cp-run/references/stage-map.md`, `harness/lib/commands/common.mjs`, `harness/lib/commands/tdd.mjs` and `cp-agentic-harness-review.md`. **No pilot logs yet.** We haven't checked which stops or rejections actually happen most often in real runs.
 
 Related work in progress: [semi-automatic mode discovery](semi-automatic-mode-discovery.md). Its "park" approach is easier to live with when fewer things park, so larger budgets and a looser scope gate help it directly.
 

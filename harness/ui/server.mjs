@@ -1,7 +1,7 @@
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { basename, resolve } from 'node:path';
-import { listChanges, readChange, readRoadmap } from './data/index.mjs';
+import { listChanges, readChange, loadBacklog, loadDocuments, loadPlanning, loadReleases, readProductDocument } from './data/index.mjs';
 import { fingerprint } from './fingerprint.mjs';
 import { listDocuments, readDocument, listWorktrees, readWorktree, worktreeId } from './adapters/index.mjs';
 
@@ -29,7 +29,20 @@ function routes(root, initialWorktreeId) {
   return async (segments, res) => {
     const [api, resource, id, mode] = segments;
     if (api !== 'api' || segments.length > 4 || segments.some(segment => !segment)) return notFound(res);
-    if (resource === 'roadmap' && !id && !mode) return json(res, await readRoadmap(root));
+    if (resource === 'releases' && !mode) {
+      const result = await loadReleases(root);
+      if (!id) return json(res, result);
+      const release = result.releases.find(item => item.id === id);
+      return release ? json(res, { release, tracker: result.tracker, diagnostics: result.diagnostics }) : notFound(res);
+    }
+    if (resource === 'backlog' && !id && !mode) return json(res, await loadBacklog(root));
+    if (resource === 'planning' && !id && !mode) return json(res, await loadPlanning(root));
+    if (resource === 'documents' && !mode) {
+      // The v2 documents (context/product, context/tech) first; any other id is a catalog entry (a run's evidence, a change document).
+      if (!id) return json(res, await loadDocuments(root));
+      const product = await readProductDocument(root, id);
+      if (product) return json(res, product);
+    }
     if (resource === 'version' && !id && !mode) return json(res, { version: await fingerprint(root) });
     if (resource === 'project' && !id && !mode) return json(res, { name: basename(root), root, initialWorktreeId });
     if (!['changes', 'documents', 'worktrees'].includes(resource)) return notFound(res);
@@ -48,13 +61,9 @@ function routes(root, initialWorktreeId) {
 
     const { changes, diagnostics, records } = await listChanges(root);
     if (resource === 'changes' && !id && !mode) return json(res, { changes, diagnostics });
-    if (resource === 'documents' && !mode) {
-      if (id) {
-        const document = await readDocument(root, records, id);
-        return document ? json(res, publicDocument(document)) : notFound(res);
-      }
-      const result = await listDocuments(root, records);
-      return json(res, { ...result, documents: result.documents.map(publicDocument) });
+    if (resource === 'documents' && !mode && id) {
+      const document = await readDocument(root, records, id);
+      return document ? json(res, publicDocument(document)) : notFound(res);
     }
     if (resource === 'worktrees') {
       if (!id && !mode) return json(res, await listWorktrees(root, records));

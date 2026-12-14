@@ -1,0 +1,7 @@
+{
+  "body": "Outcome: x\n\nDepends on: #1\n\n```cp-meta\n{\"client_id\":\"cp-spike-c-1\"}\n```\n",
+  "labels": [{ "id": "LA_kwDOWNTN288AAAADH16TeQ", "name": "cp:draft", "description": "cp-spike", "color": "C2E0C6" }],
+  "milestone": { "number": 1, "title": "cp-spike mvp", "description": "cp-spike release", "dueOn": null },
+  "number": 2, "state": "OPEN", "stateReason": "", "title": "cp-spike ticket one", "updatedAt": "2026-12-09T19:13:47Z",
+  "url": "https://github.com/coding-pole/cp-harness-scratch/issues/2"
+}

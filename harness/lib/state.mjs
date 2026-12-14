@@ -10,7 +10,8 @@ import {
 import { toplevel, isPrimaryCheckout, commonDir, git as gitRun } from "./git.mjs";
 import { setFrontmatterScalars } from "./markdown.mjs";
 
-export const RUNNER_VERSION = "0.5.0";
+export const RUNNER_VERSION = "0.6.0";
+export const WORKFLOW = "cp-workflow@2";
 const HARNESS_DIR = join(dirname(fileURLToPath(import.meta.url)), "..");
 
 let runnerHashCache = null;
@@ -108,11 +109,17 @@ export class RunCtx {
   }
 
   load() {
-    if (!this.exists()) throw reject("no-run", `no run for "${this.id}"; start it with cp new ${this.id}`);
+    if (!this.exists()) throw reject("no-run", `no run for "${this.id}"; start one from a ready ticket`);
     const run = readJson(this.runPath);
+    // A run from before cp-workflow@2 is refused before any other check, and nothing in v2 changes it (V2-D4).
+    if (run && typeof run === "object" && (run.workflowVersion !== WORKFLOW || run.schemaVersion === 1)) {
+      throw reject("workflow-unsupported", `run ${this.id} uses ${String(run.workflowVersion)}; this runner implements ${WORKFLOW}`, {
+        say: "This change was started with an older version of the harness and cannot be continued here. With the user's explicit yes and a reason, it can be retired (marked closed, files kept), and then migrated.",
+        fix: `Tell the user the change belongs to an older harness version. Offer to retire it: ask for an explicit yes and a reason, then retire it as the migration skill describes. Never retire without the yes. Do not edit its files.`,
+      });
+    }
     const errors = validate("run", run);
     if (errors.length) throw new CpError("block", "run-invalid", `run.json does not validate: ${errors.join("; ")}`);
-    if (run.workflowVersion !== "cp-workflow@1") throw reject("workflow-version", `run uses ${run.workflowVersion}; this runner implements cp-workflow@1`);
     this.run = run;
     return this;
   }
@@ -202,13 +209,14 @@ export class RunCtx {
     return this.run.handoffRevision <= 1 ? "handoff" : `handoff-r${this.run.handoffRevision}`;
   }
 
+  /** The planning questions of the run live at the change root (contracts-v2 §3). */
   ledger() {
-    const p = join(this.dir, "discovery", "questions.json");
+    const p = join(this.dir, "questions.json");
     return existsSync(p) ? readJson(p) : { schemaVersion: 1, changeId: this.id, questions: [] };
   }
 
   saveLedger(l) {
-    atomicWriteJson(join(this.dir, "discovery", "questions.json"), l);
+    atomicWriteJson(join(this.dir, "questions.json"), l);
   }
 
   approvals() {
@@ -238,21 +246,21 @@ export function newRepairBudgets() {
 export function newRunObject({ id, title, source, repoId }) {
   const at = nowIso();
   return {
-    schemaVersion: 1,
+    schemaVersion: 2,
     changeId: id,
-    workflowVersion: "cp-workflow@1",
+    workflowVersion: WORKFLOW,
     title,
     source,
     lightRoute: null,
     repository: { id: repoId, profileHash: null, baseBranch: null, baseSha: null },
-    stage: "new",
+    stage: "intake",
     status: "active",
     currentStep: null,
     attempt: null,
     budgets: newRepairBudgets(),
     repairCount: 0,
     lastApprovedPlan: null,
-    pins: { requirements: null, prd: null, roadmap: null, plan: null, planReview: null },
+    pins: { requirements: null, docs: {}, plan: null, planReview: null },
     worktree: { path: null, branch: `cp/${id}`, lastCheckpoint: null, verifiedSha: null, verifiedTree: null },
     pr: { number: null, headSha: null, url: null, finalSha: null },
     repair: null,

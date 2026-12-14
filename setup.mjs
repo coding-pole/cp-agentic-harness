@@ -1,16 +1,19 @@
 #!/usr/bin/env node
 // Set up the cp harness in a target repository, for one or more coding agents:
 //   1. vendor the runner into <repo>/.cp/harness/ (harness/install.mjs),
-//   2. install the cp-* skills into each agent's project skills directory,
+//   2. install the cp-* skills (with the shared references) into each agent's project skills directory,
+//   3. keep context/tracker-cache/ out of git,
+// and print one next step: open the agent and say "set up the harness" (everything else happens in the conversation, cp-setup).
 //
 // Usage: node setup.mjs <target-repo> [--agent <name>[,<name>...] | --agent all] [--link] [--force]
 //                       [--skills-dir <path>] [--list-agents]
 // Without --agent, agents are detected from the files already in the target repository.
-import { existsSync, readFileSync, readdirSync, cpSync, rmSync, mkdirSync, symlinkSync, lstatSync, statSync, readlinkSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, cpSync, rmSync, mkdirSync, symlinkSync, lstatSync, statSync, readlinkSync, appendFileSync } from "node:fs";
 import { join, dirname, resolve, relative, basename, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
+import { RUNNER_VERSION } from "./harness/lib/state.mjs";
 
 const SRC = dirname(fileURLToPath(import.meta.url));
 const SKILLS_SRC = join(SRC, "skills");
@@ -38,7 +41,10 @@ const USAGE = `usage: node setup.mjs <target-repo> [options]
   --skills-dir <dir>  also install the skills into this directory (relative to the repo)
   --link              symlink the skills to this checkout instead of copying (local development only)
   --force             replace a different vendored runner and changed cp-* skills
-  --list-agents       print the supported agents and their skills directories`;
+  --list-agents       print the supported agents and their skills directories
+
+Before upgrading from 0.5.x, finish or abandon open runs with the old runner.
+Use the same agent and custom skills directory options for the upgrade.`;
 
 function fail(msg) {
   process.stderr.write(`setup: ${msg}\n`);
@@ -84,20 +90,61 @@ function resolveAgents(requested, top) {
   return Object.keys(AGENTS).filter((k) => AGENTS[k].detect.some((p) => existsSync(join(top, p))));
 }
 
-/** A content hash of a skill directory as setup installs it (the test/ folder excluded). */
-function treeHash(dir) {
-  const h = createHash("sha256");
+/** Skill-independent references every installed skill carries (skills/_shared/references/*, e.g. runner.md). */
+const SHARED_REFS = join(SKILLS_SRC, "_shared", "references");
+
+/** Every file of one installed skill as [relative path, source file]: the skill's own files (test/ excluded) plus the shared references. */
+function skillFiles(dir) {
+  const files = new Map();
   const walk = (d, rel) => {
     for (const name of readdirSync(d).sort()) {
       const p = join(d, name);
       if (skipped(dir, p)) continue;
       const r = rel ? `${rel}/${name}` : name;
       if (statSync(p).isDirectory()) walk(p, r);
-      else h.update(`${r}\0`).update(readFileSync(p)).update("\0");
+      else files.set(r, p);
     }
   };
   walk(dir, "");
+  if (existsSync(SHARED_REFS)) {
+    for (const name of readdirSync(SHARED_REFS).sort()) {
+      const p = join(SHARED_REFS, name);
+      if (name !== ".DS_Store" && statSync(p).isFile()) files.set(`references/${name}`, p);
+    }
+  }
+  return files;
+}
+
+/** A content hash of a skill as setup installs it (the test/ folder excluded, shared references included). */
+function treeHash(dir, installed = false) {
+  const h = createHash("sha256");
+  const files = installed ? installedFiles(dir) : skillFiles(dir);
+  for (const r of [...files.keys()].sort()) h.update(`${r}\0`).update(readFileSync(files.get(r))).update("\0");
   return h.digest("hex");
+}
+
+/** The files of an already installed skill directory (nothing is skipped or added). */
+function installedFiles(dir) {
+  const files = new Map();
+  const walk = (d, rel) => {
+    for (const name of readdirSync(d).sort()) {
+      const p = join(d, name);
+      const r = rel ? `${rel}/${name}` : name;
+      if (statSync(p).isDirectory()) walk(p, r);
+      else files.set(r, p);
+    }
+  };
+  walk(dir, "");
+  return files;
+}
+
+/** Copy one skill: its own files plus the shared references, as real files. */
+function placeSkill(from, to) {
+  for (const [rel, src] of skillFiles(from)) {
+    const dest = join(to, rel);
+    mkdirSync(dirname(dest), { recursive: true });
+    cpSync(src, dest);
+  }
 }
 
 const isLink = (p) => { try { return lstatSync(p).isSymbolicLink(); } catch { return false; } };
@@ -124,14 +171,14 @@ function installSkills(top, skillsDir, { link, force }) {
     if (exists(to)) {
       const same = link
         ? isLink(to) && resolve(dirname(to), readlinkSync(to)) === from
-        : !isLink(to) && statSync(to).isDirectory() && treeHash(to) === treeHash(from);
+        : !isLink(to) && statSync(to).isDirectory() && treeHash(to, true) === treeHash(from);
       if (same) { result.unchanged.push(name); continue; }
       if (!force) { result.conflicts.push(name); continue; }
       rmSync(to, { recursive: true, force: true });
       result.updated.push(name);
     } else result.installed.push(name);
-    if (link) symlinkSync(from, to, "dir");
-    else cpSync(from, to, { recursive: true, filter: (s) => !skipped(from, s) });
+    if (link) symlinkSync(from, to, "dir"); // each skill's references/runner.md is a relative symlink to _shared, so it resolves through the link
+    else placeSkill(from, to);
   }
   return { dir: rel.split(sep).join("/"), ...result };
 }
@@ -163,18 +210,20 @@ function main() {
     dirs.set(d, [...(dirs.get(d) || []), "custom"]);
   }
 
-  // 1. Runner. install.mjs owns the version check and the profile template.
+  // 1. Runner. install.mjs owns the version check and the profile template; its detail output is not shown (the block below says what matters).
   const installArgs = [join(SRC, "harness", "install.mjs"), top];
   if (opts.force) installArgs.push("--force");
+  let installOut = "";
   try {
-    process.stdout.write(execFileSync(process.execPath, installArgs, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }));
+    installOut = execFileSync(process.execPath, installArgs, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
   } catch (e) {
     fail(String(e.stderr || e.message).replace(/^install: /, "").trim());
   }
+  const note = installOut.match(/\n {2}note:[\s\S]*$/)?.[0] ?? "";
 
   // 2. Skills, once per distinct directory.
   let conflicts = false;
-  process.stdout.write("\nskills:\n");
+  process.stdout.write(`cp harness ${RUNNER_VERSION} is set up in ${top}\n  runner: .cp/harness\n  skills:\n`);
   for (const [d, labels] of dirs) {
     const r = installSkills(top, d, opts);
     const parts = [
@@ -182,19 +231,28 @@ function main() {
       r.updated.length && `${r.updated.length} updated`,
       r.unchanged.length && `${r.unchanged.length} unchanged`,
     ].filter(Boolean);
-    process.stdout.write(`  ${r.dir}/ (${labels.join(", ")}): ${parts.join(", ") || "nothing to do"}${opts.link ? " [symlinked]" : ""}\n`);
+    process.stdout.write(`    ${r.dir}/ (${labels.join(", ")}): ${parts.join(", ") || "nothing to do"}${opts.link ? " [symlinked]" : ""}\n`);
     if (r.conflicts.length) {
       conflicts = true;
-      process.stdout.write(`    left ${r.conflicts.join(", ")} as is: they differ from this checkout (local edits or another install mode); re-run with --force to replace them\n`);
+      process.stdout.write(`      left ${r.conflicts.join(", ")} as is: they differ from this checkout (local edits or another install mode); re-run with --force to replace them\n`);
     }
   }
 
-  process.stdout.write(`
-next:
-  review and commit .cp/ and the skills directories${opts.link ? " (symlinked skills point into this checkout; do not commit them)" : ""}
-  start a change in your agent with the cp-run skill: "cp-run implement <ticket, spec or idea>" (or "cp-run continue <change-id>")
-`);
-  if (conflicts) process.exit(3);
+  // 3. Generated tracker data is never committed.
+  const ignore = join(top, ".gitignore");
+  const ignored = existsSync(ignore) ? readFileSync(ignore, "utf8").split(/\r?\n/).map((l) => l.trim()) : [];
+  if (!ignored.some((l) => l === "context/tracker-cache/" || l === "/context/tracker-cache/" || l === "context/tracker-cache")) {
+    const text = existsSync(ignore) ? readFileSync(ignore, "utf8") : "";
+    appendFileSync(ignore, `${text && !text.endsWith("\n") ? "\n" : ""}context/tracker-cache/\n`);
+  }
+
+  if (note) process.stdout.write(`${note.replace(/\n+$/, "")}\n`);
+  // Exactly one next-step line. After a conflict the one useful step is the re-run.
+  if (conflicts) {
+    process.stdout.write("Some skills differ from this checkout. Re-run with --force to replace them.\n");
+    process.exit(3);
+  }
+  process.stdout.write("Open your agent here and say: set up the harness\n");
 }
 
 main();

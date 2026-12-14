@@ -1,0 +1,8 @@
+[
+  {
+    "id": "b167f701-a0a2-4a57-9df1-e40a4f782970", "name": "cp-spike MVP", "description": "cp-spike release mvp", "slugId": "a5a744820e75", "icon": null, "color": "#4cb782",
+    "sortOrder": 83, "status": { "id": "3563aa6d-8a69-4063-8a3f-1a30140b3514", "name": "Backlog", "color": "#F2994A", "type": "backlog" }, "lead": null, "priority": 0, "health": null,
+    "startDate": null, "targetDate": null, "createdAt": "2026-12-09T19:12:33.719Z", "updatedAt": "2026-12-09T19:12:33.719Z",
+    "url": "https://linear.app/runready/project/cp-spike-mvp-a5a744820e75", "teams": [{ "key": "RUN" }]
+  }
+]

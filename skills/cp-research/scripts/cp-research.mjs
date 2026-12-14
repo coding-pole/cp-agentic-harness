@@ -4,7 +4,7 @@
 //   inspect  --id <id>                       READ-ONLY. Where the attempt stands (the route, the recorded research questions, a draft on disk,
 //                                            the base commit, why the runner returned the last draft) and what to do next.
 //   ask      --id <id> --text … --recommended … [--blocking true|false] [--owner …]
-//                                            Append one question to discovery/questions.json (save before asking). Defaults: owner cp-research,
+//                                            Append one question to questions.json (save before asking). Defaults: owner cp-research,
 //                                            blocking false: a research question is a code question, not a decision someone must make first.
 //   check    --id <id>                       READ-ONLY. The runner's own research gate (I2a), with the gate's own context.
 //   handoff  --id <id> --status completed|needs-input|blocked --summary …
@@ -20,7 +20,7 @@ import { execFileSync } from "node:child_process";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const SKILL_DIR = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const LEDGER = "discovery/questions.json";
+const LEDGER = "questions.json";
 const RESEARCH = "research.md";
 
 function parseArgs(argv) {
@@ -82,9 +82,9 @@ try {
 if (!researchCmd || !(researchCmd.RESEARCH_ROUTE_REV >= 8.1) || !stepsMod.STEPS?.research?.m1) {
   stop("runner-too-old", "the vendored runner does not have the research step", `node "<harness source>/install.mjs" ${root} --force`);
 }
-if (!util.KEBAB.test(id)) stop("bad-id", `change ID "${id}" is not kebab-case`, "use the change ID from cp-new");
+if (!util.KEBAB.test(id)) stop("bad-id", `change ID "${id}" is not kebab-case`, "use the change ID of the run you were given");
 const ctx = new state.RunCtx(root, id);
-if (!ctx.exists()) stop("no-run", `context/changes/${id}/run.json does not exist`, `cp-new ${id} …`);
+if (!ctx.exists()) stop("no-run", `context/changes/${id}/run.json does not exist`, "start the run from a ready ticket first");
 try {
   ctx.load();
 } catch (e) {
@@ -225,7 +225,7 @@ function inspect() {
     lastGateErrors: lastGateErrors(),
     priorHandoffs: priorHandoffs(),
   };
-  if (!l.ok) return out({ ...facts, case: "ledger-invalid", action: "stop", detail: l.errors.join("; "), clearedBy: "repair discovery/questions.json by hand, then cp resume --clear" }, 3);
+  if (!l.ok) return out({ ...facts, case: "ledger-invalid", action: "stop", detail: l.errors.join("; "), clearedBy: "repair questions.json by hand, then cp resume --clear" }, 3);
   if (facts.ledger.openBlocking.length) return out({ ...facts, case: "ready", action: "resume-question", detail: `a blocking ledger question is open (an earlier attempt or session saved it): start at ledger.firstOpenBlocking (${facts.ledger.openBlocking[0]}); never re-ask ledger.resolved` });
   if (!questions.length) return out({ ...facts, case: "ready", action: "ask-questions", detail: "no research question is recorded. On the direct route the operator's request names them: save each with `ask` (owner cp-research, one question per call). When nobody named a question, write a blocked handoff no-research-question." });
   const action = draftOnDisk ? "revise-draft" : "research";
@@ -244,7 +244,7 @@ function ask() {
   const blocking = args.blocking !== undefined && String(args.blocking) === "true";
   const owner = typeof args.owner === "string" ? args.owner : blocking ? "approver" : "cp-research";
   const lr = readLedger();
-  if (!lr.ok) stop("ledger-invalid", lr.errors.join("; "), "repair discovery/questions.json by hand");
+  if (!lr.ok) stop("ledger-invalid", lr.errors.join("; "), "repair questions.json by hand");
   const l = lr.ledger;
   const clean = text.replace(/^(\[product-gap\]\s*)+/i, "").trim();
   const dup = l.questions.find((q) => q.status === "open" && normText(q.text.replace(/^\[product-gap\]\s*/i, "")) === normText(clean));
@@ -254,7 +254,7 @@ function ask() {
   const q = { id: nextQuestionId(l), text: clean, recommendedAnswer: recommended, blocking, status: "open", owner, askedAt: util.nowIso(), answer: null, resolvedAt: null };
   l.questions.push(q);
   const errs = validators.validateLedger(l);
-  if (errs.length) stop("ledger-invalid", errs.join("; "), "repair discovery/questions.json by hand");
+  if (errs.length) stop("ledger-invalid", errs.join("; "), "repair questions.json by hand");
   util.atomicWriteJson(abs(LEDGER), l);
   out({ case: "appended", question: q, answerCommand: blocking ? answerCommand(q.id) : null, note: blocking ? "a blocking question waits for a human answer" : "a research question is answered in research.md, not by cp answer" });
 }
@@ -299,7 +299,7 @@ function handoff() {
   if (untrusted.some((u) => !u.source || !u.text)) usage('--untrusted "source=>text"');
 
   const lr = readLedger();
-  if (!lr.ok) stop("ledger-invalid", lr.errors.join("; "), "repair discovery/questions.json by hand");
+  if (!lr.ok) stop("ledger-invalid", lr.errors.join("; "), "repair questions.json by hand");
   const l = lr.ledger;
   const openBlocking = l.questions.filter((q) => q.status === "open" && q.blocking).map((q) => q.id);
   if (status === "completed" && blockers.length) usage("completed takes no --blocker");
@@ -335,8 +335,6 @@ function handoff() {
   };
   const p = run.pins, pinned = {};
   if (p.requirements) pinned[`${hd}/requirements.md`] = p.requirements;
-  if (p.prd) { pinned[`${hd}/prd.md`] = p.prd; pinned["context/foundation/prd.md"] = p.prd; }
-  if (p.roadmap) pinned[`${hd}/roadmap.md`] = p.roadmap;
   const errors = validators.validateHandoff(h, {
     run, attempt: rsAttempt, expectedSkill: "cp-research",
     ledgerIds: new Set(l.questions.map((q) => q.id)),

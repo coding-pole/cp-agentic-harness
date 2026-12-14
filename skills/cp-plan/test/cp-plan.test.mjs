@@ -10,6 +10,8 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
+import { copyDocs, readyTicket, startRun } from "../../_shared/test/v2-fixture.mjs";
+const ACS_LIST = [["AC-1", "An unpaid order can be cancelled through POST /orders/:id/cancel.", "test"], ["AC-2", "The order page shows a Cancel button that opens a confirmation dialog.", "ui-qa"], ["AC-3", "Cancelling sends the customer a confirmation email.", "test"]];
 const SCRIPT = join(HERE, "..", "scripts", "cp-plan.mjs");
 const INSTALL = join(HERE, "..", "..", "..", "harness", "install.mjs");
 const ID = "order-cancel";
@@ -33,7 +35,6 @@ qa:
   start: { command: "node scripts/serve.mjs", ready_url: "http://127.0.0.1:4999/health", timeout_seconds: 5 }
   base_url: "http://127.0.0.1:4999"
   browser: { tool: playwright-mcp }
-tracker: { kind: none, read_only: true }
 `;
 const PRD = `---\nproject: app\nversion: 2\nstatus: locked\ncreated: 2026-11-01\ncontext_type: brownfield\n---\n\n# PRD\n\n## Goals\n\nCustomers manage their own orders.\n\n## Non-goals\n\nRefund processing.\n`;
 
@@ -51,12 +52,12 @@ function fixture() {
   write(join(repo, "package.json"), '{ "name": "app", "scripts": { "test": "node --test tests/" } }\n');
   write(join(repo, "scripts/check.mjs"), "process.exit(0);\n");
   write(join(repo, "CLAUDE.md"), "# Conventions\n\nTests live in tests/.\n");
-  write(join(repo, "context/foundation/prd.md"), PRD);
+  copyDocs(repo);
   write(join(repo, ".cp/repository-profile.yaml"), PROFILE);
   execFileSync("node", [INSTALL, repo], { encoding: "utf8" });
   sh(repo, "git", ["add", "-A"]);
   sh(repo, "git", ["commit", "-q", "-m", "initial"]);
-  return { repo, dir: join(repo, "context/changes", ID), cleanup: () => rmSync(base, { recursive: true, force: true }) };
+  return { repo, base, dir: join(repo, "context/changes", ID), cleanup: () => rmSync(base, { recursive: true, force: true }) };
 }
 
 function tool(fx, ...args) {
@@ -91,59 +92,14 @@ const ACS = [
 
 async function toPlanning(fx, { openQuestionForPlan = false } = {}) {
   const util = await vendored(fx, "util.mjs");
-  ok(cp(fx, "new", ID, "--source", "ticket:LIN-123", "--title", "Cancel unpaid orders"));
-  ok(cp(fx, "gate", ID, "baseline"));
-  ok(cp(fx, "start", ID, "ticket"));
-  const prd = util.fileHash(join(fx.repo, "context/foundation/prd.md"));
+  const call = (a) => cp(fx, ...a);
+  const ref = readyTicket(call, fx.base, { title: "Cancel unpaid orders", outcome: "Customers cancel an unpaid order themselves.", scope: "- As a customer, I want to cancel an unpaid order, so that I am not charged.", exclusions: "- Refunds for paid orders (PRD non-goal).", acs: ACS_LIST });
+  startRun(call, ID, ref);
   if (openQuestionForPlan) {
-    write(join(fx.dir, "discovery/questions.json"), JSON.stringify({ schemaVersion: 1, changeId: ID, questions: [
+    write(join(fx.dir, "questions.json"), JSON.stringify({ schemaVersion: 1, changeId: ID, questions: [
       { id: "Q-1", text: "Should cancel be idempotent for an already cancelled order?", recommendedAnswer: "Yes, return 200 with the current state", blocking: false, status: "open", owner: "cp-plan", askedAt: "2026-11-01T00:00:00.000Z", answer: null, answeredBy: null, resolvedAt: null },
     ] }, null, 2));
   }
-  write(join(fx.dir, "requirements/ticket.md"), `---
-change_id: ${ID}
-source_ref: "LIN-123"
-source_revision: null
-prd_revision: "${prd}"
-roadmap_revision: null
-milestone: null
-slice: null
-adrs: []
-design_refs: []
-dependencies: []
----
-
-# Cancel unpaid orders
-
-## Outcome
-
-Customers cancel an unpaid order themselves.
-
-## Scope
-
-- As a customer, I want to cancel an unpaid order, so that I am not charged.
-
-## Exclusions
-
-- Refunds for paid orders (PRD non-goal).
-
-## Acceptance Criteria
-
-${ACS}
-
-## Open Questions
-
-${openQuestionForPlan ? "- Q-1 (non-blocking, for cp-plan)" : "- None."}
-`);
-  const outputs = [{ path: "requirements/ticket.md", sha256: util.fileHash(join(fx.dir, "requirements/ticket.md")) }];
-  if (openQuestionForPlan) outputs.push({ path: "discovery/questions.json", sha256: util.fileHash(join(fx.dir, "discovery/questions.json")) });
-  write(join(fx.dir, "handoffs/ticket-a1.json"), JSON.stringify({
-    schemaVersion: 1, changeId: ID, step: "ticket", attempt: 1, skill: "cp-ticket", skillHash: SKILL_HASH,
-    inputs: [{ path: "context/foundation/prd.md", sha256: prd }], outputs,
-    status: "completed", summary: "ticket ready", blockers: [], questions: [], untrustedInstructions: [],
-  }, null, 2));
-  ok(cp(fx, "gate", ID, "ticket"));
-  ok(cp(fx, "approve", ID, "requirements"));
   ok(cp(fx, "gate", ID, "entry"));
   assert.equal(runJson(fx).stage, "planning");
 }
@@ -168,9 +124,8 @@ requirements_sha256: "${ins.snapshot.requirements.pinned}"
 base_sha: "${ins.baseline.baseSha}"
 research_sha256: ${ins.research.sha256 ? `"${ins.research.sha256}"` : "null"}
 plan_revision: ${rev}
-roadmap_sha256: null
-milestone: null
-slice: null
+ticket: "${ins.snapshot.ticket}"
+docs: ${JSON.stringify(Object.fromEntries(ins.snapshot.docs.map((d) => [d.path, d.pinned])))}
 ${fmExtra}---
 
 # Cancel unpaid orders Implementation Plan
@@ -439,6 +394,20 @@ test("success: frozen handoff → inspect → plan + brief → check → complet
   assert.equal(sh(r.worktree.path, "git", ["rev-parse", "HEAD"]), r.repository.baseSha);
 });
 
+test("a cited NFR that is not in the frozen NFR document is a warning, not an error", async (t) => {
+  const fx = fixture();
+  t.after(fx.cleanup);
+  await toPlanning(fx);
+  ok(cp(fx, "start", ID, "plan"));
+  const ins = tool(fx, "inspect", "--id", ID);
+  writePlan(fx, ins.out);
+  const p = join(fx.dir, "plan.md");
+  writeFileSync(p, readFileSync(p, "utf8").replace("## What We're NOT Doing", "## What We're NOT Doing\n\nNFR-9999 governs the retry budget.\n"));
+  const chk = tool(fx, "check", "--id", ID);
+  assert.equal(chk.code, 0, JSON.stringify(chk.out));
+  assert.ok(JSON.stringify(chk.out.warnings).includes("NFR-9999 is cited in plan.md but is not in the frozen NFR document"), JSON.stringify(chk.out));
+});
+
 test("failure: every AC needs a verification method, scope covers every file, and the plan stays verifiable", async (t) => {
   const fx = fixture();
   t.after(fx.cleanup);
@@ -486,7 +455,7 @@ test("interview and resume: a technical decision is saved, answered through cp a
   await toPlanning(fx, { openQuestionForPlan: true });
   ok(cp(fx, "start", ID, "plan"));
   const ins = tool(fx, "inspect", "--id", ID).out;
-  assert.deepEqual(ins.ledger.openForPlanning.map((q) => q.id), ["Q-1"], "cp-ticket's non-blocking question is handed to planning");
+  assert.deepEqual(ins.ledger.openForPlanning.map((q) => q.id), ["Q-1"], "the grooming question is handed to planning");
 
   const a = tool(fx, "ask", "--id", ID, "--text", "Send the email synchronously or through the existing job queue?", "--recommended", "Job queue (src/jobs pattern)");
   assert.equal(a.out.case, "appended");
@@ -546,24 +515,24 @@ test("research proposal declined (AS-18): the run waits for the approver, then p
   assert.equal(ok(cp(fx, "gate", ID, "plan")).result, "pass");
 });
 
-test("product decision (AS-17): the question is saved first, the run returns to shaping, and cp-shape resumes from it before cp-ticket", async (t) => {
+test("product decision (AS-17): the question is saved first, the run returns to intake, and grooming resumes from it", async (t) => {
   const fx = fixture();
   t.after(fx.cleanup);
   await toPlanning(fx);
   ok(cp(fx, "start", ID, "plan"));
-  const refused = tool(fx, "handoff", "--id", ID, "--status", "blocked", "--blocker", "product-decision=Can a partially shipped order be cancelled?", "--summary", "x");
+  const refused = tool(fx, "handoff", "--id", ID, "--status", "blocked", "--blocker", "product-gap=Can a partially shipped order be cancelled?", "--summary", "x");
   assert.equal(refused.out.case, "no-open-question");
   tool(fx, "ask", "--id", ID, "--text", "AC-1 says unpaid; can a partially shipped unpaid order be cancelled?", "--recommended", "No: only orders with nothing shipped");
-  const hof = ok(tool(fx, "handoff", "--id", ID, "--status", "blocked", "--blocker", "product-decision=AC-1 does not settle partially shipped orders (Q-1)", "--summary", "Needs a product decision"));
+  const hof = ok(tool(fx, "handoff", "--id", ID, "--status", "blocked", "--blocker", "product-gap=AC-1 does not settle partially shipped orders (Q-1)", "--summary", "Needs a product decision"));
   assert.deepEqual(hof.handoff.questions, ["Q-1"]);
   const g = cp(fx, "gate", ID, "plan");
   assert.equal(g.code, 11, JSON.stringify(g.out));
   const r = runJson(fx);
-  assert.equal(r.stage, "shaping");
+  assert.equal(r.stage, "intake");
   assert.equal(r.pins.plan, null);
   assert.ok(existsSync(join(fx.dir, "handoff/requirements.md")), "the old snapshot stays as history");
-  assert.equal(cp(fx, "start", ID, "ticket").code, 13, "runner: cp-ticket cannot start while cp-shape is next");
-  assert.equal(cp(fx, "start", ID, "shape").code, 0, "discovery resumes through cp-shape, then cp-ticket");
+  assert.equal(cp(fx, "start", ID, "plan").code, 13, "runner: the plan cannot start while the run is at intake");
+  assert.equal(cp(fx, "start", ID, "groom").code, 0, "grooming resumes from the ledger");
 });
 
 test("revision after a rejected review: the gated plan is kept, step IDs stay stable, and plan_revision goes up", async (t) => {
@@ -616,7 +585,8 @@ test("revision after a rejected review: the gated plan is kept, step IDs stay st
 test("stop and blocked cases: wrong stage, kill switch, tampered snapshot, ticket edited after approval, handoff repair", async (t) => {
   const fx = fixture();
   t.after(fx.cleanup);
-  ok(cp(fx, "new", ID, "--source", "ticket:LIN-123", "--title", "Cancel unpaid orders"));
+  const early = readyTicket((a) => cp(fx, ...a), fx.base, { acs: ACS_LIST });
+  ok(cp(fx, "new", "--ticket", early, "--id", ID));
   assert.equal(tool(fx, "inspect", "--id", ID).out.case, "wrong-stage");
   rmSync(join(fx.repo, "context/changes", ID), { recursive: true, force: true });
   await toPlanning(fx);
@@ -649,7 +619,9 @@ test("stop and blocked cases: wrong stage, kill switch, tampered snapshot, ticke
   // Ticket edited after approval → blocked handoff → the run blocks (AS-06 path).
   ok(cp(fx, "answer", ID, "Q-1", "--answer", "Yes"));
   ok(cp(fx, "start", ID, "plan"));
-  writeFileSync(join(fx.dir, "requirements/ticket.md"), readFileSync(join(fx.dir, "requirements/ticket.md"), "utf8") + "\n<!-- edited -->\n");
+  const edit = join(fx.base, "edit.json");
+  writeFileSync(edit, JSON.stringify({ sections: { outcome: "Customers and staff cancel an unpaid order themselves." } }));
+  ok(cp(fx, "ticket", "update", runJson(fx).source.ref, "--from", edit));
   const st = tool(fx, "inspect", "--id", ID);
   assert.equal(st.out.case, "stale-requirements");
   assert.equal(st.out.action, "blocked-handoff");
@@ -692,7 +664,7 @@ test("amend mode (D-10 phase 2): inspect shows the deferred item and its answer;
   ctx.load();
   const started = amend.startAmendment(ctx, { returnTo: "verifying", gate: "I5", why: "test" });
   assert.equal(started.code, "amendment-needed");
-  const q = JSON.parse(readFileSync(join(fx.dir, "discovery/questions.json"), "utf8")).questions.find((x) => x.status === "open");
+  const q = JSON.parse(readFileSync(join(fx.dir, "questions.json"), "utf8")).questions.find((x) => x.status === "open");
   ok(cp(fx, "answer", ID, q.id, "--answer", "Show a notice instead of an error."));
   ok(cp(fx, "start", ID, "plan", "--amend"));
 

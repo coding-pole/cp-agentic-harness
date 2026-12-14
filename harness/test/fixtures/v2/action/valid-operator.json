@@ -1,0 +1,9 @@
+{
+  "kind": "operator",
+  "operator": {
+    "code": "tracker-login",
+    "say": "Log in to Linear.",
+    "offer": "cp-setup tracker"
+  },
+  "say": "The tracker needs a login."
+}

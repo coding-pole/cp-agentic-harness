@@ -1,6 +1,6 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
-  "title": "run.json — canonical run state (Shared Contracts §3)",
+  "title": "run.json for cp-workflow@2: canonical run state (Contracts v2 §3)",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -31,13 +31,13 @@
   ],
   "properties": {
     "schemaVersion": {
-      "const": 1
+      "const": 2
     },
     "changeId": {
       "$ref": "#/definitions/changeId"
     },
     "workflowVersion": {
-      "const": "cp-workflow@1"
+      "const": "cp-workflow@2"
     },
     "title": {
       "type": "string",
@@ -45,23 +45,18 @@
     },
     "source": {
       "type": "object",
+      "additionalProperties": false,
       "required": [
         "kind",
         "ref",
         "revision"
       ],
-      "additionalProperties": false,
       "properties": {
         "kind": {
-          "enum": [
-            "ticket",
-            "spec",
-            "idea"
-          ]
+          "const": "ticket"
         },
         "ref": {
-          "type": "string",
-          "minLength": 1
+          "$ref": "#/definitions/ticketRef"
         },
         "revision": {
           "anyOf": [
@@ -77,15 +72,37 @@
     },
     "lightRoute": {
       "anyOf": [
-        { "type": "null" },
+        {
+          "type": "null"
+        },
         {
           "type": "object",
           "additionalProperties": false,
-          "required": ["status", "kind", "reason"],
+          "required": [
+            "status",
+            "kind",
+            "reason"
+          ],
           "properties": {
-            "status": { "enum": ["candidate", "approved", "full"] },
-            "kind": { "enum": ["tweak", "rename", "ui", "test"] },
-            "reason": { "type": "string", "minLength": 1 }
+            "status": {
+              "enum": [
+                "candidate",
+                "approved",
+                "full"
+              ]
+            },
+            "kind": {
+              "enum": [
+                "tweak",
+                "rename",
+                "ui",
+                "test"
+              ]
+            },
+            "reason": {
+              "type": "string",
+              "minLength": 1
+            }
           }
         }
       ]
@@ -139,11 +156,7 @@
     },
     "stage": {
       "enum": [
-        "new",
-        "baseline",
-        "shaping",
-        "sequencing",
-        "requirements",
+        "intake",
         "requirements-approval",
         "entry",
         "planning",
@@ -387,13 +400,12 @@
     },
     "pins": {
       "type": "object",
+      "additionalProperties": false,
       "required": [
         "requirements",
-        "prd",
-        "roadmap",
+        "docs",
         "plan"
       ],
-      "additionalProperties": false,
       "properties": {
         "research": {
           "anyOf": [
@@ -406,26 +418,6 @@
           ]
         },
         "requirements": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/sha256"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "prd": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/sha256"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "roadmap": {
           "anyOf": [
             {
               "$ref": "#/definitions/sha256"
@@ -454,6 +446,12 @@
               "type": "null"
             }
           ]
+        },
+        "docs": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/definitions/sha256"
+          }
         }
       }
     },
@@ -873,6 +871,10 @@
           "minLength": 1
         }
       }
+    },
+    "ticketRef": {
+      "type": "string",
+      "pattern": "^(files|github|linear):(#?[1-9][0-9]*|[A-Z][A-Z0-9]*-[0-9]+)$"
     }
   }
 }

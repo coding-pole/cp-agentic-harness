@@ -87,6 +87,12 @@
           "type": "null"
         }
       ]
+    },
+    "port": {
+      "description": "The port the runner allocated from qa.port_range and substituted for ${port}; absent without a port range.",
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 65535
     }
   },
   "definitions": {

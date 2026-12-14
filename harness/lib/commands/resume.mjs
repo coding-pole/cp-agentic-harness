@@ -5,11 +5,12 @@ import { CpError, reject, nowIso, sha7, fileHash } from "../util.mjs";
 import { assertEnabled, setKillSwitch, killSwitch } from "../state.mjs";
 import { getAdapter } from "../adapter.mjs";
 import * as G from "../git.mjs";
-import { result, loadProfile, worktreePath, codeTree, contextCommit, revisionOf, mirrorDiffers } from "./common.mjs";
+import { result, loadProfile, worktreePath, codeTree, contextCommit, revisionOf, mirrorDiffers, openBlockingQuestions } from "./common.mjs";
 import { cmdGateSkill, finalizeCheckpoint, nextHint, reconcileLightApproval, STEPS } from "./steps.mjs";
 import { cmdPublish, cmdReady } from "./pr.mjs";
 import { cmdRetire } from "./retire.mjs";
-import { reconcileFreeze, openBlockingQuestions } from "./discovery.mjs";
+import { reconcileIntake } from "./intake.mjs";
+import { reconcileDocChange } from "./run-doc-change.mjs";
 import { reconcileRevision } from "./revise.mjs";
 import { revisionSummary } from "../revision-summary.mjs";
 import { reconcileAmendment, reconcileLegacyCarry, amendmentSummary } from "./amend.mjs";
@@ -25,12 +26,6 @@ export function cmdResume(ctx, opts = {}) {
   const a = ctx.openAttempt();
   if (opts.abandon) {
     if (!a || a.kind !== "skill") throw reject("no-attempt", "--abandon applies to an open skill attempt");
-    // An abandoned cp-prd attempt has no handoff, so a changed PRD is recorded as foreign (never as the attempt's write).
-    if (a.skill === "cp-prd") {
-      const pa = join(ctx.root, "context/foundation/prd.md");
-      const nowHash = existsSync(pa) ? fileHash(pa) : null;
-      if (nowHash && nowHash !== a.details?.prdBefore?.sha256) ctx.event("GUARD_RESULT", { gate: "prd-write", result: "foreign", attempt: a.id, claimed: null, prd: { path: "context/foundation/prd.md", sha256: nowHash } }); // No handoff, so nothing claims the file
-    }
     abandon(ctx, a, "operator abandoned the attempt");
     return result("resume", "pass", { reasons: [`attempt ${a.id} abandoned`], next: nextHint(ctx) });
   }
@@ -52,7 +47,7 @@ export function cmdResume(ctx, opts = {}) {
       return result("resume", "pass", { reasons: [`cleared ${b.code}`], next: nextHint(ctx) });
     }
     // §8 rule 2: A requirements approval that was recorded but never frozen is completed against its recorded hashes.
-    const frozen = reconcileLightApproval(ctx) || reconcileFreeze(ctx) || reconcileAmendment(ctx) || reconcileLegacyCarry(ctx) || reconcileRevision(ctx, null);
+    const frozen = reconcileLightApproval(ctx) || reconcileIntake(ctx) || reconcileDocChange(ctx) || reconcileAmendment(ctx) || reconcileLegacyCarry(ctx) || reconcileRevision(ctx, null);
     if (frozen) return frozen;
     return result("resume", "pass", { reasons: ["no unfinished attempt; state is consistent"], next: nextHint(ctx) });
   }

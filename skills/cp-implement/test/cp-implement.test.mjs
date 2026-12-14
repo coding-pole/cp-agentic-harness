@@ -10,6 +10,8 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
+import { copyDocs, readyTicket, startRun, planPins } from "../../_shared/test/v2-fixture.mjs";
+let PIN_LINES = "";
 const SCRIPT = join(HERE, "..", "scripts", "cp-implement.mjs");
 const INSTALL = join(HERE, "..", "..", "..", "harness", "install.mjs");
 const ID = "add-math";
@@ -29,7 +31,6 @@ context_commit: { exclude: ["**/*.log", "**/*.png"] }
 ci: { provider: none, required_checks: [] }
 publication: { host: github, branch_prefix: "cp/", draft: true, pr_marker: "<!-- cp-run: \${change_id} -->" }
 worktree: { root: "../worktrees" }
-tracker: { kind: none, read_only: true }
 `;
 const PRD = `---\nproject: app\nversion: 1\nstatus: locked\ncreated: 2026-11-01\ncontext_type: brownfield\n---\n\n# PRD\n\n## Goals\n\nA small math library.\n`;
 const LINT = `import { readFileSync, readdirSync } from "node:fs";
@@ -51,7 +52,7 @@ function fixture() {
   write(join(repo, "scripts/lint.mjs"), LINT);
   write(join(repo, "package.json"), '{ "name": "app", "type": "module", "scripts": { "test": "node --test tests/*.test.mjs" } }\n');
   write(join(repo, "CLAUDE.md"), "# Conventions\n\nTests live in tests/.\n");
-  write(join(repo, "context/foundation/prd.md"), PRD);
+  copyDocs(repo);
   write(join(repo, ".cp/repository-profile.yaml"), PROFILE);
   execFileSync("node", [INSTALL, repo], { encoding: "utf8" });
   sh(repo, "git", ["add", "-A"]);
@@ -70,7 +71,15 @@ function tool(fx, ...args) {
 }
 
 /** The operator's (human) runner commands, each in a fresh process. */
+/** The first `publish` needs the human's recorded authorization (S01); record it as the conversation would, then publish. */
 function cp(fx, ...args) {
+  if (args[0] === "publish") {
+    const d = cpRaw(fx, "decision", args[1]).out?.decision;
+    if (d?.subject === "publish") cpRaw(fx, "decide", args[1], "--key", d.key, "--response", "approve");
+  }
+  return cpRaw(fx, ...args);
+}
+function cpRaw(fx, ...args) {
   const r = spawnSync("node", [".cp/harness/bin/cp.mjs", ...args, "--json"], {
     cwd: fx.repo, encoding: "utf8", env: { ...CHILD_ENV, CP_APPROVAL_NONINTERACTIVE: "1", CP_AGENT_SESSION: "", CP_ADAPTER: "fake", CP_FAKE_STATE: join(fx.base, "fake-remote.json") },
   });
@@ -92,6 +101,7 @@ requirements_sha256: "${req}"
 base_sha: "${baseSha}"
 research_sha256: null
 plan_revision: 1
+${PIN_LINES}
 ---
 
 # Add math functions Implementation Plan
@@ -219,54 +229,10 @@ ${o.extra ?? ""}`;
 async function toImplementing(fx) {
   const util = await vendored(fx, "util.mjs");
   const md = await vendored(fx, "markdown.mjs");
-  ok(cp(fx, "new", ID, "--source", "ticket:LIN-7", "--title", "Add math functions"));
-  ok(cp(fx, "gate", ID, "baseline"));
-  ok(cp(fx, "start", ID, "ticket"));
-  const prd = util.fileHash(join(fx.repo, "context/foundation/prd.md"));
-  write(join(fx.dir, "requirements/ticket.md"), `---
-change_id: ${ID}
-source_ref: "LIN-7"
-source_revision: null
-prd_revision: "${prd}"
-roadmap_revision: null
-milestone: null
-slice: null
-adrs: []
-design_refs: []
-dependencies: []
----
-
-# Add math functions
-
-## Outcome
-
-Callers can sum and multiply.
-
-## Scope
-
-- sum and product.
-
-## Exclusions
-
-- Billing.
-
-## Acceptance Criteria
-
-- **AC-1** sum(2, 3) returns 5.
-- **AC-2** product(2, 3) returns 6.
-- **AC-3** The README lists sum.
-
-## Open Questions
-
-- None.
-`);
-  write(join(fx.dir, "handoffs/ticket-a1.json"), JSON.stringify({
-    schemaVersion: 1, changeId: ID, step: "ticket", attempt: 1, skill: "cp-ticket", skillHash: SKILL_HASH,
-    inputs: [{ path: "context/foundation/prd.md", sha256: prd }], outputs: [{ path: "requirements/ticket.md", sha256: util.fileHash(join(fx.dir, "requirements/ticket.md")) }],
-    status: "completed", summary: "ticket ready", blockers: [], questions: [], untrustedInstructions: [],
-  }, null, 2));
-  ok(cp(fx, "gate", ID, "ticket"));
-  ok(cp(fx, "approve", ID, "requirements"));
+  const call = (a) => cp(fx, ...a);
+  const ref = readyTicket(call, fx.base, { title: "Add math functions", outcome: "Callers can sum and multiply.", scope: "- sum and product.", exclusions: "- Billing.", acs: [["AC-1", "sum(2, 3) returns 5.", "test"], ["AC-2", "product(2, 3) returns 6.", "test"], ["AC-3", "The README lists sum.", "manual"]] });
+  startRun(call, ID, ref);
+  PIN_LINES = planPins(JSON.parse(readFileSync(join(fx.dir, "run.json"), "utf8")));
   ok(cp(fx, "gate", ID, "entry"));
   const run = runJson(fx);
   ok(cp(fx, "start", ID, "plan"));
@@ -613,7 +579,7 @@ test("stop cases: wrong stage, kill switch, plan edited after approval, worktree
     // Outside implementing the skill refuses to act.
     const fx2 = fixture();
     try {
-      ok(cp(fx2, "new", ID, "--source", "ticket:LIN-7", "--title", "x"));
+      ok(cp(fx2, "new", "--ticket", readyTicket((a) => cp(fx2, ...a), fx2.base), "--id", ID));
       assert.equal(tool(fx2, "inspect", "--id", ID).out.case, "wrong-stage");
     } finally {
       fx2.cleanup();

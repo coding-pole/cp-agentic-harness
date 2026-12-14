@@ -2,9 +2,8 @@
 requirements_sha256: "sha256:<requirements pin>"
 base_sha: "<base commit>"
 research_sha256: null
-roadmap_sha256: null
-milestone: null
-slice: null
+ticket: "files:MVP-001"
+docs: {"context/product/prd.md": "sha256:<revision pinned by the snapshot>"}
 plan_revision: 1
 ---
 

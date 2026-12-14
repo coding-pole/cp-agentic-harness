@@ -40,4 +40,4 @@ On a pass the run records `pins.research` (the file's sha256) and returns to pla
 
 ## Runner-kept copies
 
-At each I2a pass the runner keeps `discovery/research-baseline.md`, a copy of the pinned `research.md`. When research is declined or abandoned, a draft that is not the pinned one is set aside as `research.rejected-<hash8>.md`, the pinned copy is restored to `research.md`, and with no pin no `research.md` is left, so `cp start <id> plan` works. If `research.md` changes after the pin, copy `discovery/research-baseline.md` back (or run cp-research again).
+At each I2a pass the runner keeps `research-baseline.md`, a copy of the pinned `research.md`. When research is declined or abandoned, a draft that is not the pinned one is set aside as `research.rejected-<hash8>.md`, the pinned copy is restored to `research.md`, and with no pin no `research.md` is left, so `cp start <id> plan` works. If `research.md` changes after the pin, copy `research-baseline.md` back (or run cp-research again).

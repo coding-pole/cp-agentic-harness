@@ -1,0 +1,9 @@
+{
+  "kind": "skill",
+  "skill": "cp-plan",
+  "step": "plan",
+  "stepArg": "P2",
+  "mode": "initial",
+  "fresh": false,
+  "say": "A plan is ready for review."
+}

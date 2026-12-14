@@ -1,11 +1,11 @@
 // Shared Contracts §6.1: Retiring work after implementation started.
 //
-// A return to discovery that comes after a checkpoint commit or a publication supersedes the worktree and branch. The
+// A return to intake that comes after a checkpoint commit or a publication supersedes the worktree and branch. The
 // operator retires them with `cp retire`, a recorded action: the runner stops the QA environment, removes the run and QA
 // worktrees (clean ones only), renames the local branch so the old commits stay reachable, moves the old checkpoint,
 // publication, CI, review, QA and implementation-handoff records to evidence/history-r<k>/, clears the worktree and head
 // pins, keeps the PR number (the PR is updated, never re-created, §8 rule 4) and emits WORKTREE_RETIRED citing the old head.
-// The next requirements freeze is refused until this has happened (cp approve requirements → retire-required).
+// The next snapshot freeze is refused until this has happened (retire-required).
 import { existsSync, readdirSync, renameSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { reject, mkdirp, crashPoint } from "../util.mjs";
@@ -16,7 +16,7 @@ import { result, loadProfile, resolveWorktreeRoot } from "./common.mjs";
 import { nextHint } from "./steps.mjs";
 import { stopEnvs } from "./pr.mjs";
 
-const STAGES = ["shaping", "sequencing", "requirements", "requirements-approval", "entry"];
+const STAGES = ["intake", "requirements-approval", "entry"];
 
 /** The heads this run published (and the head at retirement): a later push may replace the remote branch only when it still holds one of them. */
 export function retiredHeads(events) {
@@ -37,8 +37,8 @@ export function cmdRetire(ctx, opts = {}) {
   let a = ctx.openAttempt();
   if (a && a.kind !== "retire") throw reject("attempt-open", `attempt ${a.id} is unfinished`);
   if (!a) {
-    if (!STAGES.includes(r.stage)) throw reject("out-of-order", `cp retire follows a return to discovery (stage ${STAGES.join(", ")}); the run is in ${r.stage}`);
-    if (r.handoffRevision < 1) throw reject("nothing-to-retire", "no requirements freeze exists yet, so implementation cannot have started");
+    if (!STAGES.includes(r.stage)) throw reject("out-of-order", `cp retire follows a return to intake (stage ${STAGES.join(", ")}); the run is in ${r.stage}`);
+    if (r.handoffRevision < 1) throw reject("nothing-to-retire", "no snapshot freeze exists yet, so implementation cannot have started");
     if (!r.worktree.path) throw reject("nothing-to-retire", "the run records no worktree: it was already retired, or never created");
     const wtp = r.worktree.path;
     const exists = existsSync(wtp);

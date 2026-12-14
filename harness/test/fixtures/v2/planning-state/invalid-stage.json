@@ -1,0 +1,33 @@
+{
+  "schemaVersion": 1,
+  "release": "mvp",
+  "kind": "mvp",
+  "context": "greenfield",
+  "stage": "design",
+  "documents": {
+    "prd": {
+      "path": "context/product/prd.md",
+      "status": "accepted",
+      "revision": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    },
+    "release": {
+      "path": "context/product/releases/mvp.md",
+      "status": "accepted",
+      "revision": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+    },
+    "nfr": {
+      "path": "context/product/nfr.md",
+      "status": "draft",
+      "revision": null
+    }
+  },
+  "backlog": {
+    "drafted": null,
+    "accepted": null,
+    "published": []
+  },
+  "openQuestions": [
+    "PQ-3"
+  ],
+  "updatedAt": "2026-12-08T10:00:00Z"
+}

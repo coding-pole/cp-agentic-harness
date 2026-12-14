@@ -1,0 +1,149 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Ticket v2: frontmatter and cp-meta block (Contracts v2 §4.6)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "frontmatter",
+    "cpMeta"
+  ],
+  "properties": {
+    "frontmatter": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "release",
+        "epic",
+        "status",
+        "dependencies",
+        "doc_refs",
+        "design_refs",
+        "light_candidate"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/ticketKey"
+        },
+        "release": {
+          "$ref": "#/definitions/releaseId"
+        },
+        "epic": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/epicId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "status": {
+          "enum": [
+            "draft",
+            "ready",
+            "in-progress",
+            "in-review",
+            "done",
+            "cancelled"
+          ]
+        },
+        "dependencies": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/ticketKey"
+          }
+        },
+        "doc_refs": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "design_refs": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "light_candidate": {
+          "type": "boolean"
+        }
+      }
+    },
+    "cpMeta": {
+      "anyOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "epic",
+            "dependencies",
+            "doc_refs",
+            "design_refs",
+            "light_candidate",
+            "client_id"
+          ],
+          "properties": {
+            "epic": {
+              "anyOf": [
+                {
+                  "$ref": "#/definitions/epicId"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "dependencies": {
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/ticketKey"
+              }
+            },
+            "doc_refs": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "design_refs": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "light_candidate": {
+              "type": "boolean"
+            },
+            "client_id": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  },
+  "definitions": {
+    "releaseId": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$"
+    },
+    "epicId": {
+      "type": "string",
+      "pattern": "^E-[1-9][0-9]*$"
+    },
+    "ticketKey": {
+      "type": "string",
+      "pattern": "^(#?[1-9][0-9]*|[A-Z][A-Z0-9]*-[0-9]+)$"
+    }
+  }
+}

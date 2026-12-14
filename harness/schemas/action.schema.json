@@ -1,0 +1,213 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Action object returned by cp next and cp advance (Contracts v2 §4.10)",
+  "type": "object",
+  "required": [
+    "kind",
+    "say"
+  ],
+  "anyOf": [
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "say",
+        "skill",
+        "step",
+        "mode",
+        "fresh"
+      ],
+      "properties": {
+        "kind": {
+          "const": "skill"
+        },
+        "say": {
+          "type": "string",
+          "minLength": 1
+        },
+        "did": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "skill": {
+          "type": "string",
+          "minLength": 1
+        },
+        "step": {
+          "type": "string",
+          "minLength": 1
+        },
+        "stepArg": {
+          "type": "string",
+          "minLength": 1
+        },
+        "mode": {
+          "type": "string",
+          "minLength": 1
+        },
+        "fresh": {
+          "type": "boolean"
+        }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "say",
+        "decision"
+      ],
+      "properties": {
+        "kind": {
+          "const": "decision"
+        },
+        "say": {
+          "type": "string",
+          "minLength": 1
+        },
+        "did": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "decision": {
+          "type": "object",
+          "required": [
+            "key",
+            "kind"
+          ],
+          "properties": {
+            "key": {
+              "type": "string",
+              "minLength": 1
+            },
+            "kind": {
+              "type": "string",
+              "pattern": "^[a-z][a-z-]*$"
+            }
+          }
+        }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "say",
+        "wait"
+      ],
+      "properties": {
+        "kind": {
+          "const": "wait"
+        },
+        "say": {
+          "type": "string",
+          "minLength": 1
+        },
+        "did": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "wait": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "code"
+          ],
+          "properties": {
+            "code": {
+              "type": "string",
+              "minLength": 1
+            },
+            "retryAfterSeconds": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "say",
+        "operator"
+      ],
+      "properties": {
+        "kind": {
+          "const": "operator"
+        },
+        "say": {
+          "type": "string",
+          "minLength": 1
+        },
+        "did": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "operator": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "code",
+            "say"
+          ],
+          "properties": {
+            "code": {
+              "type": "string",
+              "minLength": 1
+            },
+            "say": {
+              "type": "string",
+              "minLength": 1
+            },
+            "offer": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "say"
+      ],
+      "properties": {
+        "kind": {
+          "const": "done"
+        },
+        "say": {
+          "type": "string",
+          "minLength": 1
+        },
+        "did": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    }
+  ]
+}

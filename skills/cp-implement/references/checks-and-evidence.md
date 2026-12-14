@@ -83,7 +83,7 @@ The first row is the upstream "fix a failing gate at most twice" rule. It's per 
 | --- | --- |
 | `step`, `attempt`, `skill`, `mode` | From the open attempt; `skill` is `cp-implement` |
 | `skillHash` | Revision hash over SKILL.md, `references/`, and `scripts/` |
-| `inputs` | `plan.md` (normalized hash, must equal the pin), the frozen `requirements.md` when it matches its pin, the repair evidence files, `discovery/questions.json`, and `context/foundation/lessons.md` if present |
+| `inputs` | `plan.md` (normalized hash, must equal the pin), the frozen `requirements.md` when it matches its pin, the repair evidence files, `questions.json`, and `context/foundation/lessons.md` if present |
 | `outputs` | `plan.md` (completed only), the evidence file, and the ledger when this attempt asked |
 | `changedFiles` | The actual diff against `details.parent`: `git add -A`, `git diff --cached --name-status --no-renames`, then unstage. **(runner)** It must equal the gate's own computation exactly. |
 | `targetedChecksReportedByAgent` | The last round's results (informational for the runner; the evidence file holds the full record) |

@@ -130,9 +130,20 @@ function planLineage(ctx, planHash) {
 
 export function approvedScopeExtensions(ctx, planHash) {
   const plans = planLineage(ctx, planHash); // a scope extension survives a plan amendment that kept the run going
-  return ctx.approvals()
-    .filter((a) => a.subject === "scope-extension" && a.decision === "approved" && a.refs.some((r) => r.path === "plan.md" && plans.includes(r.sha256)))
-    .flatMap((a) => a.scope || []);
+  const approved = ctx.approvals().filter((a) => a.decision === "approved");
+  return [
+    ...approved
+      .filter((a) => a.subject === "scope-extension" && a.refs.some((r) => r.path === "plan.md" && plans.includes(r.sha256)))
+      .flatMap((a) => a.scope || []),
+    // An approved doc change extends the scope for exactly its target document, for this change only (contracts-v2 §4.9, §7.2).
+    // It is bound to the change, not to a plan hash, because the document is edited before and after the plan exists.
+    ...approved.filter((a) => a.subject === "doc-change" && a.docChange?.target).map((a) => a.docChange.target),
+  ];
+}
+
+/** Blocking questions of the run's ledger that are still open. */
+export function openBlockingQuestions(ctx) {
+  return ctx.ledger().questions.filter((q) => q.status === "open" && q.blocking);
 }
 
 /** Classify changed paths: allowed | prohibited | requires-approval | unclassified. */

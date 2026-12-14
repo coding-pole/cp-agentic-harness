@@ -1,0 +1,8 @@
+{
+  "kind": "wait",
+  "wait": {
+    "code": "ci-pending",
+    "retryAfterSeconds": 60
+  },
+  "say": "CI is running."
+}

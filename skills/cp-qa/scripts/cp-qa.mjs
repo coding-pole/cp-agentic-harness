@@ -28,7 +28,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 const SKILL_DIR = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const SKILL = "cp-qa";
 const PLAN = "plan.md";
-const LEDGER = "discovery/questions.json";
+const LEDGER = "questions.json";
 const PUBLICATION = "evidence/publication.json";
 const PROFILE = ".cp/repository-profile.yaml";
 const VALUE_FLAGS = new Set(["id", "status", "summary", "blocker", "untrusted"]);
@@ -116,9 +116,9 @@ const markdown = await lib("markdown.mjs");
 const G = await lib("git.mjs");
 const pr = await lib("commands/pr.mjs");
 
-if (!util.KEBAB.test(id)) stop("bad-id", `change ID "${id}" is not kebab-case`, "use the change ID from cp-new");
+if (!util.KEBAB.test(id)) stop("bad-id", `change ID "${id}" is not kebab-case`, "use the change ID of the run you were given");
 const ctx = new state.RunCtx(root, id);
-if (!ctx.exists()) stop("no-run", `context/changes/${id}/run.json does not exist`, `cp-new ${id} …`);
+if (!ctx.exists()) stop("no-run", `context/changes/${id}/run.json does not exist`, "start the run from a ready ticket first");
 try {
   ctx.load();
 } catch (e) {
@@ -188,10 +188,16 @@ function snapshotFacts() {
   if (t) {
     for (const line of (t.sections["acceptance criteria"] || "").split("\n")) {
       const m = line.match(markdown.AC_LINE);
-      if (m) acs.push({ id: m[1], ui: /\(UI\)/i.test(line), text: line.replace(/^\s*[-*#]+\s*/, "").replace(/\*\*/g, "").trim() });
+      if (m) acs.push({ id: m[1], ui: /\(UI\)|verify:\s*ui-qa/i.test(line), text: line.replace(/^\s*[-*#]+\s*/, "").replace(/\*\*/g, "").trim() });
     }
   }
-  const refs = Array.isArray(t?.frontmatter?.design_refs) ? t.frontmatter.design_refs.map(String) : [];
+  // The frozen requirements carry the ticket's design references in the closing cp-meta block (a JSON array on a `design_refs:` line).
+  let refs = [];
+  try {
+    const m = reqText?.match(/^design_refs:\s*(\[.*\])\s*$/m);
+    const v = m ? JSON.parse(m[1]) : [];
+    refs = Array.isArray(v) ? v.map(String) : [];
+  } catch { refs = []; }
   const designRefs = refs.map((ref) => {
     if (/^https?:\/\//i.test(ref)) return { ref, kind: "url", path: null, exists: null };
     const p = ref.replace(/^\.\//, "");
@@ -574,7 +580,6 @@ function handoff() {
   const push = (arr, rel) => { const h = hashOf(rel); if (h && !arr.some((x) => x.path === rel)) arr.push({ path: rel, sha256: h }); };
   push(inputs, PLAN);
   push(inputs, `${hd}/requirements.md`);
-  if (hashOf(`${hd}/prd.md`) === run.pins.prd) push(inputs, `${hd}/prd.md`);
   push(inputs, `${hd}/handoff.json`);
   push(inputs, PUBLICATION);
   const env = envFacts(treeOf(head));
@@ -602,8 +607,6 @@ function handoff() {
   };
   const p = run.pins, pinned = {};
   if (p.requirements) pinned[`${hd}/requirements.md`] = p.requirements;
-  if (p.prd) { pinned[`${hd}/prd.md`] = p.prd; pinned["context/foundation/prd.md"] = p.prd; }
-  if (p.roadmap) pinned[`${hd}/roadmap.md`] = p.roadmap;
   if (p.plan) pinned[PLAN] = p.plan;
   const errors = validators.validateHandoff(h, {
     run, attempt: qaAttempt, expectedSkill: SKILL,

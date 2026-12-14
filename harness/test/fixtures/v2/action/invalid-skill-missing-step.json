@@ -1,0 +1,7 @@
+{
+  "kind": "skill",
+  "skill": "cp-plan",
+  "mode": "initial",
+  "fresh": false,
+  "say": "A plan is ready for review."
+}

@@ -17,11 +17,13 @@ import { reject, readText, readJson, fileHash, atomicWrite, nowIso, crashPoint, 
 import { validate } from "../schema.mjs";
 import { validatePlan, validateLedger } from "../validators.mjs";
 import { parseFrontmatter, sections, parseTicket, parsePlanPhases, parseScopeBlock, planRevisionHash, normalizePlanText, parseReview, AC_LINE } from "../markdown.mjs";
-import { result, loadProfile, planText, currentPlanHash, checkpointRecord, nextPlanStep } from "./common.mjs";
+import { result, loadProfile, planText, currentPlanHash, checkpointRecord, nextPlanStep, openBlockingQuestions } from "./common.mjs";
+import { parseTicket as parseTicketV2, canonical as canonicalTicket } from "../ticket.mjs";
+import { readinessPaths } from "../readiness.mjs";
+import { open as openTracker, readyOne } from "./ticket.mjs";
 import { allItems, feedbackRecords, feedbackRel, saveRecord, updateItems } from "../feedback.mjs";
-import { openBlockingQuestions } from "./discovery.mjs";
-import { frozenHandoff, roadmapEditedSinceApproval } from "./sequencing.mjs";
-import { acceptPlanBudgets, carryCheckpoints, latestPlanReview, ticketEditedSinceApproval, prdEditedSinceApproval, returnToDiscovery } from "./steps.mjs";
+import { returnToIntake } from "./intake.mjs";
+import { acceptPlanBudgets, carryCheckpoints, latestPlanReview, ticketEditedSinceApproval } from "./steps.mjs";
 
 export const AMEND_DIR = "amendments";
 /** ext: json | md | base-plan.md | requirements.md */
@@ -107,7 +109,7 @@ export function startAmendment(ctx, { returnTo, gate, why, evidence = [] }) {
   const items = deferredPending(ctx);
   if (!items.length || !r.pins.plan || !r.pins.requirements) return null;
   if (validateLedger(ctx.ledger()).length) {
-    ctx.block("ledger-invalid", "discovery/questions.json is invalid, so the amendment question could not be recorded", `repair discovery/questions.json by hand, then cp resume ${ctx.id} --clear`);
+    ctx.block("ledger-invalid", "questions.json is invalid, so the amendment question could not be recorded", `repair questions.json by hand, then cp resume ${ctx.id} --clear`);
     return result(gate, "block", { code: "ledger-invalid" });
   }
   const n = nextAmendmentNumber(ctx);
@@ -314,9 +316,7 @@ export function amendmentChecks(ctx, { plan = planText(ctx) } = {}) {
   // Hard: research, and files the amendment may not touch.
   const bf = parseFrontmatter(baseText).data || {}, nf = parseFrontmatter(plan).data || {};
   if ((bf.research_sha256 ?? null) !== (nf.research_sha256 ?? null)) hard.push("research_sha256 changed: an amendment cannot depend on new research");
-  if (ticketEditedSinceApproval(ctx)) hard.push("requirements/ticket.md changed after approval");
-  if (prdEditedSinceApproval(ctx)) hard.push("the PRD changed after the requirements approval");
-  if (roadmapEditedSinceApproval(ctx)) hard.push("the roadmap changed after the requirements approval");
+  if (ticketEditedSinceApproval(ctx)) hard.push("the ticket changed after the snapshot was frozen");
 
   // Requirements: only AC text may change, never an ID, the Outcome, Scope or Exclusions.
   let reqText = baseReq;
@@ -329,10 +329,11 @@ export function amendmentChecks(ctx, { plan = planText(ctx) } = {}) {
       out.requirementsHash = fileHash(reqAbs);
       const a = requirementsFixedPart(baseReq), b = requirementsFixedPart(reqText);
       if (a.fm !== b.fm || a.pre !== b.pre) hard.push("the amended requirements change the frontmatter or the title");
-      for (const [t, text] of a.sections) if (b.sections.get(t) !== text) hard.push(`the amended requirements change ## ${t}${/^(outcome|exclusions)$/i.test(t) ? " (Outcome and Exclusions are fixed; a human changes them through shaping)" : ""}`);
+      for (const [t, text] of a.sections) if (b.sections.get(t) !== text) hard.push(`the amended requirements change ## ${t}${/^(outcome|exclusions)$/i.test(t) ? " (Outcome and Exclusions are fixed; the user changes them by grooming the ticket)" : ""}`);
       if (a.order !== b.order) hard.push("the amended requirements add, remove or reorder sections");
-      const fm = parseFrontmatter(reqText).data || {};
-      if (fm["amended-by"] !== `A${A.n}`) soft.push(`the amended requirements need "amended-by: A${A.n}" in their frontmatter`);
+      // The amended snapshot is written back to the ticket, so it must stay the canonical rendering of a ticket.
+      const tv = parseTicketV2(reqText);
+      if (tv.errors.length || canonicalTicket({ title: tv.title, sections: tv.sections, meta: tv.meta }) !== reqText) soft.push("the amended requirements must stay the canonical rendering of the ticket: change only the text of the declared ACs");
       const x = acBlocks(baseReq), y = acBlocks(reqText);
       if ([...x.keys()].join(",") !== [...y.keys()].join(",")) hard.push("the amended requirements add, remove or renumber an AC");
       const changed = [...x.keys()].filter((k) => y.get(k) !== undefined && y.get(k) !== x.get(k));
@@ -413,10 +414,9 @@ export function amendmentChecks(ctx, { plan = planText(ctx) } = {}) {
   let profile = null;
   try { profile = loadProfile(ctx).profile; } catch (e) { soft.push(e.message); }
   const researchAbs = join(ctx.dir, "research.md");
-  const hj = frozenHandoff(ctx);
   const v = validatePlan(plan, {
     requirementsHash: out.requirementsHash || r.pins.requirements, baseSha: r.repository.baseSha, researchHash: existsSync(researchAbs) ? fileHash(researchAbs) : null,
-    acs, profile, roadmapHash: r.pins.roadmap || null, milestone: hj?.milestone ?? null, slice: hj?.slice ?? null,
+    acs, profile, ticket: r.source.ref,
   });
   out.validation = v;
   for (const e of v.errors) soft.push(`I2: ${e}`);
@@ -455,9 +455,7 @@ export function routeAmendPlan(ctx, h) {
     ctx.finishAttempt(h.status);
     const b = h.blockers[0] || { code: "needs-input", detail: "amendment needs input" };
     if (b.code === "needs-replan") return refuse(ctx, [b.detail], "cp-plan cannot express the change as an amendment");
-    if (b.code === "product-decision" || b.code === "roadmap-change") {
-      return returnToDiscovery(ctx, b.code === "product-decision" ? "shaping" : "sequencing", b.detail);
-    }
+    if (b.code === "product-gap" || b.code === "product-decision") return returnToIntake(ctx, b.detail);
     if (h.status === "needs-input") {
       ctx.wait("question-open", b.detail, `cp answer ${ctx.id} <Q-id> …, then cp start ${ctx.id} plan --amend`, "approver");
       return result("I2", "wait", { code: "question-open" });
@@ -626,6 +624,11 @@ export function reconcileAmendment(ctx) {
 
 // ---------------------------------------------------------------- apply
 
+/** The ACs the approved amendment declares as changed (amendments/A<n>.json). */
+function declaredAcs(ctx, A) {
+  try { return (readJson(ctx.abs(`amendments/A${A.n}.json`)).acs || []).map((a) => a.ac).filter((x) => /^AC-[1-9]\d*$/.test(x)); } catch { return []; }
+}
+
 /** Freeze the amended requirements snapshot (handoff-r<k+1>): byte copies, the amended AC text, handoff.json. No retire. */
 function freezeAmendedRequirements(ctx, A, approvalFile) {
   const r = ctx.run;
@@ -645,25 +648,29 @@ function freezeAmendedRequirements(ctx, A, approvalFile) {
   };
   place(reqAbs, "requirements.md", newHash);
   crashPoint("amend-after-requirements");
-  const carry = (name, ref) => {
-    if (!ref) return null;
-    place(join(ctx.dir, oldDir, name), name, ref.sha256);
-    return { path: `${dirName}/${name}`, sha256: ref.sha256 };
-  };
-  const prd = carry("prd.md", old.prd);
-  const roadmap = carry("roadmap.md", old.roadmap);
-  const prdChange = carry("prd-change.md", old.prdChange);
+  // The frozen document copies carry over unchanged (the amendment changes the ticket, not the documents).
+  for (const [path, hash] of Object.entries(old.docs || {})) {
+    const rel = `docs/${path.replace(/^context\//, "")}`;
+    place(join(ctx.dir, oldDir, rel), rel, hash);
+  }
+  // The AC change is written to the ticket through the tracker and the readiness record is written again (contracts-v2 §4.9 step 4).
+  const { tracker } = openTracker(ctx.root);
+  const ref = r.source.ref;
+  tracker.updateTicket(ref, { sections: parseTicketV2(readText(reqAbs)).sections });
+  readyOne(ctx.root, tracker, ref, newHash, [], { source: "cp decide", relay: "conversation", amendedAcs: declaredAcs(ctx, A) });
+  try { tracker.setStatus(ref, "in-progress"); } catch { /* a sync that cannot be done is retried by the status sync (S07) */ }
+  crashPoint("amend-after-ticket");
+  const rec = readinessPaths(ctx.root, ref);
   const hj = {
-    ...old, revision: k, dir: dirName, requirements: { path: `${dirName}/requirements.md`, sha256: newHash }, prd, roadmap,
-    ...(prdChange ? { prdChange } : {}), approval: { path: approvalFile, sha256: fileHash(join(ctx.dir, approvalFile)) }, amendedBy: `A${A.n}`, frozenAt: nowIso(),
+    ...old, revision: k, dir: dirName, requirements: { path: `${dirName}/requirements.md`, sha256: newHash }, contentHash: newHash,
+    readinessRecord: { path: rec.relJson, sha256: fileHash(rec.json) },
+    approval: { path: approvalFile, sha256: fileHash(join(ctx.dir, approvalFile)) }, amendedBy: `A${A.n}`, frozenAt: nowIso(),
   };
-  if (!prdChange) delete hj.prdChange;
   ctx.writeJson(`${dirName}/handoff.json`, hj, "requirements-handoff");
-  // requirements/ticket.md follows the snapshot, so the ticket-edited-since-approval guard keeps meaning "a human edited it".
-  atomicWrite(join(ctx.dir, "requirements", "ticket.md"), readText(reqAbs));
   r.handoffRevision = k;
   r.pins.requirements = newHash;
-  ctx.event("FROZEN", { dir: dirName, requirements: newHash, prd: r.pins.prd, roadmap: r.pins.roadmap, amendedBy: `A${A.n}`, approval: approvalFile });
+  r.source.revision = newHash;
+  ctx.event("FROZEN", { dir: dirName, ticket: ref, contentHash: newHash, requirements: newHash, docs: old.docs || {}, amendedBy: `A${A.n}`, approval: approvalFile });
   ctx.save();
   return dirName;
 }

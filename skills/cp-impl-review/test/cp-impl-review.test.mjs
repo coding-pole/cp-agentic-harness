@@ -12,6 +12,8 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
+import { copyDocs, readyTicket, startRun, planPins } from "../../_shared/test/v2-fixture.mjs";
+let PIN_LINES = "";
 const SCRIPT = join(HERE, "..", "scripts", "cp-impl-review.mjs");
 const IMPLEMENT = join(HERE, "..", "..", "cp-implement", "scripts", "cp-implement.mjs");
 const INSTALL = join(HERE, "..", "..", "..", "harness", "install.mjs");
@@ -32,7 +34,6 @@ context_commit: { exclude: ["**/*.log", "**/*.png"] }
 ci: { provider: github-actions, required_checks: ["check"] }
 publication: { host: github, branch_prefix: "cp/", draft: true, pr_marker: "<!-- cp-run: \${change_id} -->" }
 worktree: { root: "../worktrees" }
-tracker: { kind: none, read_only: true }
 `;
 const PRD = `---\nproject: app\nversion: 1\nstatus: locked\ncreated: 2026-11-01\ncontext_type: brownfield\n---\n\n# PRD\n\n## Goals\n\nA small math library.\n`;
 const LINT = `import { readFileSync, readdirSync } from "node:fs";
@@ -53,10 +54,10 @@ function fixture({ uiQa = false } = {}) {
   write(join(repo, "scripts/lint.mjs"), LINT);
   write(join(repo, "package.json"), '{ "name": "app", "type": "module", "scripts": { "test": "node --test tests/*.test.mjs" } }\n');
   write(join(repo, "CLAUDE.md"), "# Conventions\n\nTests live in tests/. Validate public inputs and throw TypeError.\n");
-  write(join(repo, "context/foundation/prd.md"), PRD);
+  copyDocs(repo);
   const qaPort = 44000 + Math.floor(Math.random() * 6000);
   if (uiQa) write(join(repo, "scripts/qa-server.mjs"), `import http from "node:http";\nhttp.createServer((q, r) => { r.writeHead(200); r.end("ok"); }).listen(Number(process.argv[2]), "127.0.0.1");\n`);
-  write(join(repo, ".cp/repository-profile.yaml"), uiQa ? PROFILE.replace("tracker:", `qa:\n  start: { command: "node scripts/qa-server.mjs ${qaPort}", ready_url: "http://127.0.0.1:${qaPort}/health", timeout_seconds: 5 }\n  base_url: "http://127.0.0.1:${qaPort}"\n  browser: { tool: playwright-mcp }\ntracker:`) : PROFILE);
+  write(join(repo, ".cp/repository-profile.yaml"), uiQa ? PROFILE.replace("worktree:", `qa:\n  start: { command: "node scripts/qa-server.mjs ${qaPort}", ready_url: "http://127.0.0.1:${qaPort}/health", timeout_seconds: 5 }\n  base_url: "http://127.0.0.1:${qaPort}"\n  browser: { tool: playwright-mcp }\nworktree:`) : PROFILE);
   execFileSync("node", [INSTALL, repo], { encoding: "utf8" });
   sh(repo, "git", ["add", "-A"]);
   sh(repo, "git", ["commit", "-q", "-m", "initial"]);
@@ -85,7 +86,15 @@ const tool = (fx, ...args) => run(SCRIPT, fx, args);
 const impl = (fx, ...args) => run(IMPLEMENT, fx, args);
 
 /** The operator's (human) runner commands, each in a fresh process, with the fake GitHub adapter. */
+/** The first `publish` needs the human's recorded authorization (S01); record it as the conversation would, then publish. */
 function cp(fx, args, env = {}) {
+  if (args[0] === "publish") {
+    const d = cpRaw(fx, ["decision", args[1]], env).out?.decision;
+    if (d?.subject === "publish") cpRaw(fx, ["decide", args[1], "--key", d.key, "--response", "approve"], env);
+  }
+  return cpRaw(fx, args, env);
+}
+function cpRaw(fx, args, env = {}) {
   const r = spawnSync("node", [".cp/harness/bin/cp.mjs", ...args, "--json"], {
     cwd: fx.repo, encoding: "utf8", env: { ...CHILD_ENV, CP_APPROVAL_NONINTERACTIVE: "1", CP_AGENT_SESSION: "", CP_ADAPTER: "fake", CP_FAKE_STATE: fx.fake, ...env },
   });
@@ -110,6 +119,7 @@ requirements_sha256: "${req}"
 base_sha: "${baseSha}"
 research_sha256: null
 plan_revision: 1
+${PIN_LINES}
 ---
 
 # Add math functions Implementation Plan
@@ -237,54 +247,10 @@ Unit tests per function.
 async function toImplementing(fx) {
   const util = await vendored(fx, "util.mjs");
   const md = await vendored(fx, "markdown.mjs");
-  ok(cp(fx, ["new", ID, "--source", "ticket:LIN-7", "--title", "Add math functions"]));
-  ok(cp(fx, ["gate", ID, "baseline"]));
-  ok(cp(fx, ["start", ID, "ticket"]));
-  const prd = util.fileHash(join(fx.repo, "context/foundation/prd.md"));
-  write(join(fx.dir, "requirements/ticket.md"), `---
-change_id: ${ID}
-source_ref: "LIN-7"
-source_revision: null
-prd_revision: "${prd}"
-roadmap_revision: null
-milestone: null
-slice: null
-adrs: []
-design_refs: []
-dependencies: []
----
-
-# Add math functions
-
-## Outcome
-
-Callers can sum and multiply.
-
-## Scope
-
-- sum and product.
-
-## Exclusions
-
-- Billing.
-
-## Acceptance Criteria
-
-- **AC-1** sum(2, 3) returns 5, and sum rejects non-numbers with a TypeError.
-- **AC-2** product(2, 3) returns 6.
-- **AC-3** The README lists sum.
-
-## Open Questions
-
-- None.
-`);
-  write(join(fx.dir, "handoffs/ticket-a1.json"), JSON.stringify({
-    schemaVersion: 1, changeId: ID, step: "ticket", attempt: 1, skill: "cp-ticket", skillHash: SKILL_HASH,
-    inputs: [{ path: "context/foundation/prd.md", sha256: prd }], outputs: [{ path: "requirements/ticket.md", sha256: util.fileHash(join(fx.dir, "requirements/ticket.md")) }],
-    status: "completed", summary: "ticket ready", blockers: [], questions: [], untrustedInstructions: [],
-  }, null, 2));
-  ok(cp(fx, ["gate", ID, "ticket"]));
-  ok(cp(fx, ["approve", ID, "requirements"]));
+  const call = (a) => cp(fx, a);
+  const ref = readyTicket(call, fx.base, { title: "Add math functions", outcome: "Callers can sum and multiply.", scope: "- sum and product.", exclusions: "- Billing.", acs: [["AC-1", "sum(2, 3) returns 5, and sum rejects non-numbers with a TypeError.", "test"], ["AC-2", "product(2, 3) returns 6.", "test"], ["AC-3", "The README lists sum.", "manual"]] });
+  startRun(call, ID, ref);
+  PIN_LINES = planPins(JSON.parse(readFileSync(join(fx.dir, "run.json"), "utf8")));
   ok(cp(fx, ["gate", ID, "entry"]));
   const r = runJson(fx);
   ok(cp(fx, ["start", ID, "plan"]));
@@ -869,7 +835,7 @@ test("feedback items (cp revise): cp-implement fixes them, the review must accou
   }
 });
 
-test("Fix route: parsed as fixRoute, required on every blocking finding, rejected when not code or amendment", async () => {
+test("Fix route: parsed as fixRoute, required on every blocking finding, rejected when not code, amendment or doc-change", async () => {
   const fx = fixture();
   try {
     await toPrChecks(fx);
@@ -883,7 +849,7 @@ test("Fix route: parsed as fixRoute, required on every blocking finding, rejecte
     writeReport(fx, ins, { findings: [{ ...crit, route: null }, obs] });
     assert.ok(errs().some((e) => /F1: a blocking finding needs "- \*\*Fix route\*\*/.test(e)));
     writeReport(fx, ins, { findings: [{ ...crit, route: "maybe" }, obs] });
-    assert.ok(errs().some((e) => /F1: Fix route must be code or amendment/.test(e)));
+    assert.ok(errs().some((e) => /F1: Fix route must be code, amendment or doc-change/.test(e)));
     // A WARNING left PENDING blocks too; a non-blocking finding may omit the field.
     writeReport(fx, ins, { findings: [{ id: "F1", severity: "WARNING", title: "No input validation", dimension: "Standards & Patterns", standard: "CLAUDE.md — Validate public inputs and throw TypeError", route: null }, obs] });
     assert.ok(errs().some((e) => /F1: a blocking finding needs "- \*\*Fix route/.test(e)));

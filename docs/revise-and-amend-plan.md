@@ -2,7 +2,7 @@
 
 **Status:** implemented on branch `revise-and-amend` (uncommitted, 2026-12-06; full suite 550/550); open questions decided 2026-12-04 · **Drafted:** 2026-12-04 · **Target:** runner and skills `0.3.0` (phases 0, 1, 4, 5) and `0.4.0` (phases 2, 3) · **Contract:** amends `cp-workflow@1` as decision D-10 (D-10 is unclaimed; checked against `semi-automatic-mode-discovery.md`).
 
-Builds on [rule-loosening discovery](rule-loosening-discovery.md) and [contracts](contracts.md). Driven by the PR #1 case: `/code-review` found four real bugs after `cp ready`, and the runner offered only "merge and open a new change" or "abandon".
+Builds on [rule-loosening discovery](rule-loosening-discovery.md) and [contracts](contracts-v1.md). Driven by the PR #1 case: `/code-review` found four real bugs after `cp ready`, and the runner offered only "merge and open a new change" or "abandon".
 
 ## Goal
 
@@ -28,7 +28,7 @@ These are the invariants from the discovery doc. Every phase below has to keep t
 | Readiness re-derives every piece of evidence from the current code tree, so stale reviews, QA and CI never count. | `pr.mjs:634-694` |
 | Budgets are already split (`checkRepairs`, `reviewRepairs`, `qaRepairs`, max 2 each) and reset when a different plan revision is approved. Discovery item 1 has landed. | `state.mjs:209`, `steps.mjs:625` |
 | **Every plan change invalidates every step checkpoint**, because `planSteps` accepts a checkpoint only when `cp.planHash === planRevisionHash(current plan)`. A one-line replan sends every `P<n>` back to "unfinished". | `common.mjs:155-163` |
-| Contracts §6.1 already allows checkpoints of unchanged steps to survive a replan "if the operator re-approves". The runner doesn't implement it. | `docs/contracts.md:333` |
+| Contracts §6.1 already allows checkpoints of unchanged steps to survive a replan "if the operator re-approves". The runner doesn't implement it. | `docs/contracts-v1.md:333` |
 | The skill docs still describe the old budgets: "review and QA share 1" and "the run's single review repair". | `skills/cp-implement/SKILL.md:126`, `skills/cp-impl-review/SKILL.md` §5, `references/review-lenses.md` |
 | The `gh` adapter can `markReady` but cannot turn a PR back into a draft. | `harness/lib/adapter.mjs:65` |
 
@@ -55,7 +55,7 @@ Phases 1 and 2 are the two friction points you hit. Phase 1 on its own unblocks 
    - `skills/cp-implement/SKILL.md:126` → "local check and CI share 2; review has 2; QA has 2".
    - `skills/cp-impl-review/SKILL.md` §5 "spend the run's single review repair" → "spend one of the run's review repairs".
    - `skills/cp-impl-review/references/review-lenses.md` severity note.
-2. Draft **D-10** in `docs/contracts.md` §11. It records that feedback on an open PR goes into the same run, that it opens repairs without spending budgets, and that plan amendments get an in-place approval. Point the §6 table, §6.1 and §10 at it. Each phase below names the contract lines it changes.
+2. Draft **D-10** in `docs/contracts-v1.md` §11. It records that feedback on an open PR goes into the same run, that it opens repairs without spending budgets, and that plan amendments get an in-place approval. Point the §6 table, §6.1 and §10 at it. Each phase below names the contract lines it changes.
 3. Add AS-26 to AS-33 (listed per phase) to §10.
 
 **Done when:** `npm test` passes and the contract draft is reviewed.
@@ -66,11 +66,8 @@ Phases 1 and 2 are the two friction points you hit. Phase 1 on its own unblocks 
 
 ### Behavior
 
-```
-cp revise <change-id> --reason "<one-line summary>"
-          [--source human|code-review|ci|qa|other] [--items <file.json>]
-cp revise <change-id> --drop <FB-id>[,…] --reason "<why>"
-```
+- Open a revision: `cp revise <change-id> --reason "<one-line summary>" [--source human|code-review|ci|qa|other] [--items <file.json>]`
+- Drop an item: `cp revise <change-id> --drop <FB-id>[,…] --reason "<why>"`
 
 - `--items` is a JSON array of `{ title, detail, location? }`. `cp-run` converts a pasted review into this file. Without `--items`, the reason becomes the single item. The runner assigns the IDs `FB<r>.<k>`, where `r` is the revision number.
 - `--by` names who started the revision. It is a human, or `agent` when the agent acts on findings from a review it ran itself (decided 2026-12-04). An agent-started revision records `initiatedBy: "agent"` and `source: "code-review"`, and the agent tells the user that it opened one. Approvals don't change: a revision is input, not a decision. Every plan or requirements change it leads to still needs a human amendment approval, and `--drop` always needs a human.
@@ -116,7 +113,7 @@ cp revise <change-id> --drop <FB-id>[,…] --reason "<why>"
   - `out-of-scope` means the fix needs paths outside the plan scope. The existing scope gate and scope-extension wait still apply to anything it touches.
   - If **every** item is deferred, the handoff completes with an empty diff. The runner skips the checkpoint commit and goes straight to the amendment wait from phase 2. Before phase 2 ships, this case returns the existing `needs-replan` blocker.
 - **`cp-impl-review`**: `inspect` adds `review.feedback`, the items that are `fixed` and not yet verified. The report gets a `## Feedback Items` section with one row per item: `verified` (cite `path:line`), `persists` (it then becomes a WARNING finding carrying the `FB` ID), or `withdrawn` (only with a recorded human `--drop`). `check` enforces the accounting the same way it does for `mustAccountFor`. The I8 gate sets the item statuses from the accepted report.
-- **`cp-run`**: in `SKILL.md` and the stage map, at `pr-checks` and `ready-for-human-approval`, the user may hand over review feedback at any time. Turn it into `--items`, confirm the list once, run `cp revise`, then continue as `next` says. The stage map also gains a `pr-checks` row: "any extra review (`/code-review`, a human) runs here; route its findings through `cp revise`".
+- **`cp-run`**: in `SKILL.md` and the stage map, at `pr-checks` and `ready-for-human-approval`, the user may hand over review feedback at any time. Turn it into `--items`, confirm the list once, call `cp revise`, then continue as `next` says. The stage map also gains a `pr-checks` row: "any extra review (`/code-review`, a human) runs here; route its findings through `cp revise`".
 - **`cp-queue`**: a ready ticket that gets feedback goes back into the queue at its current position. Don't start a new change for it.
 
 ### Tests

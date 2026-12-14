@@ -1,0 +1,8 @@
+[
+  { "id": "601ebc4e-885e-4a1b-adc4-f0114bdf1c9a", "name": "Backlog", "type": "backlog", "position": 0 },
+  { "id": "8d02ac34-9431-48bb-ae57-54ad148b50db", "name": "Todo", "type": "unstarted", "position": 1 },
+  { "id": "d55d56ca-9f43-4167-ae80-0937bf9cd825", "name": "In Progress", "type": "started", "position": 2 },
+  { "id": "aaaaaaaa-885e-4a1b-adc4-f0114bdf1c9a", "name": "In Review", "type": "started", "position": 2.5 },
+  { "id": "6a02b864-ca1c-4489-ab22-a437ee9f0e72", "name": "Done", "type": "completed", "position": 3 },
+  { "id": "d592981a-4438-4e4b-bd29-2b7d7dc3f0f4", "name": "Canceled", "type": "canceled", "position": 4 }
+]

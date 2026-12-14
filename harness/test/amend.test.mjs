@@ -1,5 +1,9 @@
 // Plan amendments approved in place (Shared Contracts §6.1, §5 I2, D-10 phase 2; AS-33..AS-37).
 import { test } from "node:test";
+import { readdirSync as _readdir } from "node:fs";
+import { join as _join } from "node:path";
+/** The amendment approval record. Its sequence number depends on the earlier records (a first-push publish approval takes one), so find it by name. */
+const amendmentRecord = (fx) => `approvals/${_readdir(_join(fx.dir, "approvals")).find((f) => f.endsWith("-amendment.json")) ?? "none-amendment.json"}`;
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
@@ -76,7 +80,7 @@ function skillAmend(fx, { n = 1, attempt = 2, planEdit, acs = true, affected = [
   let reqRel = null;
   if (acs) {
     const baseReq = read(fx, `${r.handoffRevision > 1 ? `handoff-r${r.handoffRevision}` : "handoff"}/requirements.md`);
-    let amended = baseReq.replace(AC3_OLD, AC3_NEW).replace("\ndependencies: []\n---", `\ndependencies: []\namended-by: A${n}\n---`);
+    let amended = baseReq.replace(AC3_OLD, AC3_NEW);
     if (reqEdit) amended = reqEdit(amended);
     reqRel = `amendments/A${n}.requirements.md`;
     writeFileSync(join(fx.dir, reqRel), amended);
@@ -132,7 +136,7 @@ test("AS-33: PR #1 bug 2 in full: one fix proceeds, the deferred rule is amended
   assert.ok(existsSync(join(fx.dir, "evidence/checkpoints/R1.json")), "the fix is checkpointed");
   assert.ok(existsSync(join(fx.dir, "amendments/A1.base-plan.md")));
   // 2b: the product question is a blocking ledger question owned by the human, asked at once.
-  const q = readJ(fx, "discovery/questions.json").questions;
+  const q = readJ(fx, "questions.json").questions;
   assert.equal(q.length, 1);
   assert.deepEqual([q[0].blocking, q[0].status, q[0].owner], [true, "open", "approver"]);
   assert.match(q[0].text, /FB1\.2/);
@@ -174,9 +178,9 @@ test("AS-33: PR #1 bug 2 in full: one fix proceeds, the deferred rule is amended
   assert.equal(r.pins.requirements, hashOf(fx, "amendments/A1.requirements.md"));
   assert.equal(r.handoffRevision, 2);
   assert.equal(hashOf(fx, "handoff-r2/requirements.md"), r.pins.requirements);
-  assert.match(read(fx, "handoff-r2/requirements.md"), /amended-by: A1/);
+  assert.match(read(fx, "handoff-r2/requirements.md"), /cold-start state/);
   assert.equal(readJ(fx, "handoff-r2/handoff.json").amendedBy, "A1");
-  assert.equal(hashOf(fx, "requirements/ticket.md"), r.pins.requirements, "the ticket follows the snapshot");
+  assert.equal(r.source.revision, r.pins.requirements, "the ticket revision follows the snapshot");
   assert.ok(existsSync(join(fx.dir, "handoff/requirements.md")), "the first snapshot stays as history");
   assert.equal(r.amendment, null);
   assert.equal(r.stage, "implementing");
@@ -192,7 +196,7 @@ test("AS-33: PR #1 bug 2 in full: one fix proceeds, the deferred rule is amended
   assert.equal(feedback(fx, 2).source, "amendment");
   assert.equal(feedback(fx, 2).items[0].from, "FB1.2");
   assert.equal(r.budgets.reviewRepairs.used, 0);
-  assert.equal(readJ(fx, "approvals/003-amendment.json").subject, "amendment");
+  assert.equal(readJ(fx, amendmentRecord(fx)).subject, "amendment");
   // R2 fixes it, then the ordinary route: verify, publish to the same PR, fresh review against the new snapshot, ready.
   ok(fixAmended(fx, "R2", ["FB2.1"]));
   assert.deepEqual(statuses(fx, 2), { "FB2.1": "fixed" });
@@ -305,7 +309,7 @@ test("AS-35: a rejected amendment keeps the item deferred and readiness waiting;
   assert.equal(r.amendment.rejections, 1);
   assert.equal(statuses(fx)["FB1.1"], "deferred");
   assert.ok(r.pins.plan);
-  assert.equal(readJ(fx, "approvals/003-amendment.json").decision, "rejected");
+  assert.equal(readJ(fx, amendmentRecord(fx)).decision, "rejected");
   // A human drops the item: the amendment is cancelled, the question withdrawn, the run is back where it came from.
   assert.equal(cp(fx, ["revise", ID, "--drop", "FB1.1", "--agent", "--reason", "x"]).out.code, "human-only");
   const dr = ok(cp(fx, ["revise", ID, "--drop", "FB1.1", "--reason", "the plan's rule stands"]));
@@ -315,7 +319,7 @@ test("AS-35: a rejected amendment keeps the item deferred and readiness waiting;
   assert.equal(r.stage, "pr-checks");
   assert.equal(r.status, "active");
   assert.equal(statuses(fx)["FB1.1"], "dropped");
-  assert.equal(readJ(fx, "discovery/questions.json").questions[0].status, "resolved");
+  assert.equal(readJ(fx, "questions.json").questions[0].status, "resolved");
   assert.ok(events(fx).some((e) => e.type === "AMENDMENT_CANCELLED"));
 }));
 
@@ -363,7 +367,7 @@ test("AS-37: a crash after the amendment approval is recorded and before the fre
   let r = run(fx);
   assert.equal(r.amendment.status, "proposed");
   assert.equal(r.handoffRevision, 1, "nothing frozen yet");
-  assert.ok(existsSync(join(fx.dir, "approvals/003-amendment.json")));
+  assert.ok(existsSync(join(fx.dir, amendmentRecord(fx))));
   assert.equal(events(fx).filter((e) => e.type === "APPROVAL_RECORDED" && e.subject === "amendment").length, 1);
   const res = ok(cp(fx, ["resume", ID]));
   assert.equal(res.out.code, "amendment-applied", JSON.stringify(res.out));
@@ -427,7 +431,7 @@ test("a plan edited after the amendment passed I2 makes the approval stale: back
   assert.equal(r.out.code, "decision-stale");
   assert.equal(run(fx).amendment.status, "drafting");
   assert.equal(run(fx).stage, "planning");
-  assert.ok(!existsSync(join(fx.dir, "approvals/003-amendment.json")));
+  assert.ok(!existsSync(join(fx.dir, amendmentRecord(fx))));
 }));
 
 test("an all-amendment review finding opens an amendment with the question asked right away and the plan still pinned", withFixture((fx) => {
@@ -442,7 +446,7 @@ test("an all-amendment review finding opens an amendment with the question asked
   assert.equal(r.amendment.returnTo, "pr-checks");
   assert.ok(r.pins.plan);
   assert.equal(r.status, "waiting");
-  assert.equal(readJ(fx, "discovery/questions.json").questions[0].owner, "approver");
+  assert.equal(readJ(fx, "questions.json").questions[0].owner, "approver");
 }));
 
 // ---------------------------------------------------------------- review fixes: exit paths, carry guard, crash window

@@ -1,6 +1,6 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
-  "title": "Skill handoff handoffs/<step>-a<n>.json (Shared Contracts §4)",
+  "title": "Skill handoff handoffs/<step>-a<n>.json (Shared Contracts \u00a74)",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -167,30 +167,47 @@
         "type": "object"
       }
     },
-    "selection": {
-      "anyOf": [
-        {
-          "type": "null"
-        },
-        {
-          "type": "object",
-          "required": [
-            "milestone",
-            "slice"
-          ],
-          "additionalProperties": false,
-          "properties": {
-            "milestone": {
-              "type": "string",
-              "pattern": "^M-[1-9][0-9]*$"
-            },
-            "slice": {
-              "type": "string",
-              "pattern": "^M-[1-9][0-9]*/S-[1-9][0-9]*$"
-            }
+    "docChanges": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "target",
+          "section",
+          "patchPath",
+          "reason",
+          "level"
+        ],
+        "properties": {
+          "target": {
+            "type": "string",
+            "pattern": "^context/(product|tech)/([A-Za-z0-9_-][A-Za-z0-9_.-]*/)*[A-Za-z0-9_-][A-Za-z0-9_.-]*\\.md$"
+          },
+          "section": {
+            "type": "string",
+            "minLength": 1
+          },
+          "patchPath": {
+            "type": "string",
+            "pattern": "^doc-changes/D[1-9][0-9]*\\.patch$"
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1
+          },
+          "level": {
+            "enum": [
+              "release",
+              "prd",
+              "adr",
+              "architecture",
+              "nfr",
+              "stack"
+            ]
           }
         }
-      ]
+      }
     }
   },
   "definitions": {

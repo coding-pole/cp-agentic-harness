@@ -14,8 +14,8 @@
 //                                            end runs the test, restores the file byte for byte, and records
 //                                            whether the test went red.
 //   ask      --id <id> --text … --recommended …
-//                                            Append one blocking question to discovery/questions.json.
-//   handoff  --id <id> --status completed|blocked --summary … [--blocker code=detail]…
+//                                            Append one blocking question to questions.json.
+//   handoff  --id <id> --status completed|blocked|needs-input --summary … [--blocker code=detail]…
 //            [--untrusted "source=>text"]… [--feedback "FB1.1=fixed|deferred|out-of-scope=detail[=cites]"]… [--repair]
 //                                            Write handoffs/<step>-a<n>.json with computed hashes and the
 //                                            actual diff, pre-validated with the runner's own validator.
@@ -30,13 +30,13 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 const SKILL_DIR = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const SKILL = "cp-implement";
-const LEDGER = "discovery/questions.json";
+const LEDGER = "questions.json";
 const PLAN = "plan.md";
 const LESSONS = "context/foundation/lessons.md";
 const PROFILE = ".cp/repository-profile.yaml";
 const INSTRUCTION_FILES = ["CLAUDE.md", "AGENTS.md", ".claude/CLAUDE.md", ".github/copilot-instructions.md", "CONTRIBUTING.md"];
 const MAX_FAILED_ROUNDS = 3; // upstream: fix a failing gate at most twice; the third failure stops
-const REPEATABLE = new Set(["row", "command", "blocker", "untrusted", "feedback"]);
+const REPEATABLE = new Set(["row", "command", "blocker", "untrusted", "feedback", "doc-change"]);
 
 // ---------------------------------------------------------------- args and output
 
@@ -97,9 +97,9 @@ const G = await lib("git.mjs");
 const common = await lib("commands/common.mjs");
 const feedbackLib = existsSync(join(root, ".cp/harness/lib/feedback.mjs")) ? await lib("feedback.mjs") : null;
 
-if (!util.KEBAB.test(id)) stop("bad-id", `change ID "${id}" is not kebab-case`, "use the change ID from cp-new");
+if (!util.KEBAB.test(id)) stop("bad-id", `change ID "${id}" is not kebab-case`, "use the change ID of the run you were given");
 const ctx = new state.RunCtx(root, id);
-if (!ctx.exists()) stop("no-run", `context/changes/${id}/run.json does not exist`, `cp-new ${id} …`);
+if (!ctx.exists()) stop("no-run", `context/changes/${id}/run.json does not exist`, "start the run from a ready ticket first");
 try {
   ctx.load();
 } catch (e) {
@@ -540,7 +540,7 @@ function ask() {
   const q = { id: `Q-${n}`, text, recommendedAnswer: recommended, blocking: true, status: "open", owner: "approver", askedAt: util.nowIso(), answer: null, resolvedAt: null };
   l.questions.push(q);
   const errs = validators.validateLedger(l);
-  if (errs.length) stop("ledger-invalid", errs.join("; "), "repair discovery/questions.json by hand");
+  if (errs.length) stop("ledger-invalid", errs.join("; "), "repair questions.json by hand");
   util.atomicWriteJson(abs(LEDGER), l);
   out({ case: "appended", question: q, answerCommand: `node .cp/harness/bin/cp.mjs answer ${id} ${q.id} --answer "<answer>"` });
 }
@@ -567,7 +567,17 @@ function handoff() {
   attemptGuard({ allowHandoffWritten: repair });
   if (repair && implAttempt.handoffRepairs <= 0) stop("no-repair-pending", "the runner has not opened a handoff repair pass", `cp gate ${id} implement`);
   const status = args.status;
-  if (!["completed", "blocked"].includes(status)) usage("--status completed|blocked (the runner blocks a needs-input implementation handoff anyway; use blocked with question-open)");
+  const docChanges = (args["doc-change"] || []).map((x) => {
+    const m = String(x).match(/^D[1-9][0-9]{0,5}$/);
+    if (!m) usage("--doc-change D<n> (a proposal written with the runner's document change command)");
+    const rel = `doc-changes/${m[0]}.md`;
+    if (!existsSync(abs(rel))) usage(`${rel} does not exist: propose the change first`);
+    const fm = markdown.parseFrontmatter(read(rel)).data || {};
+    return { target: fm.target, section: fm.section, patchPath: fm.patch, reason: fm.reason, level: fm.level };
+  });
+  if (!["completed", "blocked", "needs-input"].includes(status)) usage("--status completed|blocked|needs-input (needs-input only with --doc-change D<n>; a blocking question uses blocked with question-open)");
+  if (status === "needs-input" && !docChanges.length) usage("needs-input needs --doc-change D<n>: a step stops for the user only to decide a document change");
+  if (docChanges.length && status !== "needs-input") usage("--doc-change goes with --status needs-input");
   const summary = typeof args.summary === "string" ? args.summary.trim() : "";
   if (!summary) usage("--summary is required");
   const blockers = (args.blocker || []).map((b) => {
@@ -656,6 +666,7 @@ function handoff() {
     blockers: status === "blocked" ? blockers : [],
     questions: status === "blocked" && blockers[0].code === "question-open" ? openBlocking : [],
     untrustedInstructions: untrusted,
+    ...(docChanges.length ? { docChanges } : {}),
     changedFiles: diff.map((c) => c.path),
     ...(feedback.length ? { feedbackOutcomes: feedback.map((f) => ({ item: f.item, outcome: f.outcome, ...(f.cites ? { cites: f.cites } : {}), detail: f.detail })) } : {}),
     targetedChecksReportedByAgent: noFix ? [] : (last?.results || []).map((r) => ({
@@ -666,8 +677,6 @@ function handoff() {
 
   const p = run.pins, pinned = {};
   if (p.requirements) pinned[`${hd}/requirements.md`] = p.requirements;
-  if (p.prd) { pinned[`${hd}/prd.md`] = p.prd; pinned["context/foundation/prd.md"] = p.prd; }
-  if (p.roadmap) pinned[`${hd}/roadmap.md`] = p.roadmap;
   if (p.plan) pinned[PLAN] = p.plan;
   const errors = validators.validateHandoff(h, {
     run, attempt: implAttempt, expectedSkill: SKILL,

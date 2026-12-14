@@ -23,13 +23,15 @@ import { readText, readJson, fileHash, revisionHash, atomicWrite, atomicWriteJso
 import { parseFrontmatter, sections } from "../markdown.mjs";
 import { validateProfileText } from "../validators.mjs";
 import * as G from "../git.mjs";
-import { result, PROFILE_PATH } from "./common.mjs";
-import { openBlockingQuestions } from "./discovery.mjs";
+import { result, PROFILE_PATH, openBlockingQuestions } from "./common.mjs";
+import { DOC_PATHS } from "../docs.mjs";
 import { SAFE_PATH, resolveTemplate } from "./tdd.mjs";
 
 export const ONBOARD_ROUTE_REV = 10;
 export const ONBOARDING_RECORD = ".cp/onboarding.json";
-export const PRD_FILE = "context/foundation/prd.md";
+export const PRD_FILE = DOC_PATHS.prd;
+/** The PRD revision the run pinned at intake (pins.docs), or null. */
+const prdPin = (ctx) => (ctx.run.pins.docs || {})[PRD_FILE] ?? null;
 export const TEMPLATE_REPO_ID = "owner/repo";
 export const ONBOARD_STEPS = ["onboard", "tech-stack-selector", "bootstrapper"];
 /** Shorthand accepted on the command line. */
@@ -151,11 +153,11 @@ export function lastBaseline(ctx) {
 
 /** The PRD on disk differs from the revision the run pinned (or is gone). Returns the reason, or null. */
 export function prdPinError(ctx) {
-  const pin = ctx.run.pins.prd;
+  const pin = prdPin(ctx);
   if (!pin) return null;
   const p = join(ctx.root, PRD_FILE);
   if (!existsSync(p)) return `${PRD_FILE} is missing; the run pinned ${String(pin).slice(7, 19)}`;
-  if (fileHash(p) !== pin) return `${PRD_FILE} changed since the requirements were approved (pinned ${String(pin).slice(7, 19)}, on disk ${fileHash(p).slice(7, 19)}); the stack and the baseline would rest on an unapproved PRD. Restore it or re-approve (cp approve ${ctx.id} requirements)`;
+  if (fileHash(p) !== pin) return `${PRD_FILE} changed since the snapshot was frozen (pinned ${String(pin).slice(7, 19)}, on disk ${fileHash(p).slice(7, 19)}); the stack and the baseline would rest on an unapproved PRD. Restore it or let the run take a new snapshot`;
   return null;
 }
 
@@ -227,7 +229,7 @@ export function onboardStartCheck(ctx, s, rej) {
     if (s === "bootstrapper" && gf.bootstrapFresh) throw rej("out-of-order", "the scaffold is already committed; next is cp-onboard", { next: step(ctx, "onboard") });
     // The stack and the scaffold rest on the approved PRD, not on whatever is on disk now.
     const prdErr = prdPinError(ctx);
-    if (prdErr) throw rej("prd-changed", prdErr, { next: `restore the PRD, or cp approve ${ctx.id} requirements again` });
+    if (prdErr) throw rej("prd-changed", prdErr, { next: "restore the PRD, or let the run take a new snapshot" });
     // The scaffold starts from a clean tree; the gate commits only what is new since this start.
     if (s === "bootstrapper") {
       const pre = scaffoldFiles(ctx.root);
@@ -247,7 +249,7 @@ export function onboardStartDetails(ctx, s) {
     d.protectedBefore = protectedDigest(ctx, [PROFILE_PATH]);
   } else if (s === "tech-stack-selector") {
     d.techStackBefore = hashIf(join(ctx.root, TECH_STACK_PATH));
-    d.prdSha = ctx.run.pins.prd;
+    d.prdSha = prdPin(ctx);
     d.protectedBefore = protectedDigest(ctx, [TECH_STACK_PATH, PRD_FILE]);
     d.scaffoldBefore = scaffoldFiles(ctx.root);
     d.trackedBefore = trackedDigest(ctx, [PRD_FILE]);
@@ -303,7 +305,7 @@ export function techStackHandoffErrors(ctx, h) {
   const d = a?.details || {};
   for (const b of h.blockers) if (!STACK_BLOCKERS.includes(b.code)) errs.push(`blocker code "${b.code}" is not one cp-tech-stack-selector writes (${STACK_BLOCKERS.join(", ")})`);
   if (h.proposal) errs.push("cp-tech-stack-selector makes no proposal");
-  for (const o of h.outputs) if (o.path !== TECH_STACK_PATH && o.path !== "discovery/questions.json") errs.push(`output ${o.path} is not a cp-tech-stack-selector artifact (${TECH_STACK_PATH})`);
+  for (const o of h.outputs) if (o.path !== TECH_STACK_PATH && o.path !== "questions.json") errs.push(`output ${o.path} is not a cp-tech-stack-selector artifact (${TECH_STACK_PATH})`);
   // A PRD edited after the start is exactly what the `prd-missing` blocked handoff reports, so that one file is exempt from the
   // checks, and only while it really differs from its pin. Every other write under context/ and .cp/ and every tracked change is still caught.
   const prdBlock = h.status === "blocked" && h.blockers.some((b) => b.code === "prd-missing");
@@ -315,10 +317,10 @@ export function techStackHandoffErrors(ctx, h) {
   if (prdErr && !prdBlock) errs.push(prdErr);
   if (h.status === "completed") {
     if (!h.outputs.some((o) => o.path === TECH_STACK_PATH)) errs.push(`a completed handoff must list ${TECH_STACK_PATH} as an output`);
-    if (!h.inputs.some((i) => i.path === "context/foundation/prd.md" && i.sha256 === ctx.run.pins.prd)) errs.push("a completed handoff lists context/foundation/prd.md at the PRD revision pinned by the requirements");
+    if (!h.inputs.some((i) => i.path === PRD_FILE && i.sha256 === prdPin(ctx))) errs.push(`a completed handoff lists ${PRD_FILE} at the PRD revision pinned by the snapshot`);
     const p = join(ctx.root, TECH_STACK_PATH);
     if (!existsSync(p)) errs.push(`${TECH_STACK_PATH} does not exist`);
-    else errs.push(...validateTechStack(readText(p), { prdSha: ctx.run.pins.prd }).errors);
+    else errs.push(...validateTechStack(readText(p), { prdSha: prdPin(ctx) }).errors);
   }
   return errs;
 }
@@ -463,7 +465,7 @@ export function onboardHandoffErrors(ctx, h) {
   const d = ctx.run.attempt?.details || {};
   for (const b of h.blockers) if (!ONBOARD_BLOCKERS.includes(b.code)) errs.push(`blocker code "${b.code}" is not one cp-onboard writes (${ONBOARD_BLOCKERS.join(", ")})`);
   if (h.proposal) errs.push("cp-onboard makes no proposal");
-  const allowed = new Set([PROFILE_PATH, ONBOARD_REPORT, ONBOARD_COMMANDS, "discovery/questions.json"]);
+  const allowed = new Set([PROFILE_PATH, ONBOARD_REPORT, ONBOARD_COMMANDS, "questions.json"]);
   for (const o of h.outputs) if (!allowed.has(o.path)) errs.push(`output ${o.path} is not a cp-onboard artifact (${[...allowed].join(", ")})`);
   if (d.protectedBefore && protectedDigest(ctx, [PROFILE_PATH]) !== d.protectedBefore) errs.push("files under context/ or .cp/ other than the profile changed during the attempt: cp-onboard writes only .cp/repository-profile.yaml");
   if (d.trackedBefore !== undefined && trackedDigest(ctx, [PROFILE_PATH]) !== d.trackedBefore) errs.push("tracked source files in the primary checkout changed during the attempt: cp-onboard never edits the repository, only the profile");
@@ -570,13 +572,13 @@ export function routeTechStack(ctx, h) {
   if (g) return g;
   const p = join(ctx.root, TECH_STACK_PATH);
   const sha = fileHash(p);
-  const v = validateTechStack(readText(p), { prdSha: ctx.run.pins.prd });
-  ctx.event("TECH_STACK_WRITTEN", { techStack: { path: TECH_STACK_PATH, sha256: sha }, prd: ctx.run.pins.prd, starterId: v.data.starter_id, packageManager: v.data.package_manager ?? null, projectName: v.data.project_name, confidence: v.data.hints.bootstrapper_confidence, pathTaken: v.data.hints.path_taken, qualityOverride: v.data.hints.quality_override ?? false });
+  const v = validateTechStack(readText(p), { prdSha: prdPin(ctx) });
+  ctx.event("TECH_STACK_WRITTEN", { techStack: { path: TECH_STACK_PATH, sha256: sha }, prd: prdPin(ctx), starterId: v.data.starter_id, packageManager: v.data.package_manager ?? null, projectName: v.data.project_name, confidence: v.data.hints.bootstrapper_confidence, pathTaken: v.data.hints.path_taken, qualityOverride: v.data.hints.quality_override ?? false });
   ctx.event("GUARD_RESULT", { gate, result: "pass", techStack: { path: TECH_STACK_PATH, sha256: sha } });
   refreshBlocker(ctx, `greenfield: ${TECH_STACK_PATH} is written (${v.data.starter_id}); next: bootstrap`, `${step(ctx, "bootstrapper")}, then cp gate ${ctx.id} bootstrap`);
   return result(gate, "pass", {
     evidence: [{ path: TECH_STACK_PATH, sha256: sha }],
-    reasons: [`${v.data.starter_id} (${v.data.hints.bootstrapper_confidence}), project ${v.data.project_name}, pinned to PRD ${String(ctx.run.pins.prd).slice(7, 19)}`],
+    reasons: [`${v.data.starter_id} (${v.data.hints.bootstrapper_confidence}), project ${v.data.project_name}, pinned to PRD ${String(prdPin(ctx)).slice(7, 19)}`],
     next: `${step(ctx, "bootstrapper")}`,
   });
 }

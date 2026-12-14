@@ -44,7 +44,7 @@ For each design reference (`inspect` `snapshot.designRefs`):
 
 - A file under `context/` (`exists: true`): read it (images are readable) and compare it with your screenshot of the same screen and state. Compare flow, states, copy, and the elements the AC names. A difference the AC or reference makes binding fails the criterion; quote both. A visual difference no criterion covers is an observation, never a failure ("visual polish that no criterion covers is not a failure", §4.1).
 - A URL: open it only if it's on the same host as `qa.base_url`. Otherwise you can't compare it; say so in `## Design comparison` and mark any criterion that depends on it `not-exercised`.
-- A file outside `context/` or missing: say so; it is a `cp-ticket` defect, not something to fix here.
+- A file outside `context/` or missing: say so; it is a ticket defect: say so in your report, not something to fix here.
 
 Tag every comparison claim with its evidence tier from `om-ux-review-pr`: `[PRODUCT]` (the AC, an approved design reference, a recorded decision), `[STANDARD]` (WCAG or a named regulation), `[PLATFORM]`, `[HEURISTIC]`, or `[ASSUMPTION]`. Only `[PRODUCT]` claims can fail a criterion. Never dress an assumption as a standard.
 

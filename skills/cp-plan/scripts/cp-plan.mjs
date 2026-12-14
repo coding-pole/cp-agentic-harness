@@ -6,7 +6,7 @@
 //                                            already passed I2, it keeps a verbatim copy in
 //                                            plan-history/plan-r<k>.md (idempotent) before anything edits it.
 //   ask      --id <id> --text … --recommended … [--blocking true|false] [--owner …]
-//                                            Append one question to discovery/questions.json (save before asking).
+//                                            Append one question to questions.json (save before asking).
 //   check    --id <id>                       READ-ONLY. The runner's I2 plan validation plus the skill's self-check.
 //            In amend mode (cp start <id> plan --amend) inspect adds `amendment` (the deferred items and the answers to their
 //            questions) and action `amend`; check adds the runner's amendment eligibility checks; handoff also lists
@@ -25,7 +25,7 @@ import { execFileSync } from "node:child_process";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const SKILL_DIR = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const LEDGER = "discovery/questions.json";
+const LEDGER = "questions.json";
 const PLAN = "plan.md";
 const BRIEF = "plan-brief.md";
 const HISTORY = "plan-history";
@@ -35,7 +35,7 @@ const PROFILE = ".cp/repository-profile.yaml";
 const INSTRUCTION_FILES = ["CLAUDE.md", "AGENTS.md", ".claude/CLAUDE.md", ".github/copilot-instructions.md", "CONTRIBUTING.md"];
 const PLAN_SECTIONS = ["Overview", "Current State Analysis", "Desired End State", "What We're NOT Doing", "Implementation Approach", "Technical Assumptions", "Rollout and Rollback", "Scope", "Acceptance Mapping", "Testing Strategy", "References", "Progress"];
 const BRIEF_SECTIONS = ["What & Why", "Starting Point", "Desired End State", "Key Decisions Made", "Scope", "Phases at a Glance", "Open Risks & Assumptions", "Success Criteria (Summary)"];
-const ROUTED_BLOCKERS = { "product-decision": "shaping", "roadmap-change": "sequencing" };
+const ROUTED_BLOCKERS = { "product-gap": "intake", "product-decision": "intake" };
 
 // ---------------------------------------------------------------- args and output
 
@@ -91,9 +91,9 @@ const state = await lib("state.mjs");
 const validators = await lib("validators.mjs");
 const markdown = await lib("markdown.mjs");
 
-if (!util.KEBAB.test(id)) stop("bad-id", `change ID "${id}" is not kebab-case`, "use the change ID from cp-new");
+if (!util.KEBAB.test(id)) stop("bad-id", `change ID "${id}" is not kebab-case`, "use the change ID of the run you were given");
 const ctx = new state.RunCtx(root, id);
-if (!ctx.exists()) stop("no-run", `context/changes/${id}/run.json does not exist`, `cp-new ${id} …`);
+if (!ctx.exists()) stop("no-run", `context/changes/${id}/run.json does not exist`, "start the run from a ready ticket first");
 try {
   ctx.load();
 } catch (e) {
@@ -117,6 +117,8 @@ const hd = ctx.handoffDirName();
 // Amend mode (D-10 phase 2): the runner started this attempt with cp start <id> plan --amend.
 const amendMode = Boolean(planAttempt?.details?.amend && run.amendment);
 const amend = amendMode ? await lib("commands/amend.mjs") : null;
+const intakeLib = await lib("commands/intake.mjs");
+const docsLib = await lib("docs.mjs");
 const feedbackLib = amendMode ? await lib("feedback.mjs") : null;
 
 // ---------------------------------------------------------------- shared facts
@@ -132,22 +134,33 @@ function snapshotFacts() {
   if (t) {
     for (const line of (t.sections["acceptance criteria"] || "").split("\n")) {
       const m = line.match(markdown.AC_LINE);
-      if (m) acs.push({ id: m[1], ui: /\(UI\)/i.test(line), text: line.replace(/^\s*[-*#]+\s*/, "").replace(/\*\*/g, "").trim() });
+      if (m) acs.push({ id: m[1], ui: /\(UI\)|verify:\s*ui-qa/i.test(line), text: line.replace(/^\s*[-*#]+\s*/, "").replace(/\*\*/g, "").trim() });
     }
   }
-  const ticketRel = "requirements/ticket.md";
+  // The documents the snapshot froze (contracts-v2 §6.2): the run pins each by path; the frozen copy sits under <handoff>/docs/.
+  const docs = Object.entries(run.pins.docs || {}).map(([path, pinned]) => {
+    const frozen = `${hd}/docs/${path.replace(/^context\//, "")}`;
+    return { path, frozen, pinned, current: hashOf(frozen), matches: hashOf(frozen) === pinned };
+  });
+  const nfrDoc = docs.find((d) => d.path === docsLib.DOC_PATHS.nfr);
+  const nfrs = [];
+  if (nfrDoc && existsSync(abs(nfrDoc.frozen))) {
+    for (const m of read(nfrDoc.frozen).matchAll(/^### (NFR-\d+)[^\n]*\n((?:(?!###? ).*\n?)*)/gm)) {
+      const field = (k) => (m[2].match(new RegExp(`^${k}:\\s*(.*)$`, "m")) || [])[1]?.trim() ?? null;
+      nfrs.push({ id: m[1], category: field("Category"), target: field("Target"), scope: field("Scope") });
+    }
+  }
+  let ticketChanged = false;
+  try { ticketChanged = Boolean(run.pins.requirements) && intakeLib.ticketChangedSinceFreeze(ctx); } catch { ticketChanged = false; }
   return {
     dir: hd,
     handoffJson: hj ? { path: hjRel, sha256: util.fileHash(abs(hjRel)), frozenAt: hj.frozenAt } : null,
     requirements: { path: reqRel, pinned: run.pins.requirements, current: hashOf(reqRel), matches: Boolean(run.pins.requirements) && hashOf(reqRel) === run.pins.requirements },
-    prd: { path: `${hd}/prd.md`, pinned: run.pins.prd, current: hashOf(`${hd}/prd.md`) },
-    roadmap: run.pins.roadmap ? { path: `${hd}/roadmap.md`, pinned: run.pins.roadmap, current: hashOf(`${hd}/roadmap.md`) } : null,
-    milestone: hj?.milestone ?? null,
-    slice: hj?.slice ?? null,
-    dependencies: hj?.dependencies ?? [],
-    adrs: hj?.adrs ?? [],
+    ticket: run.source?.ref ?? null,
+    docs,
+    nfrs,
     acs,
-    ticketEditedSinceApproval: Boolean(run.pins.requirements) && existsSync(abs(ticketRel)) && util.fileHash(abs(ticketRel)) !== run.pins.requirements,
+    ticketEditedSinceApproval: ticketChanged,
   };
 }
 
@@ -385,7 +398,7 @@ function check() {
   if (!existsSync(abs(PLAN))) return { ok: false, errors: [`${PLAN} does not exist`], warnings };
   const text = read(PLAN);
   if (!snap.requirements.matches) errors.push(`${snap.requirements.path} does not match the frozen requirements pin`);
-  if (snap.ticketEditedSinceApproval) errors.push("requirements/ticket.md changed after approval; the plan gate refuses it until a new approval (AS-06)");
+  if (snap.ticketEditedSinceApproval) errors.push("the ticket changed after its snapshot was frozen; the plan gate returns the run to intake until the change is approved (AS-06)");
   if (prof.exists && !prof.matchesPin) errors.push(`${PROFILE} changed since entry (pinned ${short(prof.pinned)}, now ${short(prof.sha256)})`);
 
   // 1 · The runner's own I2 gate, with the context cp gate <id> plan passes (steps.mjs routePlan; amend.mjs in amend mode).
@@ -401,8 +414,8 @@ function check() {
     v = validators.validatePlan(text, {
       requirementsHash: run.pins.requirements, baseSha: run.repository.baseSha,
       researchHash: hashOf(RESEARCH), acs: snap.acs.map((a) => a.id), profile: prof.profile,
-      // The runner's I2 gate also checks the roadmap pins (AS-02), with the same context as `cp gate <id> plan`.
-      roadmapHash: run.pins.roadmap || null, milestone: snap.milestone ?? null, slice: snap.slice ?? null,
+      // The runner's I2 gate also checks the ticket and the document pins (contracts-v2 §6.2), with the same context as `cp gate <id> plan`.
+      ticket: run.source.ref, docs: run.pins.docs || {},
     });
     errors.push(...v.errors.map((e) => `I2: ${e}`));
   }
@@ -413,11 +426,11 @@ function check() {
   const phases = markdown.parsePlanPhases(text);
   const progress = markdown.parseProgress(text);
 
-  // 2 · Roadmap pins copied from the frozen handoff (AS-02).
-  const expectRoadmap = run.pins.roadmap || null;
-  if ((data.roadmap_sha256 ?? null) !== expectRoadmap) errors.push(`frontmatter roadmap_sha256 must be ${expectRoadmap === null ? "null" : `"${expectRoadmap}"`} (frozen handoff)`);
-  if ((data.milestone ?? null) !== (snap.milestone ?? null)) errors.push(`frontmatter milestone must be ${JSON.stringify(snap.milestone ?? null)} (frozen handoff)`);
-  if ((data.slice ?? null) !== (snap.slice ?? null)) errors.push(`frontmatter slice must be ${JSON.stringify(snap.slice ?? null)} (frozen handoff)`);
+  // 2 · NFRs: the plan cites each NFR of the frozen NFR document, or says it does not apply (contracts-v2 §6.2).
+  for (const n of snap.nfrs) if (!new RegExp(`\\b${n.id}\\b`).test(text)) warnings.push(`${n.id} (${n.category ?? "no category"}) is neither cited nor ruled out in plan.md: cite it where it constrains a step, or say it does not apply`);
+
+  const knownNfr = new Set(snap.nfrs.map((n) => n.id));
+  for (const id of new Set(text.match(/\bNFR-\d+\b/g) || [])) if (!knownNfr.has(id)) warnings.push(`${id} is cited in plan.md but is not in the frozen NFR document: fix the ID or drop the citation`);
 
   // 3 · Plan revision and step-ID stability against the previous gated revision.
   const pf = planFacts();
@@ -523,7 +536,7 @@ function inspect() {
     stop("handoff-written", `${handoffFile} already exists for this attempt`, `cp gate ${id} plan`, base);
   }
   const l = ledgerFacts();
-  if (!l.valid) stop("ledger-invalid", l.errors.join("; "), "repair discovery/questions.json by hand, then cp resume --clear", base);
+  if (!l.valid) stop("ledger-invalid", l.errors.join("; "), "repair questions.json by hand, then cp resume --clear", base);
   const facts = {
     ...base,
     attempt: attemptInfo(),
@@ -544,7 +557,7 @@ function inspect() {
   // A damaged snapshot can't be cited at its pin, so no valid handoff exists: stop and let the operator restore it.
   if (!s.handoffJson || !s.requirements.current) stop("snapshot-missing", `${hd}/handoff.json or requirements.md is missing`, `restore the frozen ${hd}/ folder from the primary checkout's history, then run /cp-plan ${id} again (the attempt stays open)`, facts);
   if (!s.requirements.matches) stop("snapshot-tampered", `${hd}/requirements.md no longer matches the frozen hash ${short(s.requirements.pinned)}`, `restore ${hd}/requirements.md byte-for-byte, then run /cp-plan ${id} again (the attempt stays open)`, facts);
-  if (s.ticketEditedSinceApproval) blocked("stale-requirements", "requirements/ticket.md changed after approval; the plan gate refuses the stale snapshot (AS-06)", `restore requirements/ticket.md, or approve the new revision: cp resume ${id} --clear, then cp approve ${id} requirements; then cp start ${id} plan`);
+  if (s.ticketEditedSinceApproval) blocked("stale-requirements", "the ticket changed after its snapshot was frozen; the plan gate returns the run to intake (AS-06)", `restore the ticket, or let the user approve the new revision: cp resume ${id} --clear, then cp advance; then cp start ${id} plan`);
   if (!p.exists || !p.matchesPin) blocked("profile-drift", `${PROFILE} ${p.exists ? `changed since entry (pinned ${short(p.pinned)}, now ${short(p.sha256)})` : "is missing"}`, `restore the pinned profile, then cp resume ${id} --clear; otherwise close and restart the run`);
   if (!b.exists) blocked("worktree-missing", `the run worktree ${b.worktree} is missing`, "recreate it at the base commit or close the run");
   if (!b.implementationStarted && (!b.clean || !b.atExpectedHead)) blocked("worktree-not-at-base", `the worktree is at ${String(b.headSha).slice(0, 7)} with ${b.dirty.length} changed path(s); planning needs it clean at the base commit ${String(b.baseSha).slice(0, 7)}`, `restore the worktree to ${b.baseSha}, then cp resume ${id} --clear and cp start ${id} plan`);
@@ -573,7 +586,7 @@ function ask() {
   const q = { id: `Q-${n}`, text, recommendedAnswer: recommended, blocking, status: "open", owner, askedAt: util.nowIso(), answer: null, resolvedAt: null };
   l.questions.push(q);
   const errs = validators.validateLedger(l);
-  if (errs.length) stop("ledger-invalid", errs.join("; "), "repair discovery/questions.json by hand");
+  if (errs.length) stop("ledger-invalid", errs.join("; "), "repair questions.json by hand");
   util.atomicWriteJson(abs(LEDGER), l);
   out({ case: "appended", question: q, answerCommand: blocking ? `node .cp/harness/bin/cp.mjs answer ${id} ${q.id} --answer "<answer>"` : null });
 }
@@ -658,8 +671,7 @@ function handoff() {
   const push = (arr, rel) => { const h = hashOf(rel); if (h && !arr.some((x) => x.path === rel)) arr.push({ path: rel, sha256: h }); };
   // The frozen snapshot is listed only at its pinned revision; a changed one is reported as a blocker instead.
   if (hashOf(`${hd}/requirements.md`) === run.pins.requirements) push(inputs, `${hd}/requirements.md`);
-  if (hashOf(`${hd}/prd.md`) === run.pins.prd) push(inputs, `${hd}/prd.md`);
-  if (run.pins.roadmap && hashOf(`${hd}/roadmap.md`) === run.pins.roadmap) push(inputs, `${hd}/roadmap.md`);
+  for (const d of snapshotFacts().docs) if (d.matches) push(inputs, d.frozen);
   push(inputs, `${hd}/handoff.json`);
   push(inputs, RESEARCH);
   push(inputs, LEDGER);
@@ -692,8 +704,6 @@ function handoff() {
   // Pre-validate exactly as cp gate does (steps.mjs cmdGateSkill → validateHandoff).
   const p = run.pins, pinned = {};
   if (p.requirements) pinned[`${hd}/requirements.md`] = p.requirements;
-  if (p.prd) { pinned[`${hd}/prd.md`] = p.prd; pinned["context/foundation/prd.md"] = p.prd; }
-  if (p.roadmap) pinned[`${hd}/roadmap.md`] = p.roadmap;
   if (p.plan) pinned[PLAN] = amend ? amend.pendingPlanHash(ctx) : p.plan;
   const errors = validators.validateHandoff(h, {
     run, attempt: planAttempt, expectedSkill: "cp-plan",

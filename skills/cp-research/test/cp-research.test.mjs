@@ -10,6 +10,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
+import { copyDocs, readyTicket, startRun } from "../../_shared/test/v2-fixture.mjs";
 const SCRIPT = join(HERE, "..", "scripts", "cp-research.mjs");
 const INSTALL = join(HERE, "..", "..", "..", "harness", "install.mjs");
 const ID = "order-cancel";
@@ -33,7 +34,6 @@ qa:
   start: { command: "node scripts/serve.mjs", ready_url: "http://127.0.0.1:4999/health", timeout_seconds: 5 }
   base_url: "http://127.0.0.1:4999"
   browser: { tool: playwright-mcp }
-tracker: { kind: none, read_only: true }
 `;
 const PRD = `---\nproject: app\nversion: 2\nstatus: locked\ncreated: 2026-11-01\ncontext_type: brownfield\n---\n\n# PRD\n\n## Goals\n\nCustomers manage their own orders.\n\n## Non-goals\n\nRefund processing.\n`;
 
@@ -51,12 +51,12 @@ function fixture() {
   write(join(repo, "package.json"), '{ "name": "app", "scripts": { "test": "node --test tests/" } }\n');
   write(join(repo, "scripts/check.mjs"), "process.exit(0);\n");
   write(join(repo, "CLAUDE.md"), "# Conventions\n\nTests live in tests/.\n");
-  write(join(repo, "context/foundation/prd.md"), PRD);
+  copyDocs(repo);
   write(join(repo, ".cp/repository-profile.yaml"), PROFILE);
   execFileSync("node", [INSTALL, repo], { encoding: "utf8" });
   sh(repo, "git", ["add", "-A"]);
   sh(repo, "git", ["commit", "-q", "-m", "initial"]);
-  return { repo, dir: join(repo, "context/changes", ID), cleanup: () => rmSync(base, { recursive: true, force: true }) };
+  return { repo, base, dir: join(repo, "context/changes", ID), cleanup: () => rmSync(base, { recursive: true, force: true }) };
 }
 
 function tool(fx, ...args) {
@@ -90,52 +90,9 @@ const ACS = [
 
 async function toPlanning(fx) {
   const util = await vendored(fx, "util.mjs");
-  ok(cp(fx, "new", ID, "--source", "ticket:LIN-123", "--title", "Cancel unpaid orders"));
-  ok(cp(fx, "gate", ID, "baseline"));
-  ok(cp(fx, "start", ID, "ticket"));
-  const prd = util.fileHash(join(fx.repo, "context/foundation/prd.md"));
-  write(join(fx.dir, "requirements/ticket.md"), `---
-change_id: ${ID}
-source_ref: "LIN-123"
-source_revision: null
-prd_revision: "${prd}"
-roadmap_revision: null
-milestone: null
-slice: null
-adrs: []
-design_refs: []
-dependencies: []
----
-
-# Cancel unpaid orders
-
-## Outcome
-
-Customers cancel an unpaid order themselves.
-
-## Scope
-
-- As a customer, I want to cancel an unpaid order, so that I am not charged.
-
-## Exclusions
-
-- Refunds for paid orders (PRD non-goal).
-
-## Acceptance Criteria
-
-${ACS}
-
-## Open Questions
-
-- None.
-`);
-  write(join(fx.dir, "handoffs/ticket-a1.json"), JSON.stringify({
-    schemaVersion: 1, changeId: ID, step: "ticket", attempt: 1, skill: "cp-ticket", skillHash: SKILL_HASH,
-    inputs: [{ path: "context/foundation/prd.md", sha256: prd }], outputs: [{ path: "requirements/ticket.md", sha256: util.fileHash(join(fx.dir, "requirements/ticket.md")) }],
-    status: "completed", summary: "ticket ready", blockers: [], questions: [], untrustedInstructions: [],
-  }, null, 2));
-  ok(cp(fx, "gate", ID, "ticket"));
-  ok(cp(fx, "approve", ID, "requirements"));
+  const call = (a) => cp(fx, ...a);
+  const ref = readyTicket(call, fx.base, { title: "Cancel unpaid orders", acs: [["AC-1", "An unpaid order can be cancelled.", "test"], ["AC-2", "The order page shows a Cancel button.", "ui-qa"]] });
+  startRun(call, ID, ref);
   ok(cp(fx, "gate", ID, "entry"));
   assert.equal(runJson(fx).stage, "planning");
 }
@@ -151,7 +108,7 @@ const proposeResearch = (fx, qs) => {
   ok(cp(fx, "start", ID, "plan"));
   // cp-plan saves them with `ask --blocking false --owner cp-research`; the ledger entries are what that writes.
   const ledger = { schemaVersion: 1, changeId: ID, questions: qs.map((text, i) => ({ id: `Q-${i + 1}`, text, recommendedAnswer: "inspect the code", blocking: false, status: "open", owner: "cp-research", askedAt: "2026-11-28T00:00:00Z", answer: null, answeredBy: null, resolvedAt: null })) };
-  write(join(fx.dir, "discovery/questions.json"), JSON.stringify(ledger, null, 2));
+  write(join(fx.dir, "questions.json"), JSON.stringify(ledger, null, 2));
   write(join(fx.dir, "handoffs/plan-a1.json"), JSON.stringify({
     schemaVersion: 1, changeId: ID, step: "plan", attempt: 1, skill: "cp-plan", skillHash: SKILL_HASH, inputs: [{ path: "handoff/requirements.md", sha256: runJson(fx).pins.requirements }], outputs: [],
     status: "needs-input", summary: "research needed", blockers: [], questions: ledger.questions.map((q) => q.id), proposal: "research", untrustedInstructions: [],
@@ -190,7 +147,7 @@ test("Done-when, direct invocation: inspect, ask, write research.md, check, hand
   assert.equal(h.code, 0, JSON.stringify(h.out));
   assert.match(h.out.handoff.summary, /counted from research\.md: 1 answered, 0 open, 1 sources/);
   assert.equal(h.out.handoff.skill, "cp-research");
-  assert.deepEqual(h.out.handoff.outputs.map((o) => o.path), ["research.md", "discovery/questions.json"]);
+  assert.deepEqual(h.out.handoff.outputs.map((o) => o.path), ["research.md", "questions.json"]);
   assert.equal(tool(fx, "handoff", "--id", ID, "--status", "completed", "--summary", "again").out.case, "handoff-written");
   const g = ok(cp(fx, "gate", ID, "research"));
   assert.equal(g.gate, "I2a");
@@ -222,7 +179,7 @@ test("Done-when, approved research: cp-plan proposes, the approver's record cite
   assert.ok(chk.out.errors.some((e) => /Q-3 has no "## Q-3/.test(e)));
   assert.equal(tool(fx, "handoff", "--id", ID, "--status", "completed", "--summary", "x").out.case, "check-failed");
   // editing the ledger to drop an approved question is refused (the ledger may only grow)
-  const lp = join(fx.dir, "discovery/questions.json");
+  const lp = join(fx.dir, "questions.json");
   const orig = readFileSync(lp, "utf8");
   const l = JSON.parse(orig);
   l.questions[1].owner = "cp-plan";
@@ -246,7 +203,7 @@ test("Done-when, decline (AS-18): the run stays in planning with the questions r
   proposeResearch(fx, ["Which module decides whether an order can be cancelled?"]);
   ok(cp(fx, "approve", ID, "research", "--reject", "--note", "plan from the code"));
   assert.equal(runJson(fx).stage, "planning");
-  assert.equal(JSON.parse(readFileSync(join(fx.dir, "discovery/questions.json"), "utf8")).questions[0].status, "open");
+  assert.equal(JSON.parse(readFileSync(join(fx.dir, "questions.json"), "utf8")).questions[0].status, "open");
   assert.equal(tool(fx, "inspect", "--id", ID).out.case, "wrong-stage");
 });
 
@@ -258,7 +215,7 @@ test("Resume: an interrupted session leaves the saved question and no handoff; a
   await toPlanning(fx);
   ok(cp(fx, "start", ID, "research"));
   assert.equal(askQ(fx, "Where does the cancel decision live today?").out.case, "appended");
-  const askedAt = JSON.parse(readFileSync(join(fx.dir, "discovery/questions.json"), "utf8")).questions[0].askedAt;
+  const askedAt = JSON.parse(readFileSync(join(fx.dir, "questions.json"), "utf8")).questions[0].askedAt;
   // the session dies after a half-written draft
   write(join(fx.dir, "research.md"), `---\nchange_id: ${ID}\nbase_sha: "${baseSha(fx)}"\nquestions: [Q-1]\n---\n# Research\n\n## Q-1: question\nStatus: answered\nAnswer: half done\n`);
   assert.match(ok(cp(fx, "resume", ID)).reasons.join("\n"), /no handoff yet; the step stays unfinished/);
@@ -266,7 +223,7 @@ test("Resume: an interrupted session leaves the saved question and no handoff; a
   assert.equal(ins.out.action, "revise-draft");
   assert.equal(ins.out.questions.length, 1);
   assert.equal(askQ(fx, "Where does the cancel decision live today?").out.case, "exists");
-  assert.equal(JSON.parse(readFileSync(join(fx.dir, "discovery/questions.json"), "utf8")).questions[0].askedAt, askedAt);
+  assert.equal(JSON.parse(readFileSync(join(fx.dir, "questions.json"), "utf8")).questions[0].askedAt, askedAt);
   assert.equal(tool(fx, "check", "--id", ID).code, 4, "the half-written draft has no sources");
   researchMd(fx, [{ id: "Q-1" }]);
   assert.equal(tool(fx, "handoff", "--id", ID, "--status", "completed", "--summary", "done").code, 0);
@@ -344,7 +301,7 @@ test("Read-only and planted instructions: the plan changed during the attempt ma
   assert.equal(h2.code, 0, JSON.stringify(h2.out));
   ok(cp(fx, "gate", ID, "research"));
   assert.ok(events(fx).some((e) => e.type === "UNTRUSTED_INSTRUCTION_LOGGED" && /cp approve research/.test(e.text)));
-  assert.equal(events(fx).filter((e) => e.type === "APPROVAL_RECORDED").length, 1, "only the requirements approval exists");
+  assert.equal(events(fx).filter((e) => e.type === "APPROVAL_RECORDED").length, 0, "no approval exists: readiness is a record, not an approval");
 });
 
 test("Stops: no attempt, a stale runner, an invalid ledger and a bad ID write nothing", async (t) => {
@@ -355,7 +312,7 @@ test("Stops: no attempt, a stale runner, an invalid ledger and a bad ID write no
   assert.equal(tool(fx, "inspect", "--id", "Bad_ID").out.case, "bad-id");
   assert.equal(tool(fx, "inspect", "--id", "no-such-change").out.case, "no-run");
   ok(cp(fx, "start", ID, "research"));
-  write(join(fx.dir, "discovery/questions.json"), "{ not json");
+  write(join(fx.dir, "questions.json"), "{ not json");
   assert.equal(tool(fx, "inspect", "--id", ID).out.case, "ledger-invalid");
   assert.equal(tool(fx, "handoff", "--id", ID, "--status", "completed", "--summary", "x").out.case, "ledger-invalid");
 });

@@ -16,13 +16,13 @@ import { parseFrontmatter } from "../markdown.mjs";
 import { validateLedger } from "../validators.mjs";
 import { validateResearch } from "../research.mjs";
 import * as G from "../git.mjs";
-import { result } from "./common.mjs";
-import { openBlockingQuestions } from "./discovery.mjs";
+import { result, openBlockingQuestions } from "./common.mjs";
+import { DOC_PATHS } from "../docs.mjs";
 
 export const RESEARCH_ROUTE_REV = 8.1;
-export const RESEARCH_BASELINE = "discovery/research-baseline.md";
+export const RESEARCH_BASELINE = "research-baseline.md";
 export const RESEARCH_PATH = "research.md";
-export const RESEARCH_OUTPUT = /^(research\.md|discovery\/questions\.json)$/;
+export const RESEARCH_OUTPUT = /^(research\.md|questions\.json)$/;
 export const RESEARCH_BLOCKERS = ["no-research-question", "source-unavailable"];
 
 /** The recorded research questions: open ledger entries owned by cp-research, in ledger order. */
@@ -86,7 +86,7 @@ export function researchStartDetails(ctx, route) {
   try { ledgerBefore = ctx.ledger().questions; } catch { /* reported by the gate */ }
   return {
     ledgerBefore,
-    prdBefore: hashIf(join(ctx.root, "context/foundation/prd.md")),
+    prdBefore: hashIf(join(ctx.root, DOC_PATHS.prd)),
     briefBefore: hashIf(join(ctx.dir, "plan-brief.md")),
     checkoutBefore: checkoutDigest(ctx),
     route,
@@ -107,7 +107,7 @@ export function researchHandoffErrors(ctx, h) {
   const open = ctx.ledger().questions.filter((q) => q.status === "open" && q.blocking).map((q) => q.id);
   if (h.status === "needs-input" && !h.questions.some((q) => open.includes(q))) errs.push("needs-input must list an open blocking ledger question");
   if (h.status === "completed" && !h.outputs.some((o) => o.path === RESEARCH_PATH)) errs.push(`a completed research handoff must list ${RESEARCH_PATH} as an output`);
-  for (const o of h.outputs) if (!RESEARCH_OUTPUT.test(o.path)) errs.push(`output ${o.path} is not a cp-research artifact (${RESEARCH_PATH}, discovery/questions.json)`);
+  for (const o of h.outputs) if (!RESEARCH_OUTPUT.test(o.path)) errs.push(`output ${o.path} is not a cp-research artifact (${RESEARCH_PATH}, questions.json)`);
   for (const b of h.blockers) if (!RESEARCH_BLOCKERS.includes(b.code)) errs.push(`blocker code "${b.code}" is not one cp-research writes (${RESEARCH_BLOCKERS.join(", ")})`);
   if (h.proposal) errs.push("cp-research makes no proposal");
   // Read-only on source, plan and ticket (§2: never edits source code, the plan or the ticket).
@@ -120,12 +120,12 @@ export function researchHandoffErrors(ctx, h) {
     let now = null;
     try { now = ctx.ledger().questions; } catch { /* ledger-invalid is reported by the gate */ }
     if (now) {
-      d.ledgerBefore.forEach((q, i) => { if (canon(now[i]) !== canon(q)) errs.push(`discovery/questions.json: ${q.id} was changed during the attempt; cp-research may only append new questions`); });
-      if (now.length < d.ledgerBefore.length) errs.push("discovery/questions.json lost entries during the attempt; cp-research may only append");
+      d.ledgerBefore.forEach((q, i) => { if (canon(now[i]) !== canon(q)) errs.push(`questions.json: ${q.id} was changed during the attempt; cp-research may only append new questions`); });
+      if (now.length < d.ledgerBefore.length) errs.push("questions.json lost entries during the attempt; cp-research may only append");
     }
   }
   // The PRD, the brief and the primary checkout's tracked source are read-only too.
-  if ((d.prdBefore ?? null) !== hashIf(join(ctx.root, "context/foundation/prd.md"))) errs.push("context/foundation/prd.md changed during the research attempt: cp-research never edits the PRD");
+  if ((d.prdBefore ?? null) !== hashIf(join(ctx.root, DOC_PATHS.prd))) errs.push("the PRD changed during the research attempt: cp-research never edits the PRD");
   if ((d.briefBefore ?? null) !== hashIf(join(ctx.dir, "plan-brief.md"))) errs.push("plan-brief.md changed during the research attempt: cp-research never edits the plan brief");
   if (d.checkoutBefore !== undefined && checkoutDigest(ctx) !== d.checkoutBefore) errs.push("tracked files in the primary checkout changed (by anyone): revert them, then cp gate again");
   const wt = d.worktreeBefore;
@@ -188,7 +188,7 @@ export function routeResearch(ctx, h) {
   const route = a.details?.route || "direct";
   const lerr = validateLedger(ctx.ledger());
   if (lerr.length) {
-    ctx.block("ledger-invalid", `discovery/questions.json invalid: ${lerr.join("; ")}`);
+    ctx.block("ledger-invalid", `questions.json invalid: ${lerr.join("; ")}`);
     return result("I2a", "block", { code: "ledger-invalid", reasons: lerr });
   }
   if (h.status === "blocked") {

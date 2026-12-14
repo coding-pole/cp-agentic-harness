@@ -4,7 +4,7 @@ A handoff blocker is a code a skill writes in `handoffs/tech-stack-selector-a<n>
 
 | Code | When | Cleared by | Route at the gate |
 | --- | --- | --- | --- |
-| `prd-missing` | `context/foundation/prd.md` does not exist, or it is not the revision the requirements pinned (edited or replaced after approval) | A human restores the approved PRD, or re-runs cp-prd and re-approves | Run `blocked` in stage `entry`. `cp resume <id> --clear`, then `cp start <id> tech-stack` |
+| `prd-missing` | `context/product/prd.md` does not exist, or it is not the revision the requirements pinned (edited or replaced after approval) | A human restores the approved PRD, or the run takes a new snapshot of the PRD | Run `blocked` in stage `entry`. `cp resume <id> --clear`, then `cp start <id> tech-stack` |
 | `no-starter-fits` | The registry has no starter and the human named none, and the custom path cannot name a framework | The human names a framework (custom starter) or amends the PRD's constraints | Same |
 
 `needs-input` is a status: it needs an open blocking ledger question and gives `wait question-open` (owner approver). After `cp answer`, `cp start <id> tech-stack` resumes.
