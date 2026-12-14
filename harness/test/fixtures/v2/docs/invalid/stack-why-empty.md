@@ -24,4 +24,3 @@ TypeScript 5, Node 22, PostgreSQL 16.
 
 ## Alternatives Considered
 Go: rejected, the team knows TypeScript.
-

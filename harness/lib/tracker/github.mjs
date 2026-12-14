@@ -16,6 +16,26 @@ const ISSUE_URL = /\/issues\/([1-9][0-9]*)\s*$/;
 const LABEL = /^[A-Za-z0-9][A-Za-z0-9:._ -]{0,49}$/;
 const FIELDS = "number,title,body,state,stateReason,labels,milestone,url,updatedAt";
 
+/** Locate dependency lines in prose, keeping byte offsets for a body-only update. */
+function dependencyLines(body) {
+  const found = [];
+  let fence = null, offset = 0;
+  for (const raw of body.split("\n")) {
+    const line = raw.replace(/\r$/, "");
+    const marker = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
+    if (fence) {
+      if (marker && marker[1][0] === fence[0] && marker[1].length >= fence.length && !marker[2].trim()) fence = null;
+    } else if (marker) {
+      fence = marker[1];
+    } else {
+      const m = /^([ \t]*Depends on:)([ \t]*)(.*?)(\r?)$/i.exec(raw);
+      if (m) { m.index = offset; found.push(m); }
+    }
+    offset += raw.length + 1;
+  }
+  return found;
+}
+
 export class GithubTracker {
   kind = "github";
   statusDerived = false;
@@ -171,14 +191,82 @@ export class GithubTracker {
    * so the caller falls back to cp-meta; a missing line or `none` reads as no dependencies. Malformed entries are listed in `ignored`.
    */
   static readDepends(body) {
-    const text = String(body ?? "").replace(/```cp-meta[\s\S]*?```/g, "");
-    const m = /^[ \t]*Depends on:[ \t]*(.*)$/im.exec(text);
+    const [m] = dependencyLines(String(body ?? ""));
     if (!m) return { deps: [], ignored: [] };
-    const tokens = m[1].split(/[\s,]+/).filter(Boolean);
+    const tokens = m[3].split(/[\s,]+/).filter(Boolean);
     if (tokens.length === 1 && /^none$/i.test(tokens[0])) return { deps: [], ignored: [] };
     const deps = [], ignored = [];
     for (const tk of tokens) { const n = /^#([1-9][0-9]*)$/.exec(tk)?.[1]; if (n) { if (!deps.includes(n)) deps.push(n); } else ignored.push(tk.slice(0, 40)); }
     return deps.length || !ignored.length ? { deps, ignored } : { deps: null, ignored };
+  }
+
+  /**
+   * Add blocking dependencies to a body and change nothing else: the one `Depends on:` line gets the missing issue numbers appended
+   * (an existing entry, also a malformed one, stays as written; `none` is replaced), or the line is added in front when the body has
+   * none. The `dependencies:` list of the cp-meta mirror gets them too when it can be edited as a plain JSON list. Every other byte of
+   * the body, unknown headings and free Markdown included, is returned as it was.
+   *
+   * Ambiguous representations are not touched: more than one `Depends on:` line, or a line whose entries are not issue numbers (the
+   * reader cannot tell what it means). Then `ambiguous` says why and `body` is the input.
+   * Returns { body, added, ambiguous }.
+   */
+  static addDependsEdges(body, keys) {
+    const text = String(body ?? "");
+    const want = [...new Set((keys || []).map((d) => String(d).replace(/^#/, "")).filter((d) => NUMBER.test(d)))];
+    const lines = dependencyLines(text);
+    if (lines.length > 1) return { body: text, added: [], ambiguous: "the issue has more than one `Depends on:` line, so it is unclear which one holds the dependencies" };
+    const have = new Set();
+    let out, line = lines[0] ?? null;
+    if (line) {
+      const read = GithubTracker.readDepends(line[0]);
+      if (read.deps === null) return { body: text, added: [], ambiguous: `the \`Depends on:\` line lists ${read.ignored.join(", ") || "entries"} and no issue number, so the harness did not change it` };
+      read.deps.forEach((d) => have.add(d));
+    }
+    const add = want.filter((d) => !have.has(d));
+    if (!add.length) return { body: text, added: [], ambiguous: null };
+    const tags = add.map((d) => `#${d}`).join(", ");
+    if (line) {
+      const [whole, head, space, content, cr] = line;
+      const none = /^none$/i.test(content.trim());
+      const joined = none || !content.trim() ? tags : `${content.replace(/[\s,]+$/, "")}, ${tags}`;
+      out = text.slice(0, line.index) + `${head}${space || " "}${joined}${cr}` + text.slice(line.index + whole.length);
+    } else {
+      const eol = text.match(/\r?\n/)?.[0] ?? "\n";
+      out = `Depends on: ${tags}${eol}${eol}${text}`;
+    }
+    return { body: GithubTracker.mirrorMetaDependencies(out, add), added: add, ambiguous: null };
+  }
+
+  /** Add keys to the `dependencies:` list of the cp-meta block, only when there is one block with one JSON list of strings in it. */
+  static mirrorMetaDependencies(body, keys) {
+    const blocks = [...body.matchAll(/```cp-meta[\s\S]*?```/g)];
+    if (blocks.length !== 1) return body;
+    const [block] = blocks;
+    const found = [...block[0].matchAll(/^dependencies: (\[.*\])(\r?)$/gm)];
+    if (found.length !== 1) return body;
+    let list;
+    try { list = JSON.parse(found[0][1]); } catch { return body; }
+    if (!Array.isArray(list) || !list.every((d) => typeof d === "string")) return body;
+    const bare = new Set(list.map((d) => d.replace(/^#/, "")));
+    const next = [...list, ...keys.filter((k) => !bare.has(k))];
+    if (next.length === list.length) return body;
+    const at = block.index + found[0].index;
+    return body.slice(0, at) + `dependencies: ${JSON.stringify(next)}${found[0][2]}` + body.slice(at + found[0][0].length);
+  }
+
+  /**
+   * Add blocking edges to the ticket without rewriting anything else (the migration's repair, and its replay). Reads the latest body
+   * and edits only the dependency representation (addDependsEdges), so a retry never reapplies an older whole body, and a second call
+   * changes nothing. Title, labels, milestone, parent and every other part of the body stay. Returns { added, ambiguous }.
+   */
+  addDependencies(ref, keys) {
+    const n = this.number(ref);
+    const cur = this.view(n);
+    if (this.isEpic(cur)) throw reject("ticket-not-found", `#${cur.number} is an epic, not a ticket`);
+    const r = GithubTracker.addDependsEdges(cur.body, keys);
+    if (!r.added.length) return { added: [], ambiguous: r.ambiguous };
+    this.guarded(() => this.gh(["issue", "edit", n, "-R", this.repo, "--body-file=-"], { input: r.body }), () => this.view(n).body === r.body);
+    return { added: r.added, ambiguous: null };
   }
 
   /** The `Depends on:` line is what GitHub readers (and people editing the issue) see; cp-meta mirrors it. */

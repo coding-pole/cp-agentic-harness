@@ -16,6 +16,8 @@ allowed-tools:
 
 The repository has a PRD, a roadmap and maybe a tech stack file from the older harness, under `context/foundation/`. The new layout has a short product vision, a document per release with epics, non-functional requirements, tech documents and a backlog of tickets. You lead the move: you show what will happen, the user decides, the runner does the file work, and the user accepts the result document by document.
 
+This skill handles migration after v2 setup. Use the retirement flow below if an older run is still open.
+
 Contract: architecture §13 (migration). The section mapping is in `references/mapping.md`; read it before you present the plan.
 
 ## Runner

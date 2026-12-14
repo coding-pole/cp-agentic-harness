@@ -138,4 +138,3 @@ S04–S06 build every new skill on `runner.md` and `cp attempt` / `cp advance`. 
 - S04 to S06 skills should copy the "Runner" section wording of the S01 skills and keep the lint passing (`test/skill-text.test.mjs` lints every `skills/cp-*/SKILL.md`; add a new skill name to `NO_ATTEMPT` only if it never opens an attempt).
 - The lint allows a negated "never run `cp x`" and forbids the other `run|type|execute|paste … \`cp ` phrasings. Use "call" for the agent's own calls.
 - Any test that calls `cp publish` for a run without a PR needs the `publish` approval first (use `cp` from `helpers.mjs`, not `cpRaw`).
-

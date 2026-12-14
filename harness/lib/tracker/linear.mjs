@@ -249,6 +249,22 @@ export class LinearTracker {
     if (prune) for (const d of have) if (!want.includes(d)) this.cli(["issue", "relation", "delete", key, "blocked-by", d]);
   }
 
+  /**
+   * Add blocked-by relations without touching anything else (the migration's repair and its replay): the description, the title, the
+   * state and every relation that exists stay. A relation that is there is not added again, so a replay changes nothing.
+   * Returns { added, ambiguous }.
+   */
+  addDependencies(ref, keys) {
+    const key = this.key(ref);
+    const have = new Set(this.nativeDependencies(this.view(key)).deps || []);
+    const added = [];
+    for (const d of [...new Set((keys || []).map((k) => String(k).replace(/^#/, "")))]) {
+      if (!KEY.test(d) || d === key || have.has(d)) continue;
+      try { this.cli(["issue", "relation", "add", key, "blocked-by", d]); added.push(d); } catch (e) { if (!isNotFound(e)) throw e; }
+    }
+    return { added, ambiguous: null };
+  }
+
   updateTicket(ref, { title, body, sections, meta } = {}) {
     const key = this.key(ref);
     const cur = this.getTicket(ref);

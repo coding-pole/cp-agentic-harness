@@ -86,7 +86,8 @@ test("queue: final-head CI readies the first PR; a second ticket parks and resum
     ok(cp(fx, ["close", ID]));
     const afterMerge = readQueue(fx);
     assert.deepEqual(afterMerge.readyRuns, []);
-    assert.deepEqual(afterMerge.candidates.map(({ ref, state }) => [ref, state]), [[FIRST_REF, "merged"], [SECOND_REF, "active"]], "a merged ticket is not offered again");
+    // The files tracker now derives done for a merged run (its closed archive), so the ticket is no longer listed as ready at all.
+    assert.deepEqual(afterMerge.candidates.map(({ ref, state }) => [ref, state]), [[SECOND_REF, "active"]], "a merged ticket is not offered again");
     assert.deepEqual(afterMerge.proposed, []);
   } finally {
     fx.cleanup();

@@ -41,7 +41,10 @@ const USAGE = `usage: node setup.mjs <target-repo> [options]
   --skills-dir <dir>  also install the skills into this directory (relative to the repo)
   --link              symlink the skills to this checkout instead of copying (local development only)
   --force             replace a different vendored runner and changed cp-* skills
-  --list-agents       print the supported agents and their skills directories`;
+  --list-agents       print the supported agents and their skills directories
+
+Before upgrading from 0.5.x, finish or abandon open runs with the old runner.
+Use the same agent and custom skills directory options for the upgrade.`;
 
 function fail(msg) {
   process.stderr.write(`setup: ${msg}\n`);

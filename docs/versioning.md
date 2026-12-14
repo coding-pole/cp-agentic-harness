@@ -21,8 +21,8 @@ Treat changes that require users to modify scripts, configuration or existing ru
 
 ## Publish a release
 
-1. Update both version declarations, finish the `CHANGELOG.md` entry and run `npm test`.
-2. Commit the release to `main` and tag that commit with the matching `vMAJOR.MINOR.PATCH` tag. Push the tag and publish a GitHub Release from it. Leave published tags fixed and issue a new version for corrections.
+1. Update both version declarations and finish the `CHANGELOG.md` entry with the actual release date. On a clean checkout of the candidate, run `npm test`, check the diff and smoke-test setup and upgrade.
+2. Verify the approved merge on `main`. Repeat verification if the merge changed the tested tree. Tag the verified merge commit with the matching `vMAJOR.MINOR.PATCH` tag, push it, and confirm the remote tag resolves to that commit before publishing the GitHub Release. Leave published tags fixed and issue a new version for corrections.
 3. In the release notes, list user-facing changes and call out breaking changes, required migration steps and any limits on resuming existing runs. For a release that cannot resume an existing run, document how to finish it on its original revision or migrate it before upgrading.
 
 ## Install or upgrade to a specific version
@@ -41,13 +41,13 @@ From `0.6.0` on, a repository that already has the harness can also be upgraded 
 
 If the installed runner blocks because it mistakes an already-merged pull request for an unfinished attempt, it cannot repair itself. Ask your agent to use the trusted local harness checkout that contains the fix to upgrade this repository. The agent should preview the change from that checkout, show you the result and ask before applying it. This also works when the version number stays the same: if the runner content differs, the preview still reports an upgrade even with an empty changelog and no changed skills. The preview does not list individual runner files, so review the resulting files after the upgrade. The fixed runner still blocks on a genuine unfinished attempt, checks again under its project lock, discovers the installed agents' skill folders, and restores the previous runner and skills if installation fails. Your other uncommitted work remains in place; review the resulting files before deciding whether to commit them.
 
-Check `.cp/harness/VERSION.json` for the installed runner version, its content hash and where it came from. Each run records the version and hash it started with in `run.json`.
+Check `.cp/harness/VERSION.json` for the installed runner version, workflow, content hashes and source. An install of this release records `0.6.0` and `cp-workflow@2`. Each run records the version and hash it started with in `run.json`.
 
 ## Upgrade from 0.5.x
 
 1. **Finish the runs.** Every change started on `cp-workflow@1` must be finished or abandoned with the `0.5.x` runner that started it: merge or close its pull request, then close the change. The `0.6.0` runner refuses to resume such a run, and the migration refuses to start while one is open.
-2. **Upgrade.** Run the setup command from a `0.6.0` clone with `--force`, as above, and commit the updated files. Your documents and tickets are not touched.
-3. **Migrate.** Open your agent in the repository and say "migrate this repository to v2". `cp-migrate` shows what each old file becomes, asks for the release ID and kind, writes the new layout and leads you through accepting the documents. The old files move to `context/.v1-archive/`. Nothing is deleted.
+2. **Upgrade.** Run the setup command from a `0.6.0` clone with `--force` and your original agent and custom directory options, as above. The `0.5.x` install predates conversational upgrade. Setup has no preview or open-run check and can leave v1-only skills in the installed directories. Review those directories for obsolete skills before committing the upgrade.
+3. **Migrate.** Open your agent in the repository and say "migrate this repository to v2". `cp-migrate` shows what each old file becomes, asks for the release ID and kind, writes the new layout and leads you through accepting the documents. The old files move to `context/.v1-archive/`. If you already upgraded and cannot finish a remaining v1 run, the migration skill can retire it with your explicit approval and a reason. Its files and any pull request stay in place.
 4. **Connect a tracker** (optional): say "connect Linear" or "connect GitHub issues". Existing file tickets move to the tracker, and tickets whose content did not change stay ready.
 5. **Groom.** Draft tickets from the old roadmap need acceptance criteria before they can be built. Say "groom the first epic".
 

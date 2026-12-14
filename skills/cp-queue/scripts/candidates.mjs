@@ -2,9 +2,12 @@
 // Candidate discovery for cp-queue (read-only). Candidates come from the backlog through `cp ticket list --status ready`; every
 // ticket's blocking dependencies are followed (closure), the active runs are counted against `parallel.max_active_runs`, and a
 // set of independent tickets to start now is proposed. It never changes a ticket or a run.
+// Tickets are compared by identity, not by text: release planning writes a dependency as a bare tracker key (MVP-001, 42, ENG-12) while
+// a run records its ticket qualified (files:MVP-001, github:42), and a run that merged is found the way the runner finds it. Both come
+// from the vendored runner (.cp/harness/lib/refs.mjs and runs.mjs), so this script and the runner cannot disagree.
 // Usage: node candidates.mjs --root <primary repo> [--cp <path to cp.mjs>]
 import { existsSync, readFileSync, readdirSync, realpathSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { execFileSync } from "node:child_process";
 import { pathToFileURL } from "node:url";
 
@@ -26,34 +29,17 @@ function args(argv) {
 
 const safeJson = (p) => { try { return JSON.parse(readFileSync(p, "utf8")); } catch { return null; } };
 
-/** Every run folder of the project: { id, ref, stage, status, pr }. */
-export function collectRuns(root) {
+/** Every run folder of the project: { id, ref, stage, status, pr }. `closed(id, run)` leaves out a run that already ended (a merged mirror still says pr-checks). */
+export function collectRuns(root, closed = () => false) {
   const dir = join(root, "context/changes");
   if (!existsSync(dir)) return [];
   const runs = [];
   for (const name of readdirSync(dir)) {
     const run = safeJson(join(dir, name, "run.json"));
-    if (!run || typeof run.source?.ref !== "string") continue;
+    if (!run || typeof run.source?.ref !== "string" || closed(run.changeId ?? name, run)) continue;
     runs.push({ id: run.changeId ?? name, ref: run.source.ref, stage: run.stage ?? null, status: run.status ?? null, pr: run.pr ?? null });
   }
   return runs;
-}
-
-/** Ticket references whose run closed with a merged PR (archived runs and folders still in context/changes). */
-export function mergedRefs(root) {
-  const dirs = [];
-  let common = join(root, ".git");
-  try { common = execFileSync("git", ["rev-parse", "--path-format=absolute", "--git-common-dir"], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim(); } catch { /* keep the default */ }
-  for (const base of [join(common, "cp", "closed"), join(root, "context", "changes")]) if (existsSync(base)) for (const n of readdirSync(base)) dirs.push(join(base, n));
-  const out = new Set();
-  for (const d of dirs) {
-    const run = safeJson(join(d, "run.json"));
-    if (!run || typeof run.source?.ref !== "string" || !existsSync(join(d, "events.jsonl"))) continue;
-    for (const l of readFileSync(join(d, "events.jsonl"), "utf8").split("\n")) {
-      try { const e = JSON.parse(l); if (e.type === "CLOSED" && e.outcome === "merged") out.add(run.source.ref); } catch { /* a partial line */ }
-    }
-  }
-  return out;
 }
 
 /** Call the runner through argv only and parse the last JSON line. */
@@ -66,32 +52,35 @@ function callCp(cpPath, root, argv) {
 /**
  * Pure policy. `tickets` are the ready tickets in backlog order ({ ref, key, title, release, epic }); `info(ref)` returns
  * { status, dependencies } of any ticket, or null when it is unknown; `runs` are the project's runs; `max` is the parallel limit.
+ * `canon(ref)` is the canonical reference of a ticket (a bare key read in the tracker's namespace), `merged` the canonical references
+ * of the tickets whose run merged. Without `canon` references are compared as written.
  */
-export function evaluate({ tickets, info, runs, max, merged = new Set() }) {
+export function evaluate({ tickets, info, runs, max, merged = new Set(), canon = (ref) => ref }) {
   const active = runs.filter((r) => ACTIVE_STAGES.has(r.stage));
-  const open = (ref) => runs.find((r) => r.ref === ref && r.stage !== "closed") ?? null;
+  const open = (ref) => runs.find((r) => canon(r.ref) === canon(ref) && r.stage !== "closed") ?? null;
   const memo = new Map();
   const get = (ref) => {
-    if (!memo.has(ref)) { const i = info(ref); memo.set(ref, i && merged.has(ref) ? { ...i, status: "done" } : i); }
-    return memo.get(ref);
+    const key = canon(ref);
+    if (!memo.has(key)) { const i = info(key); memo.set(key, i && merged.has(key) ? { ...i, status: "done" } : i); }
+    return memo.get(key);
   };
   // Dependency closure: every ticket a ticket transitively waits for and that is not done.
   const closure = (ref) => {
-    const seen = new Set(), stack = [...(get(ref)?.dependencies ?? [])];
+    const seen = new Set(), stack = (get(ref)?.dependencies ?? []).map(canon);
     while (stack.length) {
       const d = stack.pop();
       if (seen.has(d)) continue;
       const i = get(d);
       if (i?.status === "done") continue;
       seen.add(d);
-      for (const n of i?.dependencies ?? []) stack.push(n);
+      for (const n of i?.dependencies ?? []) stack.push(canon(n));
     }
     return seen;
   };
   const candidates = tickets.map((t, i) => {
     const deps = (get(t.ref)?.dependencies ?? []).map((d) => {
-      const di = get(d), run = open(d);
-      return { ref: d, status: di?.status ?? "unknown", activeRun: run ? run.id : null };
+      const ref = canon(d), di = get(ref), run = open(ref);
+      return { ref, status: di?.status ?? "unknown", activeRun: run ? run.id : null };
     });
     const blockers = [];
     for (const d of deps) {
@@ -99,7 +88,7 @@ export function evaluate({ tickets, info, runs, max, merged = new Set() }) {
       blockers.push(d.activeRun ? `dependency ${d.ref} is in the active change ${d.activeRun}` : `dependency ${d.ref} is ${d.status}, not done`);
     }
     const own = open(t.ref);
-    const state = merged.has(t.ref) ? "merged" : own ? "active" : blockers.length ? "blocked" : "eligible";
+    const state = merged.has(canon(t.ref)) ? "merged" : own ? "active" : blockers.length ? "blocked" : "eligible";
     return { order: i + 1, ref: t.ref, key: t.key ?? null, title: t.title ?? null, release: t.release ?? null, epic: t.epic ?? null, state, dependencies: deps, blockers, ...(own ? { run: { id: own.id, stage: own.stage, status: own.status } } : {}), closure: [...closure(t.ref)] };
   });
   // The independent set: eligible tickets in backlog order, up to the free slots, none depending (through the closure) on another chosen one.
@@ -108,7 +97,7 @@ export function evaluate({ tickets, info, runs, max, merged = new Set() }) {
   for (const c of candidates) {
     if (chosen.length >= free) break;
     if (c.state !== "eligible") continue;
-    const related = chosen.some((o) => c.closure.includes(o.ref) || o.closure.includes(c.ref));
+    const related = chosen.some((o) => c.closure.includes(canon(o.ref)) || o.closure.includes(canon(c.ref)));
     if (!related) chosen.push(c);
   }
   return {
@@ -124,17 +113,25 @@ async function main() {
   const root = realpathSync(a.root);
   const cpPath = resolve(a.cp ?? join(root, ".cp/harness/bin/cp.mjs"));
   if (!existsSync(cpPath)) throw new Error(`the runner is missing: ${cpPath}`);
-  const trackerLib = join(root, ".cp/harness/lib/tracker/index.mjs");
-  let max = 1;
-  if (existsSync(trackerLib)) {
-    const lib = await import(pathToFileURL(trackerLib).href);
-    max = lib.loadProfileSettings(root).parallel.max_active_runs;
+  // The runner's own libraries decide what a reference and a merged run are (a skill never guesses it again).
+  const libDir = [join(root, ".cp/harness/lib"), join(dirname(cpPath), "..", "lib")].find((d) => existsSync(join(d, "refs.mjs")) && existsSync(join(d, "runs.mjs")));
+  const load = (name) => import(pathToFileURL(join(libDir, name)).href);
+  let refs = null, runsLib = null, max = 1, kind = "files";
+  if (libDir) {
+    refs = await load("refs.mjs");
+    runsLib = await load("runs.mjs");
+    const settings = (await load("tracker/index.mjs")).loadProfileSettings(root);
+    max = settings.parallel.max_active_runs;
+    kind = settings.tracker.kind;
   }
+  const canon = refs ? (ref) => refs.refId(String(ref), kind) : (ref) => ref;
   const listed = callCp(cpPath, root, ["ticket", "list", "--status", "ready"]);
   const tickets = (listed.tickets ?? []).filter((t) => REF.test(String(t.ref)));
   const infoCache = new Map();
   const info = (ref) => {
     if (!REF.test(String(ref))) return { status: "unknown", dependencies: [] };
+    // A dependency of another namespace than the tracker's cannot be asked about (the files tracker would answer by key alone).
+    if (refs && refs.qualifyRef(String(ref), kind)?.split(":")[0] !== refs.namespaceOf(kind)) return null;
     if (!infoCache.has(ref)) {
       try {
         const s = callCp(cpPath, root, ["ticket", "show", ref]);
@@ -143,8 +140,8 @@ async function main() {
     }
     return infoCache.get(ref);
   };
-  const runs = collectRuns(root);
-  const result = evaluate({ tickets, info, runs, max, merged: mergedRefs(root) });
+  const runs = collectRuns(root, runsLib ? (id, run) => runsLib.isClosedRun(root, id, run) : undefined);
+  const result = evaluate({ tickets, info, runs, max, merged: runsLib ? runsLib.mergedRefs(root) : new Set(), canon });
   const eligible = result.candidates.filter((c) => c.state === "eligible").length;
   process.stdout.write(JSON.stringify({
     schemaVersion: 2, mode: "backlog", readOnly: true, ...result,

@@ -15,7 +15,9 @@ import { validateProfileText, validateLedger } from "../validators.mjs";
 import { validate } from "../schema.mjs";
 import * as G from "../git.mjs";
 import { canonical, checkReady, contentHash, diffCanonical } from "../ticket.mjs";
-import { readRecord, readinessPaths, refKey, previousFrom } from "../readiness.mjs";
+import { readRecord, readinessPaths, previousFrom } from "../readiness.mjs";
+import { TICKET_REF, dependencyRef, namespaceOf, refId, refKey, sameRef } from "../refs.mjs";
+import { isClosedRun, mergedRefs, readJsonSafe } from "../runs.mjs";
 import { DOC_PATHS, resolveDocRef } from "../docs.mjs";
 import { getTracker, loadProfileSettings } from "../tracker/index.mjs";
 import { trackerDown } from "../tracker/exec.mjs";
@@ -26,8 +28,7 @@ import { result, loadProfile, PROFILE_PATH, resolveWorktreeRoot, openBlockingQue
 import { model, readyOne } from "./ticket.mjs";
 
 export const PRD_PATH = DOC_PATHS.prd;
-/** A ticket reference as the run records it (run.schema.json ticketRef). */
-export const TICKET_REF = /^(files|github|linear):(#?[1-9][0-9]*|[A-Z][A-Z0-9]*-[0-9]+)$/;
+export { TICKET_REF, isClosedRun };
 const LIGHT_KINDS = ["tweak", "rename", "ui", "test"];
 
 /** Control characters: C0, DEL, NEL, line and paragraph separators, and Unicode format characters. */
@@ -38,7 +39,6 @@ export function sanitizeTitle(raw, fallback) {
   return t || fallback;
 }
 
-const readJsonSafe = (f) => { try { return JSON.parse(readText(f)); } catch { return null; } };
 const sha = (p) => fileHash(p);
 
 // ---------------------------------------------------------------- tracker access
@@ -84,53 +84,19 @@ const ACTIVE_STAGES = new Set(["intake", "requirements-approval", "entry", "plan
 export const isActiveRun = (run) => ACTIVE_STAGES.has(run?.stage);
 
 /**
- * Has this run already ended although its mirror says otherwise? A merged PR leaves `context/changes/<id>/run.json` on the base
- * branch at stage `pr-checks` for good, and `cp close` only moves the canonical copy away. Two signals, no file format changes:
- *  1. the closed record `<git-common-dir>/cp/closed/<id>-<ms>/` (the archive `cp close` writes) for the same ticket and PR;
- *  2. the folder is tracked in the primary checkout while it is on the run's base branch and the run's worktree and local branch are both gone. A live run's canonical copy is never
- *     committed there (only its branch carries the mirror), so a tracked folder is a merged mirror. This is the fresh-clone
- *     outcome: with no local record, a mirror that arrived through the base branch counts as merged and never blocks.
- */
-export function isClosedRun(root, id, run, { requireMergedV2Archive = false } = {}) {
-  try {
-    const archive = join(G.commonDir(root), "cp", "closed");
-    if (existsSync(archive)) {
-      for (const n of readdirSync(archive)) {
-        if (!n.startsWith(`${id}-`) || !/^\d+$/.test(n.slice(id.length + 1))) continue;
-        const a = readJsonSafe(join(archive, n, "run.json"));
-        if (requireMergedV2Archive) {
-          const prNumber = run?.pr?.number;
-          const isV2PrRun = run?.schemaVersion === 2 && run?.workflowVersion === "cp-workflow@2" && run?.changeId === id
-            && run?.source?.kind === "ticket" && TICKET_REF.test(run?.source?.ref ?? "") && Number.isInteger(prNumber) && prNumber > 0;
-          if (!isV2PrRun || a?.schemaVersion !== 2 || a?.workflowVersion !== "cp-workflow@2" || a?.changeId !== id || a?.stage !== "closed" || a?.status !== "closed"
-            || a?.source?.kind !== "ticket" || a?.source?.ref !== run.source.ref || a?.pr?.number !== prNumber) continue;
-          let events;
-          try { events = readText(join(archive, n, "events.jsonl")).split(/\r?\n/); } catch { continue; }
-          if (events.some((line) => {
-            try { const event = JSON.parse(line); return event.type === "CLOSED" && event.outcome === "merged" && event.pr === prNumber; } catch { return false; }
-          })) return true;
-        } else if (a?.source?.ref === run?.source?.ref && (a?.pr?.number ?? null) === (run?.pr?.number ?? null)) return true;
-      }
-    }
-    if (requireMergedV2Archive) return false;
-    const base = run?.repository?.baseBranch;
-    if (base && run?.stage === "pr-checks" && typeof run.worktree?.path === "string" && !existsSync(run.worktree.path) && !G.revParse(root, `refs/heads/${run.worktree.branch}`) && G.git(root, ["rev-parse", "--abbrev-ref", "HEAD"], { allowFail: true }) === base
-      && G.git(root, ["ls-files", "--", `context/changes/${id}/run.json`], { allowFail: true })) return true;
-  } catch { /* an unreadable record leaves the run as it is */ }
-  return false;
-}
-
-/**
  * A run may start when no blocking dependency of its ticket is in a run that has not closed (`dependency-active`) and fewer
  * than `parallel.max_active_runs` runs are active (`parallel-limit`). A dependency that is neither done nor in a run is not a
  * refusal here: the intake gate waits for it (`dependency-unmet`).
  */
 export function assertEligible(root, runs, ref, view, settings) {
-  const deps = new Set((view.meta?.dependencies || []).map(String));
+  // Release planning writes the dependencies as bare tracker keys; a run records its ticket qualified. Both are compared by identity,
+  // a bare key being read in the namespace of the tracker the profile names.
+  const kind = namespaceOf(settings?.tracker?.kind ?? "files");
+  const deps = new Set((view.meta?.dependencies || []).map((d) => refId(String(d), kind)));
   runs = runs.filter((x) => !isClosedRun(root, x.id, x.run));
   for (const { id, run } of runs) {
     const dep = run.source?.ref;
-    if (dep && deps.has(dep) && run.stage !== "closed") {
+    if (dep && deps.has(refId(dep)) && run.stage !== "closed") {
       throw reject("dependency-active", `ticket ${ref} depends on ${dep}, which is in the active change ${id} (stage ${run.stage})`, {
         say: `${ref} depends on ${dep}, and ${dep} is still being worked on in the change ${id}. Tickets that depend on each other do not run in parallel; start ${ref} after ${dep} is merged.`,
         fix: `Finish and merge the change ${id} first, or start another ticket.`,
@@ -171,13 +137,13 @@ export function cmdNew(root, opts) {
     ctx.load();
     const r = ctx.run;
     // Resume resolves the same ID instead of failing on a collision.
-    if (r.repository.id !== repoId || r.source.ref !== ref) throw reject("id-collision", `change "${id}" already exists for ${r.source.ref} in ${r.repository.id}`, { say: "A change with that name already exists for another ticket." });
+    if (r.repository.id !== repoId || !sameRef(r.source.ref, ref)) throw reject("id-collision", `change "${id}" already exists for ${r.source.ref} in ${r.repository.id}`, { say: "A change with that name already exists for another ticket." });
     ctx.event("RUN_RESOLVED", { source: r.source });
     return { ...result("new", "pass", { code: "resolved", reasons: [`resolved existing run at stage ${r.stage}`], next: "advance" }), changeId: id };
   }
   // One open run per ticket, and the parallel rules (architecture §10, R-20).
   const runs = allRuns(root);
-  const other = runs.find((x) => x.run.source?.ref === ref && x.run.stage !== "closed" && !isClosedRun(root, x.id, x.run));
+  const other = runs.find((x) => sameRef(x.run.source?.ref, ref) && x.run.stage !== "closed" && !isClosedRun(root, x.id, x.run));
   if (other) throw reject("ticket-active", `ticket ${ref} is already being worked on in change ${other.id} (stage ${other.run.stage})`, { say: `That ticket is already being worked on in the change ${other.id}. Continue that one instead.`, fix: "Continue the open change for this ticket, or close it first." });
   assertEligible(root, runs, ref, view, settings);
 
@@ -266,38 +232,31 @@ function trackerWait(ctx, message, { auth = false, say = null } = {}) {
 }
 
 /**
- * The ticket references whose run closed with a merged PR: archived runs under `<git-common-dir>/cp/closed/` and folders that
- * remain in `context/changes/`. The files tracker derives a ticket's status from runs in `context/changes/` only, and `cp close`
- * archives the folder, so a merged ticket is `done` there only through this record (S08 work breakdown 2).
+ * The ticket references whose run closed with a merged PR, as canonical references (see runs.mjs mergedRefs): archived runs, folders
+ * in `context/changes/` and merged mirrors. The files tracker derives the same fact for its own status.
  */
-export function mergedTickets(root) {
-  const out = new Set();
-  const dirs = [];
-  const archive = join(G.commonDir(root), "cp", "closed");
-  for (const base of [archive, join(root, "context", "changes")]) if (existsSync(base)) for (const n of readdirSync(base)) dirs.push(join(base, n));
-  for (const d of dirs) {
-    const run = readJsonSafe(join(d, "run.json"));
-    if (!run || typeof run.source?.ref !== "string") continue;
-    const evs = existsSync(join(d, "events.jsonl")) ? readText(join(d, "events.jsonl")).split("\n") : [];
-    if (evs.some((l) => { try { const e = JSON.parse(l); return e.type === "CLOSED" && e.outcome === "merged"; } catch { return false; } })) out.add(run.source.ref);
-  }
-  return out;
-}
+export const mergedTickets = mergedRefs;
 
+/**
+ * The status of a blocking dependency as the tracker holds it, or null when it is unknown. `dep` is what the ticket lists: a bare
+ * key or a qualified reference. A reference of another namespace than the tracker's cannot be asked about and stays unknown.
+ */
 function dependencyStatus(tracker, dep, merged = null) {
+  const ref = dependencyRef(tracker, dep);
+  if (!ref) return null;
   let status;
-  try { status = tracker.getTicket(dep).status; } catch (e) {
+  try { status = tracker.getTicket(ref).status; } catch (e) {
     if (trackerDown(e)) throw e;
     return null;
   }
-  return status !== "done" && merged?.has(dep) ? "done" : status;
+  return status !== "done" && merged?.has(refId(ref)) ? "done" : status;
 }
 
 /** Is the ticket in the tracker ready? Returns { st, c, rec, t } where st is ready | not-ready | changed | no-record. */
 function evaluate(ctx, tracker, t) {
   const root = ctx.root;
   const rec = readRecord(root, t.ref);
-  const c = checkReady(t, { root, ticketExists: (d) => tracker.hasTicket(d), previous: previousFrom(rec) });
+  const c = checkReady(t, { root, ticketExists: (d) => { const r = dependencyRef(tracker, d); return r ? tracker.hasTicket(r) : false; }, previous: previousFrom(rec) });
   const now = contentHash(t);
   if (!c.ok) return { st: "not-ready", c, rec, now };
   if (!rec) return { st: "no-record", c, rec, now };

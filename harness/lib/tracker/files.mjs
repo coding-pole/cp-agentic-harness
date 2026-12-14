@@ -5,7 +5,9 @@ import { join } from "node:path";
 import { CpError, atomicWrite, atomicWriteJson, reject } from "../util.mjs";
 import { DOC_PATHS, parseRelease } from "../docs.mjs";
 import { parseTicket, renderTicket, normMeta, SECTION_KEYS } from "../ticket.mjs";
-import { readinessState, refKey } from "../readiness.mjs";
+import { readinessState } from "../readiness.mjs";
+import { refId, refKey } from "../refs.mjs";
+import { mergedRefs } from "../runs.mjs";
 
 export const RELEASE_ID = /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/; // schemas/ticket-v2.schema.json definitions.releaseId
 export const CLIENT_ID = /^[A-Za-z0-9_][A-Za-z0-9._:-]{0,127}$/;
@@ -85,21 +87,34 @@ export class FilesTracker {
     const dir = join(this.root, "context/changes");
     const out = [];
     if (!existsSync(dir)) return out;
+    const id = refId(ref);
     for (const c of readdirSync(dir)) {
       const p = join(dir, c, "run.json");
       if (!existsSync(p)) continue;
-      try { const r = JSON.parse(readFileSync(p, "utf8")); if (r?.source?.ref === ref) out.push(r); } catch { /* unreadable run: ignore */ }
+      try { const r = JSON.parse(readFileSync(p, "utf8")); if (typeof r?.source?.ref === "string" && refId(r.source.ref) === id) out.push(r); } catch { /* unreadable run: ignore */ }
     }
     return out;
   }
 
-  derivedStatus(t) {
+  /** The tickets (canonical references) whose run closed with a merged PR: the closed archive or, in a fresh clone, the merged mirror. See runs.mjs. */
+  mergedRefs() { return mergedRefs(this.root); }
+
+  /**
+   * `merged` (optional) is mergedRefs(), so a listing reads the runs once. A ticket whose run merged is done even when the canonical
+   * copy of the run was archived or never existed here (a fresh clone has only the mirror); an abandoned or unmerged run is not done
+   * and the ticket goes back to ready. A run that is still open decides first.
+   */
+  derivedStatus(t, merged = null) {
     if (t.cancelled) return "cancelled";
+    let done = false;
     for (const r of this.runs(t.ref)) {
-      if (r.stage === "closed") { if (r.status === "done") return "done"; continue; } // abandoned: back to ready
+      if (r.stage === "closed") { if (r.status === "done") done = true; continue; }
+      if (r.stage === "pr-checks" && merged === null) merged = this.mergedRefs(); // a mirror at pr-checks is in review only until it is known to be merged
+      if (r.stage === "pr-checks" && merged.has(refId(t.ref))) { done = true; continue; }
       if (["pr-checks", "ready-for-human-approval"].includes(r.stage)) return "in-review";
       if (!["intake", "requirements-approval"].includes(r.stage)) return "in-progress";
     }
+    if (done || (merged ?? this.mergedRefs()).has(refId(t.ref))) return "done";
     return readinessState(this.root, t).state === "ready" ? "ready" : "draft";
   }
 
@@ -111,9 +126,10 @@ export class FilesTracker {
   getTicket(ref) { return this.toTicket(this.load(ref)); }
 
   listTickets({ release, epic, status } = {}) {
+    const merged = this.mergedRefs();
     return this.files().filter((f) => !release || f.release === release).map((f) => this.load(this.ref(f.id)))
       .filter((t) => !epic || t.meta.epic === epic)
-      .map((t) => ({ ref: t.ref, key: t.id, title: t.title, release: t.release, epic: t.meta.epic, status: this.derivedStatus(t) }))
+      .map((t) => ({ ref: t.ref, key: t.id, title: t.title, release: t.release, epic: t.meta.epic, status: this.derivedStatus(t, merged) }))
       .filter((t) => !status || t.status === status);
   }
 

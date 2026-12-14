@@ -16,6 +16,7 @@ import { validateProfileText } from "../validators.mjs";
 import { validate } from "../schema.mjs";
 import { getTracker, loadProfileSettings } from "../tracker/index.mjs";
 import { trackerDown } from "../tracker/exec.mjs";
+import { refId } from "../refs.mjs";
 import { gateIntake, isClosedRun, gateEntry, needsRetire, reopenIntake } from "./intake.mjs";
 import { STEPS, cmdStart, cmdGateSkill, ticketEditedSinceApproval } from "./steps.mjs";
 import { cmdVerify, cmdPublish, cmdCi, cmdReady, cmdQaEnv, acceptedReviewEvents, acceptedQaEvents } from "./pr.mjs";
@@ -401,8 +402,8 @@ export function cmdNextProject(root) {
     return { action: { kind: "skill", say: `Planning of the ${p.release} release is in progress (stage ${p.stage}). Continue it.${alsoRuns}`, skill: "cp-product", step: "plan", mode: "continue", fresh: false } };
   }
   // A ticket a run already works on is not offered again.
-  const taken = new Set(runs.map((c) => c.run.source?.ref));
-  tickets = tickets.filter((t) => !taken.has(t.ref));
+  const taken = new Set(runs.map((c) => refId(String(c.run.source?.ref))));
+  tickets = tickets.filter((t) => !taken.has(refId(t.ref)));
   const ready = tickets.filter((t) => t.status === "ready");
   if (ready.length) {
     const names = ready.slice(0, 5).map((t) => t.key).join(", ");

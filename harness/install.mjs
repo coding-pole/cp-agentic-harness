@@ -8,7 +8,7 @@ import { join, dirname, resolve, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { execFileSync } from "node:child_process";
 import { atomicWriteJson, nowIso } from "./lib/util.mjs";
-import { runnerHash, uiHash as computeUiHash, RUNNER_VERSION } from "./lib/state.mjs";
+import { runnerHash, uiHash as computeUiHash, RUNNER_VERSION, WORKFLOW } from "./lib/state.mjs";
 
 const SRC = dirname(fileURLToPath(import.meta.url));
 const args = process.argv.slice(2);
@@ -48,7 +48,9 @@ const guardNote = agentGuard ? "\n  --agent-guard is retired and ignored: the ag
 if (existsSync(versionFile)) {
   const cur = JSON.parse(readFileSync(versionFile, "utf8"));
   if (cur.hash === hash && cur.uiHash === uiHash) {
-    if (JSON.stringify(cur.source ?? null) !== JSON.stringify(source)) atomicWriteJson(versionFile, { ...cur, source });
+    if (cur.version !== RUNNER_VERSION || cur.workflow !== WORKFLOW || JSON.stringify(cur.source ?? null) !== JSON.stringify(source)) {
+      atomicWriteJson(versionFile, { ...cur, version: RUNNER_VERSION, workflow: WORKFLOW, source });
+    }
     process.stdout.write(`cp ${RUNNER_VERSION} already installed at ${dest} (${hash.slice(7, 19)})${guardNote}\n`);
     process.exit(0);
   }
@@ -58,7 +60,7 @@ rmSync(dest, { recursive: true, force: true });
 mkdirSync(dest, { recursive: true });
 for (const sub of ["bin", "lib", "schemas", "templates"]) cpSync(join(SRC, sub), join(dest, sub), { recursive: true });
 cpSync(join(SRC, "ui"), join(dest, "ui"), { recursive: true, filter: (p) => !relative(join(SRC, "ui"), p).split(sep).includes("test") });
-atomicWriteJson(versionFile, { version: RUNNER_VERSION, hash, uiHash, installedAt: nowIso(), workflow: "cp-workflow@1", source });
+atomicWriteJson(versionFile, { version: RUNNER_VERSION, hash, uiHash, installedAt: nowIso(), workflow: WORKFLOW, source });
 const profile = join(top, ".cp", "repository-profile.yaml");
 let profileNote = "";
 if (!existsSync(profile)) {

@@ -13,6 +13,7 @@ import { readRecord, readinessState } from "../../lib/readiness.mjs";
 import { FilesTracker } from "../../lib/tracker/files.mjs";
 import { loadProfileSettings } from "../../lib/tracker/index.mjs";
 import { TICKET_REF, assertEligible, isActiveRun, isClosedRun, mergedTickets } from "../../lib/commands/intake.mjs";
+import { qualifyRef, refId } from "../../lib/refs.mjs";
 import { validate as validateSchema } from "../../lib/schema.mjs";
 
 const CHANGES = "context/changes";
@@ -182,9 +183,11 @@ async function readEvents(root, rec, diagnostics = []) {
     return events;
   } catch (e) { diagnostics.push(`${rec.id}: could not read events.jsonl (${e.message})`); return []; }
 }
-function edgeFor(dep, lookup) {
+// A dependency is listed as the planning wrote it (a bare tracker key) or qualified; a run is found by either (refs.mjs).
+const lookupDep = (lookup, ref, trackerKind) => lookup.get(ref) ?? lookup.get(refId(ref, trackerKind));
+function edgeFor(dep, lookup, trackerKind = null) {
   const ref = String(dep?.ref ?? "(unresolved reference)");
-  const match = lookup.get(ref);
+  const match = lookupDep(lookup, ref, trackerKind);
   const kind = dep?.kind ?? "blocks";
   const evidence = nullable(dep?.evidence) ?? (match?.merged ? "Runner recorded a merged close" : null);
   const status = match?.merged || (dep?.satisfied === true && evidence) ? "satisfied"
@@ -201,7 +204,7 @@ function lookupRuns(records) {
     const source = record.source;
     const keys = [record.id, `change:${record.id}`];
     if (source?.kind && typeof source.ref === "string") {
-      keys.push(identity(source.kind, source.ref), source.ref);
+      keys.push(identity(source.kind, source.ref), source.ref, refId(source.ref));
     }
     for (const key of keys) {
       const other = map.get(key);
@@ -431,16 +434,16 @@ function parseCheckpoint(events, run) {
   const commit = [...events].reverse().find(e => e.type === "COMMIT_COMPLETED" && e.kind === "checkpoint" && typeof e.sha === "string");
   return commit?.sha ?? run?.worktree?.lastCheckpoint ?? null;
 }
-function downstreamFor(rec, all, lookup) {
+function downstreamFor(rec, all, lookup, trackerKind = null) {
   const out = [];
   const sourceKeys = new Set([`change:${rec.id}`, rec.source?.kind && `${rec.source.kind}:${rec.source.ref}`].filter(Boolean));
   for (const candidate of all) {
     if (candidate.id === rec.id) continue;
     const deps = candidate._dependencies ?? [];
     for (const dep of deps) {
-      const resolved = lookup.get(String(dep?.ref))?.id;
+      const resolved = lookupDep(lookup, String(dep?.ref), trackerKind)?.id;
       if (resolved === rec.id || sourceKeys.has(String(dep?.ref))) {
-        out.push({ ...edgeFor(dep, lookup), label: candidate.source?.ref ?? candidate.id, changeId: candidate.id });
+        out.push({ ...edgeFor(dep, lookup, trackerKind), label: candidate.source?.ref ?? candidate.id, changeId: candidate.id });
       }
     }
   }
@@ -480,12 +483,13 @@ export async function readChange(rootArg, id) {
   }
   const lookup = lookupRuns(all);
   const events = rec._events;
-  const prerequisites = rec._dependencies.map(dep => edgeFor(dep, lookup));
+  const trackerKind = loadProfileSettings(root).tracker.kind;
+  const prerequisites = rec._dependencies.map(dep => edgeFor(dep, lookup, trackerKind));
   const evidence = await acceptance(root, rec, rec._requirements, localDiagnostics);
   const attempts = attemptsFrom(events, rec.run);
   const decision = await decisionFor(root, rec);
   return { ...summary(rec), decision, outcome: rec._requirements ? section(rec._requirements.source, "Outcome").trim() : null,
-    prerequisites, dependents: downstreamFor(rec, all, lookup), ...evidence, attempts,
+    prerequisites, dependents: downstreamFor(rec, all, lookup, trackerKind), ...evidence, attempts,
     checkpoint: parseCheckpoint(events, rec.run),
     worktreeId: rec.worktreePath ? makeWorktreeId(rec.worktreePath) : null,
     runPath: rec.runPath, worktreePath: rec.worktreePath, worktreeBranch: rec.worktreeBranch,
@@ -601,8 +605,8 @@ async function fileTickets(root, tracker, merged, diagnostics) {
         const parsed = parseTicketV2(await text(root, path));
         if (parsed.errors.length) diagnostics.push(`${key}: ${parsed.errors.join("; ")}`);
         const ticket = { ...parsed, id: key, release, ref: `files:${key}` };
-        let status = tracker.derivedStatus(ticket);
-        if (merged.has(ticket.ref) && status !== "cancelled") status = "done";
+        let status = tracker.derivedStatus(ticket, merged);
+        if (merged.has(refId(ticket.ref)) && status !== "cancelled") status = "done";
         const readiness = readinessState(root, ticket);
         out.push({
           ref: ticket.ref, key, title: ticket.title || key, release, epic: ticket.meta.epic ?? null, status,
@@ -645,7 +649,7 @@ function eligibilityOf(root, runs, ticket, settings) {
   if (ticket.status !== "ready") return { eligible: false, code: "not-ready", reasons: [`The ticket is ${String(ticket.status).replaceAll("-", " ")}, not ready.`] };
   if (ticket.blocked) return { eligible: false, code: "dependency-unmet", reasons: [`Waiting for ${ticket.blockedBy.join(", ")} to be done.`] };
   try {
-    assertEligible(root, runs, ticket.ref, { meta: { dependencies: ticket.dependencies } }, settings);
+    assertEligible(root, runs, ticket.ref, { meta: { dependencies: ticket.dependencies.map(dep => dep.ref) } }, settings);
     return { eligible: true, code: null, reasons: [] };
   } catch (e) {
     if (!e?.code) throw e;
@@ -670,12 +674,13 @@ export async function loadBacklog(rootArg) {
   const { records, diagnostics: runDiagnostics } = await loadRuns(root);
   diagnostics.push(...runDiagnostics);
   const live = records.filter(rec => rec.run && !rec.archived).map(rec => ({ id: rec.id, run: rec.run }));
-  const statusOf = new Map(tickets.map(t => [t.ref, t.status]));
-  for (const ref of merged) if (statusOf.has(ref) && statusOf.get(ref) !== "cancelled") statusOf.set(ref, "done");
+  const statusOf = new Map(tickets.map(t => [refId(t.ref), t.status]));
+  for (const id of merged) if (statusOf.has(id) && statusOf.get(id) !== "cancelled") statusOf.set(id, "done");
   const entries = tickets.map(ticket => {
-    const dependencies = ticket.dependencies.map(ref => ({ ref, status: statusOf.get(ref) ?? "unknown" }));
+    // A ticket lists its dependencies as the planning wrote them (bare keys); the backlog shows and looks them up by their reference.
+    const dependencies = ticket.dependencies.map(dep => { const ref = qualifyRef(dep, kind) ?? dep; return { ref, status: statusOf.get(refId(ref)) ?? "unknown" }; });
     const blockedBy = dependencies.filter(dep => dep.status !== "done").map(dep => dep.ref);
-    const runs = records.filter(rec => rec.source?.ref === ticket.ref).map(rec => ({
+    const runs = records.filter(rec => typeof rec.source?.ref === "string" && refId(rec.source.ref) === refId(ticket.ref)).map(rec => ({
       changeId: rec.id, stage: rec.run?.stage ?? null, status: rec.run?.status ?? null, archived: rec.archived,
     }));
     const run = chooseRun(runs.map(r => ({ ...r, merged: false }))) ?? null;

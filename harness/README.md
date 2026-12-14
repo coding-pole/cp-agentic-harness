@@ -4,15 +4,15 @@
 
 `cp` enforces `cp-workflow@2` from [Shared Contracts](../docs/contracts.md). It owns run state, attempt and budget counters, guard results, checkpoint and context commits, the local full check, push and draft PR, CI collection, approval records, and the frozen requirements snapshot. It never judges quality and never merges. Section references such as §7.1 and guard IDs such as D1 or I5 point to [Shared Contracts](../docs/contracts.md).
 
-It is plain Node ESM (Node ≥ 20) with no dependencies. Each target repository gets its own vendored copy:
+It is plain Node ESM (Node ≥ 20) with no dependencies. Use `setup.mjs` to install the runner and skills together. Finish or abandon open v1 runs with their original runner before upgrading from `0.5.x`. See [the upgrade guide](../docs/versioning.md#upgrade-from-05x).
 
 ```sh
-node harness/install.mjs /path/to/repo                   # copies bin, lib, schemas, templates → .cp/harness/
+node setup.mjs /path/to/repo --agent claude,codex
 cd /path/to/repo                                         # always the primary checkout
 node .cp/harness/bin/cp.mjs status <change-id>           # optional: alias cpr='node .cp/harness/bin/cp.mjs'
 ```
 
-`.cp/**` is a protected path, so the operator reviews and commits the vendored copy and skills can never change it. `install.mjs` also writes `.cp/repository-profile.yaml` from the template when the file is missing. Each run records the runner's content hash in `run.json`.
+`.cp/**` is a protected path, so the operator reviews and commits the vendored copy and skills can never change it. The runner-only installer, `harness/install.mjs`, writes `.cp/repository-profile.yaml` from the template when the file is missing. Its `.cp/harness/VERSION.json` records the release version, workflow, content hashes and source. Each run records the runner's content hash in `run.json`.
 
 ## Layout
 

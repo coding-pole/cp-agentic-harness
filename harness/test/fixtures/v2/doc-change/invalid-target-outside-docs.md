@@ -12,4 +12,3 @@ reason: "Cancel needs a refund epic"
 level_justification: "Scope of a whole epic, not one ticket"
 status: proposed
 ---
-

@@ -94,7 +94,7 @@ Existing v1 repositories can move to v2 in a conversation. The repository's docs
 
 ## Completion record
 
-**Phases A (build), B (pilots) and C (final check) are done. Only the tag `v0.6.0` is pending: it waits for the maintainer's go-ahead (stage brief: "Ask me before tagging or pushing anything").** The final check was run by the orchestrator on 2026-12-13 on commit `8d1ffd2`; the results are in the Final check table of [pilots.md](../pilots.md#final-check-phase-c).
+Phases A (build), B (pilots) and C (pilot verification) used commit `8d1ffd2` for the December 13 checks below. See [the pilot record](../pilots.md#final-check-phase-c) for the release candidate verification after review.
 
 **Proof (final, per AC)**
 
@@ -108,7 +108,7 @@ Existing v1 repositories can move to v2 in a conversation. The repository's docs
 
 **Commits (phases B and C):** `fe6ff2d` (P-v2-1 report), `ee275d5` (P-v2-2 log), `9545039` (P-v2-2 report), `2c3313a` (P-v2-2 fixes: retire stuck v1 runs, define epics in migration), `8d1ffd2` (pilot defects recorded as known limitations). P-v2-1 fixes: `5366162` (closed-runs), `4bbfd71` (upgrade gate).
 
-**For the maintainer:** create and push the tag `v0.6.0` on the release commit, then mark the tag row of the Final check table in pilots.md. Open known limitations are tracked as GitHub issues #1 to #16 in `coding-pole/cp-agentic-harness`.
+The tag waits for the maintainer's go-ahead. Record the verified commit and remote tag in [the release evidence](../pilots.md#final-check-phase-c). Open known limitations are listed in the [changelog](../../../CHANGELOG.md#known-limitations).
 
 **Proof (phase A)**
 

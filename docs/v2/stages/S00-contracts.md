@@ -133,4 +133,3 @@ Any runner or skill behaviour change.
 - **S04:** the planning question ledger `questions.json` (IDs `PQ-n`, v1 ledger shape) has no schema yet. S04 may add one.
 - **S06:** `run-v2.schema.json` and the transition table. The v1 `approval.schema.json` subject enum needs `doc-change` and `publish`. How the light route `kind` and `reason` reach the runner is open (§6.2). The `cp ready` doc drift path (`docs-drifted`) is refined by S08.
 - **S07:** the Linear and GitHub dependency mapping is left to the S07 spike (§4.11).
-

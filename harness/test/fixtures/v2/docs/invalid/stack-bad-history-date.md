@@ -24,4 +24,3 @@ A typed language with one runtime keeps the team small.
 
 ## Alternatives Considered
 Go: rejected, the team knows TypeScript.
-

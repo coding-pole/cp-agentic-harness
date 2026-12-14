@@ -10,6 +10,7 @@ import { trackerDown } from "../tracker/exec.mjs";
 import { retryProjectSyncs, syncTicketStatus, trackedWrite, withProjectLock, writeTrackerCache } from "../tracker/sync.mjs";
 import { approvedChangePaths } from "./doc-change.mjs";
 import { cmdMigrate } from "./migrate-backlog.mjs";
+import { dependencyRef } from "../refs.mjs";
 import { previousFrom, readRecord, readinessPaths, readinessState, refKey, writeRecord } from "../readiness.mjs";
 
 const need = (v, what) => { if (v === undefined || v === true || v === "") throw usage(what); return String(v); };
@@ -30,7 +31,7 @@ export const model = (v) => ({ ref: v.ref, id: v.key, release: v.release, title:
 
 export function context(root, tracker, ref) {
   const rec = readRecord(root, ref);
-  return { root, ticketExists: (dep) => tracker.hasTicket(dep), previous: previousFrom(rec) };
+  return { root, ticketExists: (dep) => { const r = dependencyRef(tracker, dep); return r ? tracker.hasTicket(r) : false; }, previous: previousFrom(rec) };
 }
 
 const toReasons = (errors) => errors.map((e) => `${e.code}: ${e.say}`);

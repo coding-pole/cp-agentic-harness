@@ -30,7 +30,7 @@ git clone https://github.com/coding-pole/cp-agentic-harness.git cp-harness
 node cp-harness/setup.mjs /path/to/your-repo --agent claude,codex
 ```
 
-The command vendors the runner into `.cp/harness/`, copies the `cp-*` skills into each agent's skills directory, writes a template profile and prints one line. Then open your agent in the repository and say:
+The setup command vendors the runner into `.cp/harness/`, copies the `cp-*` skills into each agent's skills directory and creates a template profile if one is missing. To install a tagged release, follow [the versioned install steps](docs/versioning.md#install-or-upgrade-to-a-specific-version). Then open your agent in the repository and say:
 
 > Set up the harness.
 
@@ -145,7 +145,7 @@ The tests build throwaway Git repositories in the OS temp directory and use fake
 - Trackers: GitHub Issues (through `gh`) and Linear (through `linear` 4.0.0 or newer). There is no Jira adapter. Linear's default workflow has no "In Review" state, so the adapter uses the first state of the same type and says so.
 - The only remote host is GitHub (pull requests, CI).
 - Approvals are a policy, not a security boundary. Anyone with shell access can write the files, and the agent relays the human's reply.
-- A run started on `cp-workflow@1` is not resumed by this runner. Finish it on `0.5.x`, then migrate.
+- Finish or abandon every open `cp-workflow@1` run on `0.5.x` before you upgrade. Once upgraded, [migrate your repository](docs/versioning.md#upgrade-from-05x).
 - Not yet exercised in a pilot: the budget override and a second review repair.
 
 ## Credits

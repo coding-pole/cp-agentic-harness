@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { execFileSync, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { RUNNER_VERSION, WORKFLOW } from "../harness/lib/state.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const SETUP = join(ROOT, "setup.mjs");
@@ -30,6 +31,11 @@ test("--agent claude,codex vendors the runner and installs skills for both, with
   const r = setup(repo, "--agent", "claude,codex");
   assert.equal(r.status, 0, r.stderr);
   assert.ok(existsSync(join(repo, ".cp/harness/bin/cp.mjs")));
+  const metadata = JSON.parse(readFileSync(join(repo, ".cp/harness/VERSION.json"), "utf8"));
+  const pkg = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8"));
+  assert.equal(metadata.version, RUNNER_VERSION);
+  assert.equal(metadata.version, pkg.version);
+  assert.equal(metadata.workflow, WORKFLOW);
   assert.ok(existsSync(join(repo, ".cp/repository-profile.yaml")));
   for (const dir of [".claude/skills", ".agents/skills"]) {
     assert.deepEqual(readdirSync(join(repo, dir)).sort(), SKILLS);
@@ -41,6 +47,17 @@ test("--agent claude,codex vendors the runner and installs skills for both, with
   // An installed skill script finds the vendored runner.
   const ins = spawnSync(process.execPath, [join(repo, ".agents/skills/cp-plan/scripts/cp-plan.mjs"), "inspect", "--id", "demo"], { cwd: repo, encoding: "utf8" });
   assert.doesNotMatch(ins.stdout + ins.stderr, /runner-missing/);
+}));
+
+test("a repeat setup repairs stale version metadata with matching content hashes", withRepo((repo) => {
+  const first = setup(repo, "--agent", "claude");
+  assert.equal(first.status, 0, first.stderr);
+  const file = join(repo, ".cp/harness/VERSION.json");
+  const original = JSON.parse(readFileSync(file, "utf8"));
+  write(file, JSON.stringify({ ...original, version: "0.5.0", workflow: "cp-workflow@1" }));
+  const again = setup(repo, "--agent", "claude");
+  assert.equal(again.status, 0, again.stderr);
+  assert.deepEqual(JSON.parse(readFileSync(file, "utf8")), original);
 }));
 
 test("agents are detected from the repository; none detected is an error", withRepo((repo) => {

@@ -3,13 +3,10 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { atomicWrite, atomicWriteJson, nowIso, CpError } from "./util.mjs";
 import { validate } from "./schema.mjs";
+import { refKey } from "./refs.mjs";
 import { canonical, checkReady, contentHash, diffCanonical, parseAcs, parseTicket } from "./ticket.mjs";
 
-/** `files:MVP-001` → `MVP-001`; `github:#42` and `github:42` → `42`. */
-export function refKey(ref) {
-  const k = String(ref).includes(":") ? String(ref).slice(String(ref).indexOf(":") + 1) : String(ref);
-  return k.replace(/^#/, "");
-}
+export { refKey };
 export const readinessPaths = (root, ref) => {
   const k = refKey(ref);
   return { json: join(root, "context/readiness", `${k}.json`), md: join(root, "context/readiness", `${k}.md`), relJson: `context/readiness/${k}.json`, relMd: `context/readiness/${k}.md`, snapshot: `readiness/${k}.md` };

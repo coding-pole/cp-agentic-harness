@@ -98,6 +98,17 @@ export class FakeTracker {
     }, { write: true });
   }
 
+  /** Additive: the dependencies are added to the ones the ticket has, nothing else changes. */
+  addDependencies(ref, keys) {
+    return this.op("addDependencies", { ref, keys }, (s) => {
+      const t = this.find(s, ref);
+      const have = new Set((t.meta.dependencies || []).map((d) => String(d).replace(/^#/, "")));
+      const added = [...new Set((keys || []).map((d) => String(d).replace(/^#/, "")))].filter((d) => !have.has(d));
+      if (added.length) { t.meta = normMeta({ ...t.meta, dependencies: [...(t.meta.dependencies || []), ...added] }); t.updatedAt = new Date().toISOString(); }
+      return { added, ambiguous: null };
+    }, { write: true });
+  }
+
   setStatus(ref, status) { return this.op("setStatus", { ref, status }, (s) => { this.find(s, ref).status = status; return status; }, { write: true }); }
 
   comment(ref, markdown) {

@@ -84,7 +84,7 @@ The log shows no other user-typed command. Segments 32 to 36 say so explicitly. 
 | 14 | `cp doc-change propose --from` input (`doc`, `section`, `reason`, `level_justification`, whole-section `new_text`) is not documented in any skill (Segment 33, D-33a) | known limitation, [#7](https://github.com/coding-pole/cp-agentic-harness/issues/7) |
 | 15 | The cp-implement script refuses to run from the worktree (`not-primary`) (Segment 33, D-33b). The log calls it expected | not a fault per the log. No fix |
 | 16 | The reviewer handoff needs a `CI at review:` line that the review skill does not state. Reported by the reviewer and not reproduced (Segment 35, D-35a) | known limitation, [#7](https://github.com/coding-pole/cp-agentic-harness/issues/7) |
-| 17 | `VERSION.json` metadata says `cp-workflow@1`, while `harness/lib/state.mjs` declares `cp-workflow@2`. No change was made (Segment 19) | known limitation, [#12](https://github.com/coding-pole/cp-agentic-harness/issues/12) |
+| 17 | `VERSION.json` metadata says `cp-workflow@1`, while `harness/lib/state.mjs` declares `cp-workflow@2` (Segment 19) | fixed in release review, [#12](https://github.com/coding-pole/cp-agentic-harness/issues/12) |
 
 Environment note (not a harness defect): subagents could not invoke the project skills through the Skill tool (`Unknown skill: cp-plan`), because the skills under `.claude/skills/` were not in the agent's skill list. The agent read the skill file instead (Segment 32, D-32a).
 
@@ -147,7 +147,7 @@ The log records no command typed by the user in a terminal (every segment says "
 | P2-1 | A v1 run mirror cloned to a new machine, with a merged PR and an open `context-commit` attempt, has no runner close path. `close` and `close --abandon` give `attempt-open`, `resume` gives `worktree-missing`, `resume --abandon` gives `no-attempt`, and the status `next` text names a gate that does not exist (`unknown gate "context-commit"`) (Segments 2 to 4) | `2c3313a` |
 | P2-2 | `setup.mjs` has no dry-run. It does not check for or warn about open v1 runs. The in-conversation upgrade does not exist for 0.5.x (Segments 5, 6) | known limitation, [#13](https://github.com/coding-pole/cp-agentic-harness/issues/13) |
 | P2-3 | After the install, `cp upgrade --dry-run` reports `blocked: true` and `openAttempts` although the install is complete. The old v1 skills stay installed beside the v2 ones (Segment 6) | known limitation, [#13](https://github.com/coding-pole/cp-agentic-harness/issues/13) |
-| P2-4 | `VERSION.json` keeps `"workflow": "cp-workflow@1"` after the upgrade, while the runner says `cp-workflow@2`. Same as P-v2-1 #17 (Segment 6) | known limitation, [#12](https://github.com/coding-pole/cp-agentic-harness/issues/12) |
+| P2-4 | `VERSION.json` keeps `"workflow": "cp-workflow@1"` after the upgrade, while the runner says `cp-workflow@2`. Same as P-v2-1 #17 (Segment 6) | fixed in release review, [#12](https://github.com/coding-pole/cp-agentic-harness/issues/12) |
 | P2-5 | Project-level `cp next` says "done, nothing is waiting" while an open v1 run exists. `cp status` and `cp next <id>` on that run say to finish it with 0.5.x, which was just replaced (Segment 6) | known limitation, [#13](https://github.com/coding-pole/cp-agentic-harness/issues/13) |
 | P2-6 | The v2 `cp close` (even with `--abandon`) refuses a v1 run with `workflow-unsupported`, while `cp migrate plan` refuses to start with `v1-runs-open`. The migrator also treats a merged-PR run as open unless `stage` is `closed`. **Workaround: the v1 run was closed by a hand edit of `run.json`** (`stage` to `closed`, attempt `finishedAt` set), approved once by the maintainer, backup kept (Segments 7, 8) | `2c3313a` |
 | P2-7 | The migration plan reports `context: greenfield` for an app that already has delivered code (Segment 8) | known limitation, [#14](https://github.com/coding-pole/cp-agentic-harness/issues/14) |
@@ -170,11 +170,14 @@ The log records no command typed by the user in a terminal (every segment says "
 
 ## Final check (phase C)
 
-After both pilots: the full `npm test`, the skill-text lint on the installed skills of a pilot repository, and `cp ui --sample`. Then the tag `v0.6.0` (only with the maintainer's go-ahead).
+Release review fixed ticket identity and merged dependency handling, dependency preservation when moving a backlog to a tracker, out-of-order tracker status retries and recovery of interrupted document decisions. It also corrected the installer's workflow metadata. The other pilot limitations remain listed above and in the [changelog](../../CHANGELOG.md#known-limitations).
+
+For the release candidate, record the exact commit, full suite totals and skip reasons, whitespace check, fresh setup and 0.5.x upgrade, installed skill lint, and installed sample UI and shutdown in [PR #17](https://github.com/coding-pole/cp-agentic-harness/pull/17). After merge, check that the candidate is on `main` and compare the trees. Repeat verification on the merge commit if its tree differs. With the maintainer's go-ahead, tag the verified merge commit and record the remote tag's resolved SHA and verification in the PR and release evidence.
+
+### Pilot baseline
 
 | Check | Result |
 | --- | --- |
 | `npm test` on a clean clone | Pass (2026-12-13). A clean clone of `v2` at `8d1ffd2` in a scratch directory: 951 tests, 949 pass, 2 skipped, 0 fail, exit 0 |
 | Skill-text lint on a pilot repository's installed skills | Pass (2026-12-13). The rules of `test/skill-text.test.mjs`, applied by a scratch script to P-v2-1's `.claude/skills/cp-*`: 21 installed v2 skills, 0 hits. The only hits are in 5 leftover v1 skills in that repository, a known limitation tracked as [#13](https://github.com/coding-pole/cp-agentic-harness/issues/13). Nothing was changed in either repository |
 | `cp ui --sample` renders the Product, Releases and Backlog views | Pass (2026-12-13). `cp ui --sample --background --port 0 --json` started the server. `/api/version`, `/api/project`, `/api/documents` (Product), `/api/releases` (Releases), `/api/backlog` (Backlog) and `/api/planning` returned correct JSON for the sample project `order-desk`. The server was stopped |
-| Tag `v0.6.0` matches `package.json` and `VERSION.json` | _pending_ (the tag waits for the maintainer's go-ahead). `package.json`, `RUNNER_VERSION` in `harness/lib/state.mjs` (which setup writes to `VERSION.json`) and `CHANGELOG.md` all say `0.6.0` |

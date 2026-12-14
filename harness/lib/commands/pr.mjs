@@ -1029,11 +1029,14 @@ export function cmdClose(ctx, opts) {
   if (ctx.openAttempt()) throw reject("attempt-open", `attempt ${r.attempt.id} is unfinished`);
   if (opts.abandon) {
     if (!opts.reason || opts.reason === true) throw new CpError("usage", "usage", 'cp close <change-id> --abandon --reason "…"');
-    G.deleteRunRefs(ctx.root, ctx.id);
-    ctx.event("CLOSED", { outcome: "abandoned", reason: String(opts.reason) });
-    ctx.setState({ stage: "closed", status: "closed", currentStep: null }, "abandoned by the operator");
-    syncStatus(ctx, "abandoned", { reason: opts.reason }); // the ticket goes back to ready, with a comment
-    return result("close", "pass", { reasons: ["run closed; state and worktree kept"] });
+    // Keep cp new from starting a replacement between the close and the abandoned status intent.
+    return withProjectLock(ctx.root, "runs", () => {
+      G.deleteRunRefs(ctx.root, ctx.id);
+      ctx.event("CLOSED", { outcome: "abandoned", reason: String(opts.reason) });
+      ctx.setState({ stage: "closed", status: "closed", currentStep: null }, "abandoned by the operator");
+      syncStatus(ctx, "abandoned", { reason: opts.reason });
+      return result("close", "pass", { reasons: ["run closed; state and worktree kept"] });
+    });
   }
   if (r.stage !== "ready-for-human-approval") throw reject("out-of-order", `cp close (merge outcome) needs stage ready-for-human-approval; use --abandon to end the run from ${r.stage}`);
   const profile = loadProfile(ctx).profile;
@@ -1059,15 +1062,17 @@ export function cmdClose(ctx, opts) {
     ctx.block("close-mismatch", `merged change folder differs from the canonical copy: ${diffs.join(", ")}`, "inspect, then cp close again");
     return result("close", "block", { code: "close-mismatch", reasons: diffs });
   }
-  G.deleteRunRefs(ctx.root, ctx.id);
-  ctx.event("CLOSED", { outcome: "merged", pr: r.pr.number });
-  ctx.setState({ stage: "closed", status: "closed" }, "merged");
-  // The ticket moves to done. A failed sync is carried to the project queue, because the run folder moves away below.
-  const sync = syncStatus(ctx, "merged");
-  const synced = sync.pending ? (carryPending(ctx.root, ctx, "merged"), ["the ticket status is still pending in the tracker; it is retried by the next command"]) : [];
-  // Move (not delete) the uncommitted canonical copy so pulling the base branch does not conflict (§3.1).
-  const archive = join(G.commonDir(ctx.root), "cp", "closed", `${ctx.id}-${Date.now()}`);
-  mkdirp(join(archive, ".."));
-  renameSync(ctx.dir, archive);
-  return result("close", "pass", { reasons: [`merged; canonical copy (with logs and screenshots) moved to ${archive}`, ...synced], next: `git pull; git worktree remove ${r.worktree.path}` });
+  return withProjectLock(ctx.root, "runs", () => {
+    G.deleteRunRefs(ctx.root, ctx.id);
+    ctx.event("CLOSED", { outcome: "merged", pr: r.pr.number });
+    ctx.setState({ stage: "closed", status: "closed" }, "merged");
+    // The ticket moves to done. A failed sync is carried to the project queue, because the run folder moves away below.
+    const sync = syncStatus(ctx, "merged");
+    const synced = sync.pending ? (carryPending(ctx.root, ctx, "merged"), ["the ticket status is still pending in the tracker; it is retried by the next command"]) : [];
+    // Move (not delete) the uncommitted canonical copy so pulling the base branch does not conflict (§3.1).
+    const archive = join(G.commonDir(ctx.root), "cp", "closed", `${ctx.id}-${Date.now()}`);
+    mkdirp(join(archive, ".."));
+    renameSync(ctx.dir, archive);
+    return result("close", "pass", { reasons: [`merged; canonical copy (with logs and screenshots) moved to ${archive}`, ...synced], next: `git pull; git worktree remove ${r.worktree.path}` });
+  });
 }

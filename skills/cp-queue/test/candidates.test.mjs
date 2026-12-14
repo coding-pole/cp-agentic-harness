@@ -2,12 +2,13 @@
 // independent set. The policy is tested as pure data; one test drives the script against a real backlog.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
+import { appendFileSync, cpSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { execFileSync } from "node:child_process";
 import { evaluate } from "../scripts/candidates.mjs";
-import { makeFixture, readyTicket, draftTicket, cpRaw, CP } from "../../../harness/test/helpers.mjs";
+import { makeFixture, readyTicket, draftTicket, cpRaw, cp, ok, CP } from "../../../harness/test/helpers.mjs";
+import { commonDir } from "../../../harness/lib/git.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const SCRIPT = join(HERE, "..", "scripts", "candidates.mjs");
@@ -92,4 +93,51 @@ test("the script reads the backlog through cp ticket list and proposes the indep
   assert.deepEqual(out.proposed, [a, c]);
   assert.equal(out.parallel.maxActiveRuns, 3);
   assert.ok(cpRaw(fx, ["ticket", "list", "--status", "ready"]).out.tickets.length === 3);
+});
+
+test("evaluate compares tickets by identity: a bare dependency key meets the qualified run, the merged set and the status of its ticket", () => {
+  const canon = (ref) => (/^[A-Z]/.test(ref) ? `files:${ref}` : ref);
+  const tickets = [T(2)];
+  const info = (ref) => ({ status: ref === "files:MVP-001" ? "in-review" : "ready", dependencies: ref === "files:MVP-002" ? ["MVP-001"] : [] });
+  const runs = [{ id: "run-1", ref: "files:MVP-001", stage: "pr-checks", status: "active" }];
+  const blocked = evaluate({ tickets, info, runs, max: 3, canon });
+  assert.deepEqual(blocked.candidates[0].dependencies, [{ ref: "files:MVP-001", status: "in-review", activeRun: "run-1" }]);
+  assert.match(blocked.candidates[0].blockers[0], /active change run-1/);
+  const merged = evaluate({ tickets, info, runs: [], max: 3, canon, merged: new Set(["files:MVP-001"]) });
+  assert.equal(merged.candidates[0].state, "eligible");
+});
+
+test("the script, run from the entry point, treats a bare dependency (as planning writes it) as the ticket of an active run, and as done after the merge", (t) => {
+  const fx = makeFixture({ profile: {} });
+  t.after(() => fx.cleanup());
+  appendFileSync(join(fx.repo, ".cp/repository-profile.yaml"), "parallel: { max_active_runs: 3 }\n");
+  const a = readyTicket(fx, { title: "Alpha ticket" });
+  const b = readyTicket(fx, { title: "Beta ticket", deps: [a.split(":")[1]] });
+  mkdirSync(join(fx.repo, ".cp", "harness"), { recursive: true });
+  symlinkSync(join(HERE, "..", "..", "..", "harness", "lib"), join(fx.repo, ".cp", "harness", "lib"), "dir");
+  const queue = () => JSON.parse(execFileSync(process.execPath, [SCRIPT, "--root", fx.repo, "--cp", CP], { encoding: "utf8", env: { ...process.env, CP_ADAPTER: "fake", CP_FAKE_STATE: fx.fake } }));
+  const row = (out, ref) => out.candidates.find((c) => c.ref === ref);
+
+  ok(cp(fx, ["new", "--ticket", a, "--id", "run-a"]));
+  const during = queue();
+  assert.equal(row(during, a).state, "active");
+  assert.equal(row(during, b).state, "blocked");
+  assert.deepEqual(row(during, b).dependencies, [{ ref: a, status: "ready", activeRun: "run-a" }], "the bare key is the ticket in the active change");
+  assert.match(row(during, b).blockers[0], /active change run-a/);
+  assert.deepEqual(during.proposed, []);
+
+  // The merge: the canonical copy of the run moved to the closed archive.
+  const from = join(fx.repo, "context", "changes", "run-a");
+  const dest = join(commonDir(fx.repo), "cp", "closed", `run-a-${Date.now()}`);
+  mkdirSync(join(dest, ".."), { recursive: true });
+  cpSync(from, dest, { recursive: true });
+  const run = JSON.parse(readFileSync(join(dest, "run.json"), "utf8"));
+  writeFileSync(join(dest, "run.json"), JSON.stringify({ ...run, stage: "closed", status: "closed" }));
+  appendFileSync(join(dest, "events.jsonl"), `${JSON.stringify({ type: "CLOSED", outcome: "merged", pr: null })}\n`);
+  rmSync(from, { recursive: true, force: true });
+  const after = queue();
+  assert.equal(row(after, b).state, "eligible", JSON.stringify(row(after, b)));
+  assert.equal(row(after, b).dependencies[0].status, "done");
+  assert.ok(after.proposed.includes(b));
+  assert.equal(after.parallel.activeRuns, 0);
 });

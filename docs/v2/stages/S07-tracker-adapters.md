@@ -163,4 +163,3 @@ Tickets can live in GitHub Issues or Linear as the source of truth. Planning pub
 - S11: pilot with real credentials; the shims are recorded from the spike but cannot prove GitHub's search or Linear's rate limits.
 - Linear's `issue create` and `milestone create` have no `--json`; the adapter parses `Created issue <KEY>` and falls back to a lookup by client ID. If a later linear-cli changes that text, creation fails closed with `tracker-response-invalid`.
 - Tests are slow (each flow test runs a whole run, 15 to 20 seconds); `tracker-sync.test.mjs` takes about two minutes.
-

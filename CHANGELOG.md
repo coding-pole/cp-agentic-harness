@@ -2,9 +2,9 @@
 
 Release policy and upgrade steps: [docs/versioning.md](docs/versioning.md).
 
-## 0.6.0 — 2026-12-10
+## 0.6.0 — Unreleased
 
-**Breaking.** The workflow is `cp-workflow@2`. The runner and the skills ship together and must be installed together. The `0.6.0` runner does not resume a run started on `cp-workflow@1`: finish or abandon those first (see Migration).
+**Breaking.** The workflow is `cp-workflow@2`. The runner and skills must be installed together. Finish or abandon open `cp-workflow@1` runs on their original runner before upgrading. The v2 runner cannot resume them.
 
 ### Breaking
 
@@ -50,10 +50,20 @@ Release policy and upgrade steps: [docs/versioning.md](docs/versioning.md).
 
 From `0.5.x` (details in [docs/versioning.md](docs/versioning.md#upgrade-from-05x)):
 
-1. **Finish the runs.** Merge or close every pull request of an open change and close the change with the `0.5.x` runner that started it, or, if that is no longer possible, retire it with `cp close <id> --abandon --reason "…"` (your agent asks you first). `cp migrate` refuses while one is open and lists it.
-2. **Upgrade.** Run `node setup.mjs <repo> --force` from a `0.6.0` clone, and commit the updated runner and skills.
+1. **Finish the runs.** Merge or close each open change's pull request and finish or abandon the change with the `0.5.x` runner that started it.
+2. **Upgrade.** Run `node setup.mjs <repo> --force` from a `0.6.0` clone with the original agent and custom skills directory options. Review and commit the updated runner and skills.
 3. **Migrate.** Tell your agent "migrate this repository to v2". `cp-migrate` splits the PRD (vision, non-functional requirements, capability notes in a release document), turns milestones into epics, open slices into draft tickets and done slices into the release history, moves the tech stack, links the ADRs, converts the profile, and archives the old files in `context/.v1-archive/`. You accept each document and freeze the package.
 4. **Optionally connect a tracker** ("connect Linear"), then **groom** the draft tickets.
+
+If you already installed v2 with a v1 run open, migration lists the remaining runs. With your approval and a reason, the agent can retire each run with `cp close <id> --abandon --reason "…"`. Its files and pull request stay in place.
+
+### Fixed in review
+
+- Run intake, queue selection, readiness and the UI match bare and qualified ticket references in the appropriate tracker namespace. Merged run records, including committed mirrors in fresh clones, satisfy file backlog dependencies.
+- Backlog moves to GitHub or Linear preserve and verify blocking dependencies, including on retries and tickets created in an earlier move. Additive repairs preserve existing issue content and relations. The file backlog stays available when any dependency remains unresolved.
+- Tracker retries preserve the latest ticket status across runs and queues while still sending pending comments and pull request links.
+- Resuming an interrupted document-change decision completes the recorded approval or rejection. An approved patch is applied once and the run's document pin is brought up to date.
+- The installer writes `cp-workflow@2` to `VERSION.json` from the runner's shared workflow constant. Repeating setup also repairs stale metadata when the installed content already matches ([#12](https://github.com/coding-pole/cp-agentic-harness/issues/12)).
 
 ### Known limitations
 
@@ -68,7 +78,6 @@ Found in the two v2 pilots ([docs/v2/pilots.md](docs/v2/pilots.md)). None blocks
 - **Agent-facing inputs.** Some JSON inputs and report fields are not described in the skills, so agents find them through the runner's error messages ([#7](https://github.com/coding-pole/cp-agentic-harness/issues/7)).
 - **Planning.** Documents are accepted one at a time, and some questions are asked twice ([#8](https://github.com/coding-pole/cp-agentic-harness/issues/8)); the planning event log stays uncommitted after the freeze ([#9](https://github.com/coding-pole/cp-agentic-harness/issues/9)).
 - **Pull request evidence.** The body names the checked commit rather than the head, and a repository with no CI passes the CI gate ([#10](https://github.com/coding-pole/cp-agentic-harness/issues/10)); one handoff field can show a runner command ([#11](https://github.com/coding-pole/cp-agentic-harness/issues/11)).
-- **Version metadata.** `VERSION.json` still names `cp-workflow@1` ([#12](https://github.com/coding-pole/cp-agentic-harness/issues/12)).
 - **Upgrade from 0.5.x.** The upgrade has no preview, doesn't warn about open runs, and leaves the old v1 skills installed ([#13](https://github.com/coding-pole/cp-agentic-harness/issues/13)).
 - **Migrated documents.** Capability notes come over as raw paragraphs, and the stack and architecture documents need filling in with their skills ([#14](https://github.com/coding-pole/cp-agentic-harness/issues/14)).
 - **Linear CLI 4.0.** The tracker reference doesn't mention that `linear issue list` was removed ([#15](https://github.com/coding-pole/cp-agentic-harness/issues/15)).

@@ -128,6 +128,7 @@ function applyApproved(ctx, c) {
   const abs = targetFor(wt, c.fm);
   ctx.run.pins.docs = { ...(ctx.run.pins.docs || {}), [c.fm.target]: fileHash(abs) };
   ctx.event("DOC_CHANGE_APPLIED", { id: c.fm.id, target: c.fm.target, section: c.fm.section, version: r.version, pin: ctx.run.pins.docs[c.fm.target], by_change: ctx.id });
+  crashPoint("doc-change-after-applied-event");
   ctx.setState({ status: "active" }, `document change ${c.fm.id} approved and applied`);
   return r;
 }
@@ -158,24 +159,52 @@ export function approveDocChange(ctx, opts) {
   return result("doc-change", "pass", { code: "applied", reasons: [`${fm.id} applied to ${fm.target}`], evidence: [{ path: fm.target, sha256: ctx.run.pins.docs[fm.target] }], next: "advance" });
 }
 
-/** `cp resume`: an approval that was recorded but not applied is completed (an approved change whose status file still says proposed). */
+/**
+ * `cp resume`: finish the decision of the last recorded `doc-change` approval when the process died before the run says so. The
+ * decision is found by the proposal the approval names, not by "the lowest proposal still open": an approved change whose status file
+ * was already written (a crash after the document and the status, before the pin and the event) is no longer `proposed`, and another
+ * proposal of the run may be waiting behind it.
+ *
+ * The approval must match the proposal on disk (target, base revision, patch hash). An approval for a change whose patch is not applied
+ * applies it; one whose document already carries it (applyCore recognises its own history entry) only moves the pin and records the
+ * event, so the version is bumped once. A rejection only completes its status and event.
+ */
 export function reconcileDocChange(ctx) {
   const r = ctx.run;
   if (r.status !== "waiting" || r.blocker?.code !== "doc-change-pending") return null;
   const last = ctx.approvals().filter((a) => a.subject === "doc-change").pop();
-  if (!last) return null;
-  const p = pendingChange(ctx);
-  if (!p?.c || p.c.fm.id !== last.docChange?.id) return null;
+  const id = last?.docChange?.id;
+  if (!id) return null;
+  let c;
+  try { c = loadFrom(changeDir(ctx), id); } catch { return null; }
   const evs = ctx.events();
   const iRec = evs.findLastIndex((e) => e.type === "APPROVAL_RECORDED" && e.file === last.file);
-  if (iRec < 0 || evs.some((e, i) => i > iRec && ["DOC_CHANGE_APPLIED", "DOC_CHANGE_REJECTED"].includes(e.type))) return null;
+  if (iRec < 0 || evs.some((e, i) => i > iRec && e.type === "DOC_CHANGE_PROPOSED")) return null;
+  const approvalHash = evs[iRec].sha256;
+  if (approvalHash && fileHash(join(ctx.dir, last.file)) !== approvalHash) return null;
+  const d = last.docChange;
+  if (c.fm.target !== d.target || c.fm.base_revision !== d.baseRevision || c.fm.patch_sha256 !== d.patchSha256 || c.patchSha !== c.fm.patch_sha256) return null;
+  const decided = last.decision === "rejected" ? "rejected" : "approved";
+  if (c.fm.status !== "proposed" && c.fm.status !== decided) return null;
+  const completed = evs.slice(iRec + 1).find((e) => e.id === id &&
+    e.type === (decided === "approved" ? "DOC_CHANGE_APPLIED" : "DOC_CHANGE_REJECTED"));
+  if (completed) {
+    if (c.fm.status !== decided || completed.target !== c.fm.target) return null;
+    if (decided === "approved") {
+      const path = targetFor(worktreePath(ctx), c.fm);
+      if (!existsSync(path) || fileHash(path) !== completed.pin) throw reject("doc-change-stale", `${c.fm.target} changed after ${id} was applied`);
+      ctx.run.pins.docs = { ...ctx.run.pins.docs, [c.fm.target]: completed.pin };
+    }
+    ctx.setState({ status: "active" }, `document change ${id} ${decided}`);
+    return result("doc-change", decided === "approved" ? "pass" : "return", { code: decided === "approved" ? "applied" : "rejected", next: "advance" });
+  }
   ctx.event("RECONCILED", { what: "doc-change approval", adopted: last.file, at: nowIso() });
-  if (last.decision === "rejected") {
-    atomicWrite(mdFile(ctx, p.c.fm.id), setFrontmatterScalars(p.c.text, { status: "rejected" }));
-    ctx.event("DOC_CHANGE_REJECTED", { id: p.c.fm.id, target: p.c.fm.target, approval: last.file });
+  if (decided === "rejected") {
+    if (c.fm.status !== "rejected") atomicWrite(mdFile(ctx, id), setFrontmatterScalars(c.text, { status: "rejected" }));
+    ctx.event("DOC_CHANGE_REJECTED", { id, target: c.fm.target, approval: last.file });
     ctx.setState({ status: "active" }, "document change rejected");
     return result("doc-change", "return", { code: "rejected", next: "advance" });
   }
-  applyApproved(ctx, p.c);
+  applyApproved(ctx, c);
   return result("doc-change", "pass", { code: "applied", next: "advance" });
 }
