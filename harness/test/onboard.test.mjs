@@ -464,6 +464,16 @@ test("a greenfield repository with .claude/, CLAUDE.md and .github/ tracked is s
   assert.match(e.out.next, /tech-stack/);
 }));
 
+test("committed cp-* skill scripts (claude and codex) keep the greenfield route active", withGreen((fx) => {
+  for (const f of [".claude/skills/cp-run/scripts/a.mjs", ".agents/skills/cp-run/scripts/b.mjs", ".agents/skills/cp-run/SKILL.md"]) write(join(fx.repo, f), "export {};\n");
+  sh(fx.repo, "git", "add", "-A");
+  sh(fx.repo, "git", "commit", "-q", "-m", "skills");
+  assert.deepEqual(codeFiles(fx.repo), []);
+  toEntry(fx);
+  const e = cp(fx, ["gate", ID, "entry"]);
+  assert.match(e.out.next, /tech-stack/);
+}));
+
 test("a PRD edited after approval stops tech-stack at start, at its gate, and the greenfield onboard gate", withGreen((fx) => {
   toEntry(fx);
   cp(fx, ["gate", ID, "entry"]);

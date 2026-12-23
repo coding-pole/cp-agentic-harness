@@ -2,7 +2,7 @@
 
 `cp` takes a product from an idea to pull requests that are ready for a person to approve. You talk to your agent. The agent plans releases with you, grooms tickets, and delivers each ticket through a gated, resumable runner that records evidence at every step. The runner validates each step and decides what is allowed next. It never judges quality and never merges.
 
-> **Status:** experimental, single-maintainer. The workflow `cp-workflow@2` ships as release `0.6.0`. Expect breaking changes before 1.0. Coming from `0.5.x`? See [Upgrade](docs/versioning.md#upgrade-from-05x).
+> **Status:** experimental, single-maintainer. The workflow `cp-workflow@2` ships as release `0.6.1`. Expect breaking changes before 1.0. Coming from `0.5.x`? See [Upgrade](docs/versioning.md#upgrade-from-05x).
 
 ## What it is
 

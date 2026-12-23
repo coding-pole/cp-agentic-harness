@@ -8,7 +8,7 @@
 //                        writes bootstrap/verification.{md,json}. On a pass the runner commits the scaffold (CP-Bootstrap trailer).
 //
 // The greenfield route is a sub-route of `entry`, not a new stage: a repository with no code (apart from the non-code set: context/, .cp/, .claude/,
-// .github/, tool dotfiles, README/LICENSE, CLAUDE.md, AGENTS.md, Markdown docs/; untracked code counts) cannot satisfy I1, so `cp gate <id> entry` blocks `onboarding-required` and names the first of: tech-stack → bootstrap → onboard.
+// .github/, the installed cp-* skills, tool dotfiles, README/LICENSE, CLAUDE.md, AGENTS.md, Markdown docs/; untracked code counts) cannot satisfy I1, so `cp gate <id> entry` blocks `onboarding-required` and names the first of: tech-stack → bootstrap → onboard.
 // The onboard gate of a greenfield run also requires a green full_check and commits .cp/repository-profile.yaml on top of the scaffold commit.
 // That commit is the verified baseline (event BASELINE_VERIFIED); I1 then creates the worktree at it. Nothing is ever pushed.
 //
@@ -23,7 +23,7 @@ import { readText, readJson, fileHash, revisionHash, atomicWrite, atomicWriteJso
 import { parseFrontmatter, sections } from "../markdown.mjs";
 import { validateProfileText } from "../validators.mjs";
 import * as G from "../git.mjs";
-import { result, PROFILE_PATH, openBlockingQuestions } from "./common.mjs";
+import { result, PROFILE_PATH, SKILL_DIRS, openBlockingQuestions } from "./common.mjs";
 import { DOC_PATHS } from "../docs.mjs";
 import { SAFE_PATH, resolveTemplate } from "./tdd.mjs";
 
@@ -61,9 +61,12 @@ const hashIf = (p) => (existsSync(p) ? fileHash(p) : null);
 
 /**
  * Files that count as "no repository code": the harness's and the documentation's own, agent configuration (.claude/, CLAUDE.md, AGENTS.md),
- * CI workflows (.github/workflows/) and data files under .github/ and .claude/ (never their scripts), editor and tool dotfiles at the top level (.nvmrc, .editorconfig, .gitignore, .vscode/, ...; not .eslintrc.js) and Markdown-only docs/.
+ * the installed cp-* skills (`<skills dir>/cp-<name>`, the folder itself too since `setup.mjs --link` installs symlinks; other files in a skills
+ * directory, and a custom `--skills-dir`, still count), CI workflows (.github/workflows/) and data files under .github/ and .claude/ (never their scripts), editor and tool dotfiles at the top level (.nvmrc, .editorconfig, .gitignore, .vscode/, ...; not .eslintrc.js) and Markdown-only docs/.
  */
+const CP_SKILLS = `^(${Object.values(SKILL_DIRS).map((d) => d.replace(/\./g, "\\.")).join("|")})/cp-[^/]+(/|$)`;
 const NOT_CODE = new RegExp([
+  CP_SKILLS, // installed cp-* skills, scripts included
   "^(context|\\.cp|\\.vscode|\\.idea)/",
   "^\\.github/workflows/", // CI configuration
   "^\\.(github|claude)/(.*/)?[^/]+\\.(md|markdown|json|ya?ml|txt)$", // Data files only; a script under .github/ or .claude/ is code

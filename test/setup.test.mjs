@@ -171,3 +171,33 @@ test("S09: a fresh repository without a .gitignore gets one, and VERSION.json re
   assert.equal(v.source.location, ROOT);
   assert.equal(v.source.tag, null);
 }));
+
+// Greenfield detection (#19): the installed cp-* skills are not application code, other files in a skills directory still are.
+const { codeFiles } = await import("../harness/lib/commands/onboard.mjs");
+const AGENT_DIRS = setup("--list-agents").stdout.trim().split("\n").map((l) => l.trim().split(/\s+/)).map((c) => [c[0], c[c.length - 1]]);
+const gitIn = (repo, ...a) => execFileSync("git", ["-c", "user.email=t@t", "-c", "user.name=t", "-c", "commit.gpgsign=false", "-c", "gc.auto=0", "-c", "maintenance.auto=false", ...a], { cwd: repo, stdio: "pipe" });
+
+for (const [agent, dir] of AGENT_DIRS) {
+  test(`codeFiles ignores the cp-* skills installed for ${agent}, not other scripts in ${dir}`, withRepo((repo) => {
+    write(join(repo, "README.md"), "# x\n");
+    const r = setup(repo, "--agent", agent);
+    assert.equal(r.status, 0, r.stderr);
+    assert.deepEqual(codeFiles(repo), []);
+    gitIn(repo, "add", "-A");
+    gitIn(repo, "commit", "-q", "-m", "setup");
+    assert.deepEqual(codeFiles(repo), []);
+    write(join(repo, dir, "demo/scripts/x.mjs"), "export {};\n");
+    assert.deepEqual(codeFiles(repo), [`${dir}/demo/scripts/x.mjs`]);
+  }));
+}
+
+test("codeFiles ignores skills installed with --link (symlinks have no path below the folder)", withRepo((repo) => {
+  write(join(repo, "README.md"), "# x\n");
+  const r = setup(repo, "--agent", "claude", "--link");
+  assert.equal(r.status, 0, r.stderr);
+  assert.ok(lstatSync(join(repo, ".claude/skills", SKILLS[0])).isSymbolicLink());
+  assert.deepEqual(codeFiles(repo), []);
+  gitIn(repo, "add", "-A");
+  gitIn(repo, "commit", "-q", "-m", "setup");
+  assert.deepEqual(codeFiles(repo), []);
+}));
