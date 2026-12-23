@@ -7,6 +7,8 @@ import { parseProgress, parseAcceptanceMapping, parseScopeBlock, planRevisionHas
 import * as G from "../git.mjs";
 
 export const PROFILE_PATH = ".cp/repository-profile.yaml";
+/** The skills directory of each supported agent (kept in step with setup.mjs AGENTS). */
+export const SKILL_DIRS = { claude: ".claude/skills", codex: ".agents/skills", cursor: ".cursor/skills", gemini: ".gemini/skills", opencode: ".opencode/skills", copilot: ".github/skills" };
 export const DEFAULT_EXCLUDE = ["**/*.log", "**/*.png"];
 
 /** Guard result shape from §5. */

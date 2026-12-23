@@ -13,9 +13,8 @@ import { createHash } from "node:crypto";
 import { CpError, reject, usage } from "../util.mjs";
 import { withProjectLock } from "../lock.mjs";
 import { isClosedRun } from "./intake.mjs";
+import { SKILL_DIRS } from "./common.mjs";
 
-/** The skills directory of each supported agent (kept in step with setup.mjs AGENTS). */
-const SKILL_DIRS = { claude: ".claude/skills", codex: ".agents/skills", cursor: ".cursor/skills", gemini: ".gemini/skills", opencode: ".opencode/skills", copilot: ".github/skills" };
 const SKIP_TOP = new Set(["test", "node_modules"]);
 const URL_LIKE = /^(?:https?|ssh|git|file):\/\/|^[\w.-]+@[\w.-]+:|\.git$/;
 

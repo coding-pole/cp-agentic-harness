@@ -13,6 +13,8 @@ import { isClosedRun } from "../lib/commands/intake.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const NEW = "0.7.0";
+/** A patch release between the installed version and NEW. */
+const PATCH = RUNNER_VERSION.replace(/\d+$/, (n) => Number(n) + 1);
 const sh = (cwd, ...args) => execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
 
 let base, clone;
@@ -26,7 +28,7 @@ Feature release.
 
 - Something new.
 
-## 0.6.1 — 2026-12-12
+## ${PATCH} — 2026-12-12
 
 Patch.
 
@@ -94,10 +96,10 @@ const skill = (repo) => readFileSync(join(repo, ".claude/skills/cp-run/SKILL.md"
 
 test("changelogBetween returns the sections after the installed version up to the target, newest first", () => {
   const e = changelogBetween(CHANGELOG, RUNNER_VERSION, NEW);
-  assert.deepEqual(e.map((x) => x.version), [NEW, "0.6.1"]);
+  assert.deepEqual(e.map((x) => x.version), [NEW, PATCH]);
   assert.equal(e[0].date, "2026-12-20");
   assert.match(e[0].text, /Something new/);
-  assert.deepEqual(changelogBetween(CHANGELOG, "0.6.1", NEW).map((x) => x.version), [NEW]);
+  assert.deepEqual(changelogBetween(CHANGELOG, PATCH, NEW).map((x) => x.version), [NEW]);
   assert.deepEqual(changelogBetween(CHANGELOG, NEW, NEW), []);
 });
 
@@ -117,7 +119,7 @@ test("S09-AC-2: a dry run reports the versions, the changelog entries and the ch
   assert.equal(r.out.result, "pass");
   assert.equal(r.out.from, RUNNER_VERSION);
   assert.equal(r.out.to, NEW);
-  assert.deepEqual(r.out.changelog.map((e) => e.version), [NEW, "0.6.1"]);
+  assert.deepEqual(r.out.changelog.map((e) => e.version), [NEW, PATCH]);
   assert.deepEqual(r.out.changedSkills, ["cp-run"]);
   assert.equal(r.out.dryRun, true);
   assert.equal(r.out.blocked, false);

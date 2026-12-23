@@ -2,6 +2,14 @@
 
 Release policy and upgrade steps: [docs/versioning.md](docs/versioning.md).
 
+## 0.6.1 — 2026-12-23
+
+### Fixed
+
+- **Greenfield detection ignores the installed skills.** `codeFiles()` counted the installed `cp-*` skills (`.claude/skills/cp-*/scripts/`, everything under `.agents/skills/cp-*`) as application code, which turned off the greenfield route in a freshly set-up empty repository. `<skills dir>/cp-<name>` for every supported agent is now exempt, symlinks from `setup.mjs --link` included. Other files in those directories still count as code. A custom `--skills-dir` is not recorded anywhere and is still counted ([#19](https://github.com/coding-pole/cp-agentic-harness/issues/19)).
+
+Upgrading from 0.6.0 needs no migration.
+
 ## 0.6.0 — 2026-12-14
 
 **Breaking.** The workflow is `cp-workflow@2`. The runner and skills must be installed together. Finish or abandon open `cp-workflow@1` runs on their original runner before upgrading. The v2 runner cannot resume them.
