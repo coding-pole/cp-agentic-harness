@@ -31,7 +31,8 @@ The same file `check` writes, plus a `tdd` block:
 - `log` holds the command, the exit code, and the output. `outputHash` is the sha256 of that log file. The logs stay in the primary checkout (`*.log` is excluded from context commits).
 - `worktreeTree` is `git write-tree` over the whole worktree after the run, the same fingerprint `check` uses.
 - `nonTestChanges` lists the diff paths that were not tests when the run started (informational; the runner recomputes it from the tree). A test is a path in the profile's `paths.tests`, under a `test/`, `tests/`, `spec/` or `__tests__/` directory, or named with `.test.`, `.spec.`, `_test.`, `_spec.`, `Test.` or `Tests.`; a `test_` prefix counts only under a test directory.
-- On resume, the first valid red of an earlier attempt is copied into the new attempt's evidence as run 1 with `carriedFrom: "a<k>"`, keeping its original `log` path. The implementation already exists by then, so the red can't be re-proved.
+- On resume, the runs of the latest earlier attempt are copied into the new attempt's evidence from its first valid red whose tree the runner accepts (the I5 red-tree check, `redTreeErrors`), renumbered from run 1 with `carriedFrom: "a<k>"` and keeping their original `log` paths. The implementation already exists by then, so the red can't be re-proved. A red the gate would refuse (a red recorded before 0.6.2 in a repository with tracked ignored files, for example) and anything before it is not carried; with no accepted red, nothing is carried and `inspect` answers `resume-without-red`.
+- The handoff cites the first valid red whose tree the runner accepts, in a new attempt or the same one. Until such a red exists, production code still blocks `red` (`impl-before-red`) and `green` answers `no-red`.
 
 ## The rules
 

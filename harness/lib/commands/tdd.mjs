@@ -20,7 +20,7 @@ import * as G from "../git.mjs";
 import { classifyScope } from "./common.mjs";
 import { canReplayPath, replayReds, REPLAY_TEMPLATE, runReportedTests, treePaths } from "./tdd-replay.mjs";
 
-export const TDD_GATE_REV = 9.2;
+export const TDD_GATE_REV = 9.3;
 export const SAFE_PATH = /^[A-Za-z0-9_./@+-]+$/;
 
 /** The profile's targeted_test template with every `${target}` replaced by exactly these files. */
@@ -75,6 +75,23 @@ function shapeErrors(ev, t) {
 }
 
 const gitOr = (cwd, args) => G.git(cwd, args, { allowFail: true });
+
+/**
+ * Why a red run's tree cannot be the cited red of a step: it is not a git tree, it differs from the step's parent in a
+ * non-test path (outside the change folder), or it does not add or change the red's own test files. The I5 gate applies
+ * this to the cited red; cp-tdd's script applies it to choose which red to cite and which reds to carry into a new attempt.
+ */
+export function redTreeErrors({ wt, profile, parent, changeId, red }) {
+  if (gitOr(wt, ["cat-file", "-t", String(red.redTree)]) !== "tree") return [`red run ${red.run}: ${red.redTree} is not a git tree in this repository`];
+  const prefix = `context/changes/${changeId}/`;
+  const names = (gitOr(wt, ["diff", "--name-only", "--no-renames", parent, red.redTree]) || "").split("\n").filter((n) => n && !n.startsWith(prefix));
+  const errors = [];
+  const nonTest = names.filter((n) => !isTestPath(profile, n));
+  if (nonTest.length) errors.push(`red run ${red.run}'s tree changes files that are not test paths (${nonTest.slice(0, 5).join(", ")}): the test must fail before any non-test file of the step exists`);
+  const missing = (red.testFiles || []).filter((f) => !names.includes(f));
+  if (missing.length) errors.push(`red run ${red.run}'s tree does not add or change its test files: ${missing.join(", ")}`);
+  return errors;
+}
 
 /**
  * Why this handoff's red/green evidence is not acceptable for a tdd step, and the runner's own green run.
@@ -151,12 +168,7 @@ function gate(ctx, h, { profile, planText, changes, tree, wt, parent, rerun }) {
   const prefix = `context/changes/${ctx.id}/`;
   for (const r of reds) {
     if (gitOr(wt, ["cat-file", "-t", r.redTree]) !== "tree") { errors.push(`red run ${r.run}: ${r.redTree} is not a git tree in this repository`); continue; }
-    if (r.run !== red.run) continue;
-    const names = (gitOr(wt, ["diff", "--name-only", "--no-renames", parent, r.redTree]) || "").split("\n").filter((n) => n && !n.startsWith(prefix));
-    const nonTest = names.filter((n) => !isTestPath(profile, n));
-    if (nonTest.length) errors.push(`red run ${r.run}'s tree changes files that are not test paths (${nonTest.slice(0, 5).join(", ")}): the test must fail before any non-test file of the step exists`);
-    const missing = r.testFiles.filter((f) => !names.includes(f));
-    if (missing.length) errors.push(`red run ${r.run}'s tree does not add or change its test files: ${missing.join(", ")}`);
+    if (r.run === red.run) errors.push(...redTreeErrors({ wt, profile, parent, changeId: ctx.id, red: r }));
   }
 
   // Compare each changed test with the latest red that covers it.

@@ -233,6 +233,27 @@ test("the red tree must differ from the step's parent only in test paths (produc
   invalid(fx, /not test paths \(src\/orders\/P1\.js\)/);
 }));
 
+test("a red tree that is missing a file tracked at the parent (an empty-index snapshot of a tracked ignored file) fails the gate", withFixture((fx) => {
+  toImplementing(fx, { skills: { 1: "tdd" } });
+  ok(cp(fx, ["start", ID, "tdd", "P1"]));
+  const w = wt(fx);
+  const tmp = mkdtempSync(join(tmpdir(), "cp-tdd-gate-idx-"));
+  const env = { ...process.env, GIT_INDEX_FILE: join(tmp, "index") };
+  const git = (args, input) => execFileSync("git", args, { cwd: w, env, encoding: "utf8", input }).trim();
+  let redTree;
+  try {
+    git(["read-tree", "HEAD"]);
+    git(["rm", "-q", "--cached", "package.json"]);
+    const blob = git(["hash-object", "-w", "--stdin"], "// failing test for P1\n");
+    git(["update-index", "--add", "--cacheinfo", `100644,${blob},tests/P1.test.js`]);
+    redTree = git(["write-tree"]);
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+  skillTdd(fx, "P1", { redTree });
+  invalid(fx, /red run 1's tree changes files that are not test paths \(package\.json\)/);
+}));
+
 test("gutting the test after its red (no implementation) fails; so does a red whose file is never the final test", withFixture((fx) => {
   P1(fx, { editTestAfterRed: "import { test } from 'node:test';\ntest('x', () => {});\n", impl: { "src/orders/other.js": "// x\n" } });
   invalid(fx, /tests\/P1\.test\.js changed after its red \(run 1\)/);
