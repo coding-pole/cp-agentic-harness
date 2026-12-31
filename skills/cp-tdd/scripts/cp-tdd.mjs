@@ -94,7 +94,7 @@ const G = await lib("git.mjs");
 const common = await lib("commands/common.mjs");
 let tddMod = null;
 try { tddMod = await lib("commands/tdd.mjs"); } catch { /* an older vendored runner */ }
-if (!tddMod || !(tddMod.TDD_GATE_REV >= 9.2)) stop("runner-too-old", "the vendored runner does not have the red and green replay gate", `node "<harness source>/install.mjs" ${root} --force`);
+if (!tddMod || !(tddMod.TDD_GATE_REV >= 9.3)) stop("runner-too-old", "the vendored runner does not have the red and green replay gate", `node "<harness source>/install.mjs" ${root} --force`);
 
 if (!util.KEBAB.test(id)) stop("bad-id", `change ID "${id}" is not kebab-case`, "use the change ID of the run you were given");
 const ctx = new state.RunCtx(root, id);
@@ -249,7 +249,12 @@ function evidence() {
   return JSON.parse(read(evidenceRel));
 }
 
-/** Successful evidence from the latest earlier attempt under the same plan and parent, with intact logs. */
+/**
+ * Successful evidence from the latest earlier attempt under the same plan and parent, with intact logs, starting at the
+ * first red the runner would accept as the cited red (citableRed). Runs before it are dropped, and so is a red whose tree
+ * is not a git tree, so a red the gate refuses (one recorded by cp-tdd before 0.6.2 in a repository with tracked ignored
+ * files, for example) is never carried. With no citable red left, nothing is carried.
+ */
 function carriedRuns() {
   if (!step || !tddAttempt) return null;
   for (let n = tddAttempt.number - 1; n >= 1; n--) {
@@ -258,12 +263,26 @@ function carriedRuns() {
     let ev;
     try { ev = JSON.parse(read(rel)); } catch { continue; }
     if (ev.planHash !== run.pins.plan || ev.parentSha !== tddAttempt.details.parent) return null;
-    const runs = (ev.tdd?.runs || []).filter((r) => r.valid && (r.kind === "red" ? r.redTree : r.kind === "green" && r.worktreeTree)
+    const runs = (ev.tdd?.runs || []).filter((r) => r.valid && (r.kind === "red" ? r.redTree && isTree(r.redTree) : r.kind === "green" && r.worktreeTree)
       && r.log && existsSync(abs(r.log)) && util.fileHash(abs(r.log)) === r.outputHash);
-    if (runs.some((r) => r.kind === "red")) return { runs, from: `a${n}` };
+    const first = runs.findIndex((r) => r.kind === "red" && citableRed(r));
+    if (first >= 0) return { runs: runs.slice(first), from: `a${n}` };
   }
   return null;
 }
+
+const isTree = (sha) => G.git(wt, ["cat-file", "-t", String(sha)], { allowFail: true }) === "tree";
+
+/** Why the runner would refuse this red as the step's cited red (the I5 red-tree check, imported from the gate). */
+const redProblems = new Map();
+function redTreeProblems(r) {
+  const key = `${r.run}:${r.redTree}:${(r.testFiles || []).join(" ")}`;
+  if (!redProblems.has(key)) {
+    redProblems.set(key, tddMod.redTreeErrors({ wt, profile: profileFacts().profile, parent: tddAttempt.details.parent, changeId: id, red: r }));
+  }
+  return redProblems.get(key);
+}
+const citableRed = (r) => redTreeProblems(r).length === 0;
 
 /**
  * A git tree of the whole worktree, written from a temporary index: tracked files (ignored or not) and untracked
@@ -312,12 +331,13 @@ function attemptGuard({ allowHandoffWritten = false } = {}) {
 const isTestPath = (prof, path) => tddMod.isTestPath(prof.profile, path);
 
 const validReds = (ev) => (ev.tdd?.runs || []).filter((r) => r.kind === "red" && r.valid);
+/** The red the handoff cites: the first valid red whose tree the runner accepts. It proves the step started test-first. */
+const citedRed = (ev) => validReds(ev).find(citableRed) || null;
 const greens = (ev) => (ev.tdd?.runs || []).filter((r) => r.kind === "green" && !r.carriedFrom);
 
 function tddFacts(prof, ev) {
   const diff = tddAttempt && worktreeFacts().headIsParent ? actualDiff(tddAttempt.details.parent) : [];
-  const reds = validReds(ev);
-  const red = reds[0] || null; // the first valid red proves the step started test-first
+  const red = citedRed(ev); // the first valid red the runner accepts proves the step started test-first
   const gs = greens(ev);
   const green = gs[gs.length - 1] || null;
   const brief = (r) => (r ? { run: r.run, exitCode: r.exitCode, testFiles: r.testFiles, carriedFrom: r.carriedFrom || null, at: r.at } : null);
@@ -359,11 +379,10 @@ function recordRun(kind) {
     if (bad.length) stop("test-out-of-scope", `${bad.map((c) => `${c.path} (${c.cls}: ${c.why})`).join(", ")} is not in the plan's allowed scope`, "put the test inside the plan's allowed paths, or stop with needs-replan");
     // The first red proves the step started test-first. A later red (a second behavior) may follow production code written for the first.
     const nonTest = diff.filter((c) => !isTestPath(prof, c.path)).map((c) => c.path);
-    if (nonTest.length && !validReds(ev).length) stop("impl-before-red", `non-test files already changed (${nonTest.slice(0, 6).join(", ")}): the test must fail before the implementation exists`, "revert your production edits (rewrite the files, or git checkout -- <path> on your own edits), run red, then implement again");
+    if (nonTest.length && !citedRed(ev)) stop("impl-before-red", `non-test files already changed (${nonTest.slice(0, 6).join(", ")}): the test must fail before the implementation exists`, "revert your production edits (rewrite the files, or git checkout -- <path> on your own edits), run red, then implement again");
   } else {
-    const reds = validReds(ev);
-    if (!reds.length) stop("no-red", "no valid red run is recorded for this step", "write the failing test and run red first; a green-only step is not test-first");
-    files = [...new Set(reds.flatMap((r) => r.testFiles))]; // every behavior of the step
+    if (!citedRed(ev)) stop("no-red", "no valid red run that the runner accepts is recorded for this step", "write the failing test and run red first; a green-only step is not test-first");
+    files = [...new Set(validReds(ev).flatMap((r) => r.testFiles))]; // every behavior of the step, as the gate's union
   }
   const command = tddMod.resolveTemplate(prof.targetedTest, files);
   // A red cites the git tree of the worktree as the test ran against it: written from a temporary index, so nothing is staged or committed.
@@ -628,10 +647,10 @@ function skillHash() {
   return util.revisionHash(parts.join("\n"));
 }
 
-/** The handoff's tdd block: the first valid red and the latest green, cited by run number and hash. */
+/** The handoff's tdd block: the cited red and the latest green, cited by run number and hash. */
 function tddBlock(ev) {
-  const reds = validReds(ev), gs = greens(ev);
-  const red = reds[0], green = gs[gs.length - 1];
+  const gs = greens(ev);
+  const red = citedRed(ev), green = gs[gs.length - 1];
   const cite = (r) => ({ run: r.run, exitCode: r.exitCode, outputHash: r.outputHash, log: r.log });
   return { command: green.command, testFiles: green.testFiles, evidence: evidenceRel, red: cite(red), green: cite(green) };
 }
@@ -701,9 +720,11 @@ function handoff() {
     const scope = common.classifyScope(ctx, profileFacts().profile, diff, plan.text);
     const prohibited = scope.classified.filter((c) => c.cls === "prohibited");
     if (prohibited.length) problems.push(`prohibited paths in the diff: ${prohibited.map((c) => `${c.path} (${c.why})`).join(", ")}; revert them`);
-    const reds = validReds(ev), gs = greens(ev);
-    const red = reds[0] || null, green = gs[gs.length - 1] || null;
-    if (!red) problems.push("no valid red run recorded: write the failing test, run red, then implement (a green-only step is not test-first)");
+    const gs = greens(ev);
+    const red = citedRed(ev), green = gs[gs.length - 1] || null;
+    const refused = validReds(ev).flatMap(redTreeProblems);
+    if (!red && refused.length) problems.push(`no red run the runner accepts: ${refused.slice(0, 3).join("; ")}. Revert the production edits, record a new red, then implement`);
+    else if (!red) problems.push("no valid red run recorded: write the failing test, run red, then implement (a green-only step is not test-first)");
     else if (!green) problems.push("no green run recorded: run green after the implementation");
     else if (!green.valid) problems.push(`the last green run (${green.run}) failed; fix the code and run green again`);
     else if (green.run <= red.run) problems.push("the last green run is not after the red run");

@@ -694,7 +694,7 @@ test("a file tracked at HEAD that .gitignore also lists stays in the red tree: a
   }
 });
 
-test("with tracked ignored files, a red tree that really changes a non-test path still fails the I5 check, and editing a tracked ignored file before red is refused", async () => {
+test("with tracked ignored files, a red tree that really changes a non-test path is refused with the I5 red-tree check, and editing a tracked ignored file before red is refused", async () => {
   const fx = fixture({ trackedIgnored: true });
   try {
     await toImplementing(fx);
@@ -717,12 +717,129 @@ test("with tracked ignored files, a red tree that really changes a non-test path
     const ev = JSON.parse(readFileSync(evFile, "utf8"));
     ev.tdd.runs.find((x) => x.kind === "red").redTree = forged;
     writeFileSync(evFile, JSON.stringify(ev, null, 2));
-    // The handoff runs the runner's own I5 evidence check, so the tree is refused before any handoff exists.
+    // The script applies the runner's own red-tree check (redTreeErrors) before citing a red, so no handoff is written.
     const h = tool(fx, "handoff", "--id", ID, "--status", "completed", "--summary", "P1 done.");
-    assert.equal(h.out.case, "handoff-invalid", JSON.stringify(h.out));
-    assert.match(h.out.errors.join("\n"), /red run 1's tree changes files that are not test paths \(expo-env\.d\.ts, generated\/README\.md\)/);
+    assert.equal(h.out.case, "not-ready", JSON.stringify(h.out));
+    assert.match(h.out.problems.join("\n"), /red run 1's tree changes files that are not test paths \(expo-env\.d\.ts, generated\/README\.md\)/);
     assert.ok(!existsSync(join(fx.dir, "handoffs/P1-a1.json")));
     assert.equal(sh(fx.wt, "git", ["rev-parse", "HEAD"]), runJson(fx).repository.baseSha, "nothing committed");
+  } finally {
+    fx.cleanup();
+  }
+});
+
+/** Make red run `run` of an attempt's evidence cite `tree`, as a 0.6.1 script recorded it in a repository with tracked ignored files. */
+function setRedTree(fx, attempt, run, tree) {
+  const f = join(fx.dir, `evidence/targeted/P1-a${attempt}.json`);
+  const ev = JSON.parse(readFileSync(f, "utf8"));
+  ev.tdd.runs.find((r) => r.run === run && r.kind === "red").redTree = tree;
+  writeFileSync(f, JSON.stringify(ev, null, 2));
+}
+
+/** Block the open attempt on a question, answer it and start the next tdd attempt. */
+function blockAndRestart(fx) {
+  const q = tool(fx, "ask", "--id", ID, "--text", "Should sum accept strings?", "--recommended", "No: numbers only");
+  assert.equal(tool(fx, "handoff", "--id", ID, "--status", "blocked", "--blocker", `question-open=${q.out.question.id} is open`, "--summary", "P1 waits.").out.case, "written");
+  assert.equal(cp(fx, "gate", ID, "tdd").out.result, "block");
+  ok(cp(fx, "answer", ID, q.out.question.id, "--answer", "No: numbers only"));
+  ok(cp(fx, "resume", ID, "--clear"));
+  ok(cp(fx, "start", ID, "tdd"));
+}
+
+test("a red the gate would refuse (a pre-0.6.2 tree) is not carried into the next attempt; a fresh red there passes the gate", async () => {
+  const fx = fixture({ trackedIgnored: true });
+  try {
+    await toImplementing(fx);
+    ok(cp(fx, "start", ID, "tdd", "P1"));
+    write(join(fx.wt, "tests/sum.test.mjs"), SUM_TEST);
+    const old = oldSnapshotTree(fx.wt);
+    assert.equal(tool(fx, "red", "--id", ID, "--test-file", "tests/sum.test.mjs").out.case, "red");
+    setRedTree(fx, 1, 1, old);
+    write(join(fx.wt, "src/math.js"), SUM_SRC);
+    blockAndRestart(fx);
+
+    const ins = tool(fx, "inspect", "--id", ID);
+    assert.equal(ins.out.attempt.number, 2);
+    assert.equal(ins.out.tdd.validRed, null, "the refused red is not carried");
+    assert.deepEqual(ins.out.tdd.runs, []);
+    assert.equal(ins.out.action, "resume-without-red");
+    assert.equal(tool(fx, "green", "--id", ID).out.case, "no-red");
+    // The skill's resume-without-red path: revert the production edit, record the red, implement again.
+    write(join(fx.wt, "src/math.js"), "export const zero = () => 0;\n");
+    const red = tool(fx, "red", "--id", ID, "--test-file", "tests/sum.test.mjs");
+    assert.equal(red.out.case, "red", JSON.stringify(red.out));
+    assert.equal(red.out.run, 1);
+    write(join(fx.wt, "src/math.js"), SUM_SRC);
+    assert.equal(tool(fx, "green", "--id", ID).out.case, "green");
+    assert.equal(tool(fx, "check", "--id", ID).out.case, "pass");
+    const h = tool(fx, "handoff", "--id", ID, "--status", "completed", "--summary", "P1 redone test first in a2.");
+    assert.equal(h.out.case, "written", JSON.stringify(h.out));
+    assert.ok(h.out.handoff.tdd.red.log.includes("-a2-tdd-1-red.log"), "the fresh red of a2 is cited");
+    assert.equal(ok(cp(fx, "gate", ID, "tdd")).result, "pass");
+  } finally {
+    fx.cleanup();
+  }
+});
+
+test("a carried red the gate accepts is still carried, and refused reds before it are dropped", async () => {
+  const fx = fixture({ trackedIgnored: true });
+  try {
+    await toImplementing(fx);
+    ok(cp(fx, "start", ID, "tdd", "P1"));
+    write(join(fx.wt, "tests/sum.test.mjs"), SUM_TEST);
+    const old = oldSnapshotTree(fx.wt);
+    assert.equal(tool(fx, "red", "--id", ID, "--test-file", "tests/sum.test.mjs").out.case, "red");
+    setRedTree(fx, 1, 1, old);
+    // No accepted red yet, so production code still blocks a red; without it the second red is accepted.
+    write(join(fx.wt, "src/math.js"), SUM_SRC);
+    assert.equal(tool(fx, "red", "--id", ID, "--test-file", "tests/sum.test.mjs").out.case, "impl-before-red");
+    write(join(fx.wt, "src/math.js"), "export const zero = () => 0;\n");
+    assert.equal(tool(fx, "red", "--id", ID, "--test-file", "tests/sum.test.mjs").out.case, "red");
+    assert.equal(tool(fx, "inspect", "--id", ID).out.tdd.validRed.run, 2, "within an attempt the first accepted red is cited");
+    write(join(fx.wt, "src/math.js"), SUM_SRC);
+    blockAndRestart(fx);
+
+    const ins = tool(fx, "inspect", "--id", ID);
+    assert.equal(ins.out.action, "resume");
+    assert.equal(ins.out.tdd.validRed.carriedFrom, "a1");
+    assert.equal(ins.out.tdd.validRed.run, 1);
+    assert.deepEqual(ins.out.tdd.runs.map((r) => r.kind), ["red"], "only the accepted red is carried");
+    assert.equal(tool(fx, "green", "--id", ID).out.case, "green");
+    assert.equal(tool(fx, "check", "--id", ID).out.case, "pass");
+    const h = tool(fx, "handoff", "--id", ID, "--status", "completed", "--summary", "P1 resumed with the accepted red from a1.");
+    assert.equal(h.out.case, "written", JSON.stringify(h.out));
+    assert.ok(h.out.handoff.tdd.red.log.includes("-a1-tdd-2-red.log"), "the carried run keeps its original log");
+    assert.equal(ok(cp(fx, "gate", ID, "tdd")).result, "pass");
+  } finally {
+    fx.cleanup();
+  }
+});
+
+test("within one attempt, a refused red is not cited: after a fresh red the handoff cites it and passes the gate", async () => {
+  const fx = fixture({ trackedIgnored: true });
+  try {
+    await toImplementing(fx);
+    ok(cp(fx, "start", ID, "tdd", "P1"));
+    write(join(fx.wt, "tests/sum.test.mjs"), SUM_TEST);
+    const old = oldSnapshotTree(fx.wt);
+    assert.equal(tool(fx, "red", "--id", ID, "--test-file", "tests/sum.test.mjs").out.case, "red");
+    setRedTree(fx, 1, 1, old);
+    write(join(fx.wt, "src/math.js"), SUM_SRC);
+    assert.equal(tool(fx, "green", "--id", ID).out.case, "no-red");
+    assert.equal(tool(fx, "check", "--id", ID).out.case, "pass");
+    const early = tool(fx, "handoff", "--id", ID, "--status", "completed", "--summary", "x");
+    assert.equal(early.out.case, "not-ready");
+    assert.ok(early.out.problems.some((p) => /no red run the runner accepts: red run 1's tree changes files that are not test paths \(expo-env\.d\.ts/.test(p)), JSON.stringify(early.out));
+    write(join(fx.wt, "src/math.js"), "export const zero = () => 0;\n");
+    assert.equal(tool(fx, "red", "--id", ID, "--test-file", "tests/sum.test.mjs").out.case, "red");
+    write(join(fx.wt, "src/math.js"), SUM_SRC);
+    assert.equal(tool(fx, "green", "--id", ID).out.case, "green");
+    assert.equal(tool(fx, "check", "--id", ID).out.case, "pass");
+    const h = tool(fx, "handoff", "--id", ID, "--status", "completed", "--summary", "P1 done with a fresh red.");
+    assert.equal(h.out.case, "written", JSON.stringify(h.out));
+    assert.equal(h.out.handoff.tdd.red.run, 2);
+    assert.equal(ok(cp(fx, "gate", ID, "tdd")).result, "pass");
+    assert.equal(evidenceOf(fx, "evidence/checkpoints/P1.json").tdd.red.run, 2);
   } finally {
     fx.cleanup();
   }
