@@ -39,7 +39,7 @@ const bad = readdirSync("src", { withFileTypes: true }).filter((d) => d.isFile()
 if (bad.length) { console.error("TODO markers in: " + bad.join(", ")); process.exit(1); }
 `;
 
-function fixture({ planted = false, profile = null } = {}) {
+function fixture({ planted = false, profile = null, trackedIgnored = false } = {}) {
   const base = mkdtempSync(join(tmpdir(), "cp-tdd-"));
   const repo = join(base, "app");
   mkdirSync(repo);
@@ -56,6 +56,13 @@ function fixture({ planted = false, profile = null } = {}) {
   copyDocs(repo);
   write(join(repo, ".cp/repository-profile.yaml"), profile ?? PROFILE);
   execFileSync("node", [INSTALL, repo], { encoding: "utf8" });
+  if (trackedIgnored) {
+    // As in an Expo repository: files tracked at HEAD that .gitignore also lists (a file, and a file in an ignored directory).
+    write(join(repo, ".gitignore"), "expo-env.d.ts\ngenerated/\nlocal.env\n");
+    write(join(repo, "expo-env.d.ts"), "/// <reference types=\"expo/types\" />\n");
+    write(join(repo, "generated/README.md"), "# Generated\n");
+    sh(repo, "git", ["add", "-f", "expo-env.d.ts", "generated/README.md"]);
+  }
   sh(repo, "git", ["add", "-A"]);
   sh(repo, "git", ["commit", "-q", "-m", "initial"]);
   return { base, repo, dir: join(repo, "context/changes", ID), wt: join(base, "worktrees", ID), cleanup: () => rmSync(base, { recursive: true, force: true }) };
@@ -273,6 +280,18 @@ function redGreenP1(fx) {
   const chk = tool(fx, "check", "--id", ID);
   assert.equal(chk.out.case, "pass", JSON.stringify(chk.out));
   return { red: red.out, green: green.out, chk: chk.out };
+}
+
+/** The red tree as cp-tdd wrote it before 0.6.2: from an empty temporary index, so tracked ignored files are left out. */
+function oldSnapshotTree(cwd) {
+  const tmp = mkdtempSync(join(tmpdir(), "cp-tdd-old-idx-"));
+  const env = { ...process.env, GIT_INDEX_FILE: join(tmp, "index") };
+  try {
+    execFileSync("git", ["add", "-A"], { cwd, env, stdio: "ignore" });
+    return execFileSync("git", ["write-tree"], { cwd, env, encoding: "utf8" }).trim();
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
 }
 
 const evidenceOf = (fx, rel) => JSON.parse(readFileSync(join(fx.dir, rel), "utf8"));
@@ -648,6 +667,62 @@ test("red cites a real git tree written from a temporary index (nothing staged),
     assert.equal(rec.runnerGreen.exitCode, 0);
     assert.equal(rec.runnerGreen.command, "node --test tests/sum.test.mjs");
     assert.equal(rec.tdd.red.redTree, r.redTree);
+  } finally {
+    fx.cleanup();
+  }
+});
+
+test("a file tracked at HEAD that .gitignore also lists stays in the red tree: a test-only red passes the gate, and new ignored files stay out", async () => {
+  const fx = fixture({ trackedIgnored: true });
+  try {
+    await toImplementing(fx);
+    ok(cp(fx, "start", ID, "tdd", "P1"));
+    write(join(fx.wt, "local.env"), "SECRET=not-in-the-tree\n"); // a new ignored file
+    redGreenP1(fx);
+    const parent = runJson(fx).attempt.details.parent;
+    const r = evidenceOf(fx, "evidence/targeted/P1-a1.json").tdd.runs.find((x) => x.kind === "red");
+    assert.deepEqual(sh(fx.wt, "git", ["diff", "--name-only", "--no-renames", parent, r.redTree]).split("\n"), ["tests/sum.test.mjs"]);
+    assert.equal(sh(fx.wt, "git", ["rev-parse", `${r.redTree}:expo-env.d.ts`]), sh(fx.wt, "git", ["rev-parse", `${parent}:expo-env.d.ts`]));
+    assert.equal(sh(fx.wt, "git", ["rev-parse", `${r.redTree}:generated/README.md`]), sh(fx.wt, "git", ["rev-parse", `${parent}:generated/README.md`]));
+    assert.equal(sh(fx.wt, "git", ["ls-tree", "--name-only", r.redTree, "local.env"]), "", "a new ignored file is not in the tree");
+    assert.equal(tool(fx, "handoff", "--id", ID, "--status", "completed", "--summary", "P1 done.").out.case, "written");
+    const g = ok(cp(fx, "gate", ID, "tdd"));
+    assert.equal(g.result, "pass", JSON.stringify(g));
+    assert.equal(evidenceOf(fx, "evidence/checkpoints/P1.json").tdd.red.redTree, r.redTree);
+  } finally {
+    fx.cleanup();
+  }
+});
+
+test("with tracked ignored files, a red tree that really changes a non-test path still fails the I5 check, and editing a tracked ignored file before red is refused", async () => {
+  const fx = fixture({ trackedIgnored: true });
+  try {
+    await toImplementing(fx);
+    ok(cp(fx, "start", ID, "tdd", "P1"));
+    // A modification of a tracked ignored file is a non-test change: the script sees it and records no red.
+    write(join(fx.wt, "expo-env.d.ts"), "// edited\n");
+    write(join(fx.wt, "tests/sum.test.mjs"), SUM_TEST);
+    const early = tool(fx, "red", "--id", ID, "--test-file", "tests/sum.test.mjs");
+    assert.equal(early.out.case, "impl-before-red", JSON.stringify(early.out));
+    assert.match(early.out.detail, /expo-env\.d\.ts/);
+    sh(fx.wt, "git", ["checkout", "--", "expo-env.d.ts"]);
+    // The honest red, then the tree the script wrote before 0.6.2 for the same worktree (an empty temporary index and
+    // git add -A): the tracked ignored files are missing from it, a real non-test difference from the parent.
+    const forged = oldSnapshotTree(fx.wt);
+    redGreenP1(fx);
+    const parent = runJson(fx).attempt.details.parent;
+    const names = sh(fx.wt, "git", ["diff", "--name-only", "--no-renames", parent, forged]).split("\n").sort();
+    assert.deepEqual(names, ["expo-env.d.ts", "generated/README.md", "tests/sum.test.mjs"]);
+    const evFile = join(fx.dir, "evidence/targeted/P1-a1.json");
+    const ev = JSON.parse(readFileSync(evFile, "utf8"));
+    ev.tdd.runs.find((x) => x.kind === "red").redTree = forged;
+    writeFileSync(evFile, JSON.stringify(ev, null, 2));
+    // The handoff runs the runner's own I5 evidence check, so the tree is refused before any handoff exists.
+    const h = tool(fx, "handoff", "--id", ID, "--status", "completed", "--summary", "P1 done.");
+    assert.equal(h.out.case, "handoff-invalid", JSON.stringify(h.out));
+    assert.match(h.out.errors.join("\n"), /red run 1's tree changes files that are not test paths \(expo-env\.d\.ts, generated\/README\.md\)/);
+    assert.ok(!existsSync(join(fx.dir, "handoffs/P1-a1.json")));
+    assert.equal(sh(fx.wt, "git", ["rev-parse", "HEAD"]), runJson(fx).repository.baseSha, "nothing committed");
   } finally {
     fx.cleanup();
   }
