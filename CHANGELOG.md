@@ -2,6 +2,14 @@
 
 Release policy and upgrade steps: [docs/versioning.md](docs/versioning.md).
 
+## 0.6.2 — 2026-12-31
+
+### Fixed
+
+- **Red trees keep tracked files that `.gitignore` lists.** cp-tdd wrote a red run's `redTree` from an empty temporary index, so a file tracked at `HEAD` that also matches `.gitignore` (an Expo repository's `expo-env.d.ts`, for example) was left out of the tree. The I5 gate then read it as a deleted non-test path and refused every red run in such a repository ("red run 1's tree changes files that are not test paths"). The temporary index is now seeded from `HEAD` before `git add -A`, so the red tree holds the same content the real index would stage: tracked files stay, new ignored files stay out, and modifications and deletions are still recorded. The gate is unchanged and still refuses a red tree that changes a non-test path.
+
+Upgrading from 0.6.1 needs no migration. A red run recorded before the upgrade keeps the tree it cited, so the gate still refuses it; such a step needs a red run recorded with the upgraded skill.
+
 ## 0.6.1 — 2026-12-23
 
 ### Fixed

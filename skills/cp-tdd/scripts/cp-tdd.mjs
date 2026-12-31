@@ -265,11 +265,17 @@ function carriedRuns() {
   return null;
 }
 
-/** A git tree of the whole worktree (tracked and untracked, ignored files left out), written from a temporary index. The tree object stays in the repository; a ref keeps it from being collected. */
+/**
+ * A git tree of the whole worktree, written from a temporary index: tracked files (ignored or not) and untracked
+ * non-ignored files, the same content `git add -A` on the real index would stage. The index is seeded from HEAD first,
+ * so a tracked file that also matches .gitignore stays in the tree instead of reading as deleted; new ignored files
+ * stay out. The tree object stays in the repository; a ref keeps it from being collected.
+ */
 function snapshotTree() {
   const dir = mkdtempSync(join(tmpdir(), "cp-tdd-idx-"));
   const env = { ...process.env, GIT_INDEX_FILE: join(dir, "index") };
   try {
+    execFileSync("git", ["read-tree", "HEAD"], { cwd: wt, env, stdio: "ignore" });
     execFileSync("git", ["add", "-A"], { cwd: wt, env, stdio: "ignore" });
     const tree = execFileSync("git", ["write-tree"], { cwd: wt, env, encoding: "utf8" }).trim();
     try { execFileSync("git", ["update-ref", `refs/cp/${id}/${step}-a${tddAttempt.number}-red-${Date.now()}`, tree], { cwd: wt, stdio: "ignore" }); } catch { /* a ref is optional */ }

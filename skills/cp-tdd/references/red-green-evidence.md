@@ -41,7 +41,7 @@ The agent's own flags (`valid`, `nonTestChanges`) are informational. The runner 
 | --- | --- |
 | `red` needs at least one `--test-file`; each exists in the worktree and is **changed by this step** | script (`test-not-new`) and runner |
 | Each test file is inside the plan's **allowed** scope (not `requires_approval`: deliberate) or an approved extension | script (`test-out-of-scope`) and runner |
-| A red cites `redTree`, a git tree the script wrote from the worktree before the run, using a temporary index; a ref `refs/cp/<id>/…` keeps it from being collected | script |
+| A red cites `redTree`, a git tree the script wrote from the worktree before the run, using a temporary index seeded from `HEAD` (tracked files that `.gitignore` lists stay in the tree, new ignored files stay out); a ref `refs/cp/<id>/…` keeps it from being collected | script |
 | The cited red's tree exists, and `git diff --name-only <step parent> <redTree>` lists only test paths and includes every red test file | runner (computed at I5) and script (`impl-before-red`) |
 | The red run failed: non-zero exit, no timeout, not 126/127 | script (`not-red`, `red-invalid`) and runner |
 | Changed files match their latest red unless the change qualifies for post-green test cleanup. A helper no red names is compared with the latest red tree | runner |
