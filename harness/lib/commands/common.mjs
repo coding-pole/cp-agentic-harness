@@ -3,6 +3,7 @@ import { existsSync, readdirSync } from "node:fs";
 import { join, basename, resolve } from "node:path";
 import { CpError, reject, readText, fileHash, matchesAny, listFiles, copyFile, removePath, nowIso, readJson } from "../util.mjs";
 import { validateProfileText } from "../validators.mjs";
+import { profileMatchesPin } from "../profile-pin.mjs";
 import { parseProgress, parseAcceptanceMapping, parseScopeBlock, planRevisionHash, parseReview } from "../markdown.mjs";
 import * as G from "../git.mjs";
 
@@ -20,7 +21,7 @@ export function loadProfile(ctx, { requirePinned = true } = {}) {
   const p = join(ctx.root, PROFILE_PATH);
   if (!existsSync(p)) return { profile: null, hash: null, errors: [`${PROFILE_PATH} not found`] };
   const v = validateProfileText(readText(p));
-  if (requirePinned && ctx.run.repository.profileHash && v.hash !== ctx.run.repository.profileHash) {
+  if (requirePinned && ctx.run.repository.profileHash && !profileMatchesPin(ctx.root, ctx.run, v)) {
     throw reject("profile-drift", `${PROFILE_PATH} changed since entry (pinned ${ctx.run.repository.profileHash.slice(7, 19)}); evidence bound to the old profile is stale. Restore it or close and restart the run.`);
   }
   if (requirePinned && v.errors.length) throw new CpError("block", "profile-invalid", `profile invalid: ${v.errors.join("; ")}`);

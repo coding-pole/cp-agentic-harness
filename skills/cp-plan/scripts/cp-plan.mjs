@@ -89,6 +89,7 @@ const lib = (p) => import(pathToFileURL(join(root, ".cp/harness/lib", p)).href);
 const util = await lib("util.mjs");
 const state = await lib("state.mjs");
 const validators = await lib("validators.mjs");
+const { profileMatchesPin } = await lib("profile-pin.mjs");
 const markdown = await lib("markdown.mjs");
 
 if (!util.KEBAB.test(id)) stop("bad-id", `change ID "${id}" is not kebab-case`, "use the change ID of the run you were given");
@@ -170,7 +171,7 @@ function profileFacts() {
   const v = validators.validateProfileText(readFileSync(p, "utf8"));
   const pr = v.profile || {};
   return {
-    exists: true, sha256: v.hash, pinned: run.repository.profileHash, matchesPin: v.hash === run.repository.profileHash, errors: v.errors,
+    exists: true, sha256: v.hash, pinned: run.repository.profileHash, matchesPin: profileMatchesPin(root, run, v), errors: v.errors,
     fullCheck: pr.capabilities?.full_check?.command ?? null,
     targetedTest: Boolean(pr.capabilities?.targeted_test), targetedTestTemplate: pr.capabilities?.targeted_test?.command_template ?? null,
     build: pr.capabilities?.build?.command ?? null,

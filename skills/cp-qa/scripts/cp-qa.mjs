@@ -112,6 +112,7 @@ const lib = (p) => import(pathToFileURL(join(root, ".cp/harness/lib", p)).href);
 const util = await lib("util.mjs");
 const state = await lib("state.mjs");
 const validators = await lib("validators.mjs");
+const { profileMatchesPin } = await lib("profile-pin.mjs");
 const markdown = await lib("markdown.mjs");
 const G = await lib("git.mjs");
 const pr = await lib("commands/pr.mjs");
@@ -161,7 +162,7 @@ function profileFacts() {
   const p = join(root, PROFILE);
   if (!existsSync(p)) return { exists: false, profile: null, qa: null };
   const v = validators.validateProfileText(readFileSync(p, "utf8"));
-  return { exists: true, sha256: v.hash, pinned: run.repository.profileHash, matchesPin: v.hash === run.repository.profileHash, profile: v.profile, qa: v.profile?.qa ?? null };
+  return { exists: true, sha256: v.hash, pinned: run.repository.profileHash, matchesPin: profileMatchesPin(root, run, v), profile: v.profile, qa: v.profile?.qa ?? null };
 }
 
 function planText() {
