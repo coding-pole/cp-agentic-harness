@@ -75,6 +75,13 @@ cp ready order-cancel                    # CI green on the final head → PR mar
 cp close order-cancel                    # after a human merges: verify the merged folder, archive the canonical copy
 ```
 
+Merged work from the base branch in an open PR (the only supported way; a merge made by hand is refused):
+
+```
+cp sync order-cancel --dry-run           # merges cleanly or which files conflict; writes nothing
+cp sync order-cancel                     # merge commit by the runner → verifying, or a conflict repair R<n>; a ready PR goes back to draft
+```
+
 Late feedback on the open PR and plan amendments (D-10):
 
 ```

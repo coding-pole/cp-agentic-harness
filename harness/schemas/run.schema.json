@@ -151,6 +151,16 @@
               "type": "null"
             }
           ]
+        },
+        "syncedBaseSha": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/gitSha"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       }
     },

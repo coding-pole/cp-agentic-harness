@@ -13,6 +13,7 @@ import {
 import { gateIntake, approveRequirements, reopenIntake, returnToIntake, frozenHandoff, ticketChangedSinceFreeze } from "./intake.mjs";
 import { docChangeErrors, routeDocChanges, approveDocChange } from "./run-doc-change.mjs";
 import { routeImplReview, routeQa } from "./pr.mjs";
+import { leftoverMarkers } from "./sync.mjs";
 import { onLightRoute, fallBackToFull, lightPlanFallback, lightApprovalFacts, freezeLightApproval } from "./light.mjs";
 import { tddGate, tddRecord } from "./tdd.mjs";
 import { feedbackRepairOf, feedbackHandoffErrors, applyOutcomes } from "../feedback.mjs";
@@ -508,6 +509,13 @@ export function checkpoint(ctx, h, href) {
     }
     ctx.wait("scope-extension-required", `paths need a scope extension: ${bad.map((c) => c.path).join(", ")}`, `cp approve ${ctx.id} scope-extension --scope "<globs>", then cp checkpoint ${ctx.id}; or replan`, "approver", bad);
     return result("scope", "wait", { code: "scope-extension-required", reasons: bad.map((c) => `${c.path}: ${c.cls}`) });
+  }
+  const markers = ctx.run.repair?.step === step ? leftoverMarkers(ctx, wt) : [];
+  if (markers.length) {
+    G.unstageAll(wt);
+    ctx.finishAttempt("conflict-markers");
+    ctx.event("GUARD_RESULT", { gate: "I5", result: "return", code: "conflict-markers", reasons: markers });
+    return result("I5", "return", { code: "conflict-markers", reasons: markers.map((p) => `${p} still has conflict markers`), next: `cp start ${ctx.id} implement ${step}  (resume mode)` });
   }
   const isPlanStep = /^P\d+$/.test(step);
   if (isPlanStep) {

@@ -8,6 +8,7 @@ import * as G from "../git.mjs";
 import { result, loadProfile, worktreePath, codeTree, contextCommit, revisionOf, mirrorDiffers, openBlockingQuestions } from "./common.mjs";
 import { cmdGateSkill, finalizeCheckpoint, nextHint, reconcileLightApproval, STEPS } from "./steps.mjs";
 import { cmdPublish, cmdReady } from "./pr.mjs";
+import { cmdSync } from "./sync.mjs";
 import { cmdRetire } from "./retire.mjs";
 import { reconcileIntake } from "./intake.mjs";
 import { reconcileDocChange } from "./run-doc-change.mjs";
@@ -101,6 +102,7 @@ export function cmdResume(ctx, opts = {}) {
     case "push":
     case "pr": {
       if (a.details?.revise) { const rv = reconcileRevision(ctx, a); if (rv) return rv; }
+      if (a.details?.sync) return cmdSync(ctx);
       if (ctx.run.stage === "publishing") return cmdPublish(ctx);
       // Ready flow: re-run idempotently.
       abandon(ctx, a, "ready flow re-runs");

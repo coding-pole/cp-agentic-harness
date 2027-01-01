@@ -13,6 +13,7 @@ import { parseReview, parseTicket } from "../markdown.mjs";
 import { getAdapter } from "../adapter.mjs";
 import * as G from "../git.mjs";
 import { retiredHeads } from "./retire.mjs";
+import { baseTip, planSync, applySync, leftoverMarkers, conflictReason, syncEvidenceRel } from "./sync.mjs";
 import { startAmendment, askQuestions } from "./amend.mjs";
 import { feedbackRecords, feedbackGaps, accountReport, updateItems, allItems, recordAmendmentFindings } from "../feedback.mjs";
 import {
@@ -39,6 +40,8 @@ export function cmdVerify(ctx) {
   const head = G.headSha(wt);
   const tree = codeTree(ctx, head);
   repinDocsAfterRebase(ctx, wt, head, profile);
+  const markers = leftoverMarkers(ctx, wt);
+  if (markers.length) return routeRepair(ctx, "check", `base-sync: conflict markers of the merged base branch are left in ${markers.join(", ")}; resolve every one of them`, [syncEvidenceRel(ctx.events().filter((e) => e.type === "BASE_SYNCED" && e.conflicts?.length).pop().head)]);
   const fc = profile.capabilities.full_check;
   const n = ctx.events().filter((e) => e.type === "CHECK_STARTED").length + 1;
   ctx.beginAttempt({ id: `verify-${sha7(head)}-${n}`, kind: "verify", intent: "repository.full_check", details: { candidate: head, command: fc.command } }, "CHECK_STARTED");
@@ -871,26 +874,16 @@ export function readinessGaps(ctx, profile, head, tree) {
 
 // ---------------------------------------------------------------- docs-drifted (S08)
 
-/** The base branch as it is now: the fetched ref, else the remote-tracking ref, else the local branch; the one the others lead to. */
-function baseTip(ctx, profile, wt) {
-  const base = ctx.run.repository.baseBranch, remote = profile.repository.remote;
-  const refs = [];
-  try { const f = getAdapter().fetch({ cwd: ctx.root, remote, branch: base }); if (f) refs.push(f); } catch { /* offline: compare with what is local */ }
-  refs.push(`refs/remotes/${remote}/${base}`, `refs/heads/${base}`);
-  const shas = [...new Set(refs.map((x) => G.revParse(wt, x)).filter(Boolean))];
-  return shas.find((c) => shas.every((o) => o === c || G.isAncestor(wt, o, c))) ?? shas[0] ?? null;
-}
-
 /**
  * The pinned documents against the base branch (architecture §10). `advanced`: the base changed the document after the run's fork
  * point and the branch does not hold that change. `stale`: the branch holds the base's current version (it was rebased) but the pin
  * is still the old one. A document the run changed itself (a doc change moves its pin) is compared against the run's own pin only.
  */
-export function docsDrift(ctx, profile, head) {
+export function docsDrift(ctx, profile, head, at = null) {
   const pins = ctx.run.pins.docs || {};
   const out = { advanced: [], stale: [], base: null };
   const wt = worktreePath(ctx);
-  const tip = baseTip(ctx, profile, wt);
+  const tip = at || baseTip(ctx, profile, wt);
   if (!tip || !Object.keys(pins).length) return out;
   const mb = G.git(wt, ["merge-base", head, tip], { allowFail: true });
   const blob = (rev, p) => { const c = rev ? G.git(wt, ["show", `${rev}:${p}`], { allowFail: true, raw: true }) : null; return c === null ? null : revisionHash(c); };
@@ -902,24 +895,6 @@ export function docsDrift(ctx, profile, head) {
     else if (H !== null && H === B && pin !== B) out.stale.push(p);
   }
   return out;
-}
-
-/** Merge the base into the run's branch (a clean tree is required). Returns { head } or, on a conflict (merge aborted), { conflicts }. */
-function mergeBase(ctx, wt, tip) {
-  if (!G.isClean(wt)) throw reject("worktree-dirty", "the worktree has uncommitted changes; the base cannot be merged into it");
-  const merged = G.git(wt, ["merge", "--no-edit", "-m", `Merge ${ctx.run.repository.baseBranch} into ${ctx.run.worktree.branch}`, tip], { allowFail: true });
-  if (merged === null) {
-    const conflicts = (G.git(wt, ["diff", "--name-only", "--diff-filter=U"], { allowFail: true }) || "").split("\n").filter(Boolean);
-    G.git(wt, ["merge", "--abort"], { allowFail: true });
-    return { conflicts: conflicts.length ? conflicts : ["(unknown)"] };
-  }
-  const head = G.headSha(wt);
-  // The merge is the new checkpoint: the base's own changes are not the repair's to approve or to scope-check (§1 keeps skills from committing).
-  ctx.run.worktree.lastCheckpoint = head;
-  ctx.run.worktree.verifiedSha = null;
-  ctx.run.worktree.verifiedTree = null;
-  ctx.save();
-  return { head };
 }
 
 const lastIdx = (evs, type) => evs.map((e, i) => (e.type === type ? i : -1)).reduce((a, b) => Math.max(a, b), -1);
@@ -966,12 +941,18 @@ export function cmdReady(ctx) {
   if (drift.advanced.length) {
     const wt = worktreePath(ctx);
     // A skill never commits (§1), so the runner brings the base into the branch itself: a merge keeps every pushed commit, which the
-    // plain push of the publish step needs. A conflict is left for the repair step: nothing is merged, and the agent resolves it.
-    const sync = mergeBase(ctx, wt, drift.base);
-    ctx.event("DOCS_DRIFTED", { paths: drift.advanced, base: drift.base, head, ...(sync.conflicts ? { conflicts: sync.conflicts } : { mergedHead: sync.head }) });
-    return routeRepair(ctx, "check", sync.conflicts
-      ? `docs-drifted: ${drift.advanced.join(", ")} changed on ${r.repository.baseBranch} after this change pinned it, and merging ${r.repository.baseBranch} conflicts in ${sync.conflicts.join(", ")}; resolve the conflict and keep the documents as the base has them`
-      : `docs-drifted: ${drift.advanced.join(", ")} changed on ${r.repository.baseBranch} after this change pinned it; ${r.repository.baseBranch} is merged into the branch (${sha7(sync.head)}), the pins are re-taken and the review repeats`, []);
+    // plain push of the publish step needs. A conflict is committed with its markers, and the repair step resolves it (sync.mjs).
+    const plan = planSync(ctx, profile, wt, drift.base);
+    const what = `docs-drifted: ${drift.advanced.join(", ")} changed on ${r.repository.baseBranch} after this change pinned it`;
+    if (plan.protectedConflicts.length) {
+      ctx.block("base-conflict-protected", `${what}, and merging ${r.repository.baseBranch} conflicts in files no step may change: ${plan.protectedConflicts.join(", ")}`, "resolve these files outside the run, then cp resume --clear");
+      return result("I9", "block", { code: "base-conflict-protected", reasons: [r.blocker.detail] });
+    }
+    const sync = applySync(ctx, wt, plan);
+    ctx.event("DOCS_DRIFTED", { paths: drift.advanced, base: drift.base, head, mergedHead: sync.head, ...(sync.conflicts.length ? { conflicts: sync.conflicts } : {}) });
+    return routeRepair(ctx, "check", sync.conflicts.length
+      ? `${what}; ${conflictReason(ctx, sync)}; keep the documents as the base has them`
+      : `${what}; ${r.repository.baseBranch} is merged into the branch (${sha7(sync.head)}), the pins are re-taken and the review repeats`, sync.conflicts.length ? [sync.evidence] : []);
   }
   if (drift.stale.length || driftOpen(ctx)) {
     if (drift.stale.length && !driftOpen(ctx)) ctx.event("DOCS_DRIFTED", { paths: drift.stale, base: drift.base, head });

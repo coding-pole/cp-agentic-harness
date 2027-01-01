@@ -195,9 +195,12 @@ function worktreeFacts() {
   };
 }
 
-/** Changed paths base..head without this change's folder (the runner's mirror). */
+/** Where the change's own diff starts: the base commit the runner last merged into the branch (cp sync), else the frozen base. */
+const diffBase = () => run.repository.syncedBaseSha || run.repository.baseSha;
+
+/** Changed paths from the diff base to head without this change's folder (the runner's mirror). */
 function diffFacts() {
-  const base = run.repository.baseSha;
+  const base = diffBase();
   if (!wtExists || !base || !head) return { range: null, files: [], commits: [] };
   const ns = git(wtPath, ["diff", "--name-status", "--no-renames", base, head]) || "";
   const stat = git(wtPath, ["diff", "--numstat", "--no-renames", base, head]) || "";
@@ -715,7 +718,7 @@ function inspect() {
     ...base,
     attempt: attemptInfo(),
     head: { sha: head, sha7: sha7(head), codeTree: tree, verifiedSha: run.worktree.verifiedSha, verifiedTree: run.worktree.verifiedTree },
-    base: { branch: run.repository.baseBranch, sha: run.repository.baseSha },
+    base: { branch: run.repository.baseBranch, sha: run.repository.baseSha, diffFrom: diffBase() },
     pr: { number: run.pr.number, url: run.pr.url ?? null },
     snapshot: { dir: s.dir, requirements: s.requirements.path, sha256: run.pins.requirements, prd: s.prd, handoffJson: s.handoffJson, acs: s.acs, exclusions: s.exclusions },
     plan,

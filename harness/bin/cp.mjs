@@ -14,6 +14,7 @@ import { cmdRetire } from "../lib/commands/retire.mjs";
 import { cmdDecision, cmdDecide } from "../lib/commands/decision.mjs";
 import { revisionLines } from "../lib/revision-summary.mjs";
 import { cmdRevise } from "../lib/commands/revise.mjs";
+import { cmdSync } from "../lib/commands/sync.mjs";
 import { cmdUi } from "../lib/commands/ui.mjs";
 import { cmdUpgrade } from "../lib/commands/upgrade.mjs";
 import { cmdDocsCheck } from "../lib/commands/docs.mjs";
@@ -86,6 +87,8 @@ const USAGE = `cp ${RUNNER_VERSION} — gate runner for cp-workflow@2
   cp revise <id> [--agent] --reason "<summary>" [--source human|code-review|ci|qa|other] [--items file.json] [--dry-run]
                                          feedback on an open PR (pr-checks, ready-for-human-approval): same run, same PR, no budget used
   cp revise <id> --drop FB1.2[,…] --reason "<why>" [--dry-run]   a human drops a feedback item that will not be acted on
+  cp sync <id> [--dry-run]               merge the base branch into the open PR's branch (pr-checks, ready-for-human-approval); a conflict
+                                         opens a repair step, and the check, CI, review and QA are repeated on the merged code
   cp retire <id> [--reason "…"]   (after a return to intake that followed implementation, §6.1)
   cp ui [--port N] [--open] [--sample] [--json] [--background]
                                          serve the read-only Harness UI (default port 4317; --sample serves a demo project;
@@ -160,6 +163,7 @@ async function dispatch(cmd, pos, opts) {
       });
     }
     case "revise": return locked((c) => cmdRevise(c, opts));
+    case "sync": return locked((c) => cmdSync(c, opts));
     case "retire": return locked((c) => cmdRetire(c, opts));
     case "disable": return cmdKill(root, id, true, opts, RunCtx);
     case "enable": return cmdKill(root, id, false, opts, RunCtx);

@@ -2,6 +2,19 @@
 
 Release policy and upgrade steps: [docs/versioning.md](docs/versioning.md).
 
+## 0.7.0 — 2027-01-01
+
+### Added
+
+- **`cp sync <id>` brings the base branch into an open pull request** ([#2](https://github.com/coding-pole/cp-agentic-harness/issues/2)). Until now a pull request that conflicted with its base after another one merged had no supported way out: skills may not commit, and the runner refuses a head it did not make. The runner now makes the merge commit itself, in `pr-checks` and `ready-for-human-approval` (a ready pull request goes back to a draft). A clean merge continues with the full check. A conflict is committed with its markers and opens a `check` repair; its checkpoint and `cp verify` refuse while a marker of that merge is left, so nothing unresolved is pushed. CI, the implementation review and every QA result are repeated on the merged code. A conflict in a protected path is refused before anything changes. `--dry-run` shows the result without writing. `cp-run`, `cp-queue` and `cp-implement` describe when and how to use it.
+
+### Fixed
+
+- **A conflict during a `docs-drifted` merge can be resolved.** The runner aborted the merge and asked the repair step to resolve a conflict it had no way to see or commit. It now uses the same merge as `cp sync`.
+- **After a base merge the review covers only the change.** `cp-impl-review` and `cp-qa` compared with the frozen base commit, so merged work of other changes appeared in the diff and failed the scope check (M4). They now compare with the merged base commit (`repository.syncedBaseSha`, shown as `base.diffFrom`).
+
+Upgrading from 0.6.x needs no migration. Runs that are open can continue and can use `cp sync`. Merging the base needs Git 2.38 or newer.
+
 ## 0.6.3 — 2026-12-31
 
 ### Fixed
