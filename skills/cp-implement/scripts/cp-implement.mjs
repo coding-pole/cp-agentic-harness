@@ -92,6 +92,7 @@ const lib = (p) => import(pathToFileURL(join(root, ".cp/harness/lib", p)).href);
 const util = await lib("util.mjs");
 const state = await lib("state.mjs");
 const validators = await lib("validators.mjs");
+const { profileMatchesPin } = await lib("profile-pin.mjs");
 const markdown = await lib("markdown.mjs");
 const G = await lib("git.mjs");
 const common = await lib("commands/common.mjs");
@@ -159,7 +160,7 @@ function profileFacts() {
   const v = validators.validateProfileText(readFileSync(p, "utf8"));
   const caps = v.profile?.capabilities || {};
   return {
-    exists: true, sha256: v.hash, pinned: run.repository.profileHash, matchesPin: v.hash === run.repository.profileHash,
+    exists: true, sha256: v.hash, pinned: run.repository.profileHash, matchesPin: profileMatchesPin(root, run, v),
     profile: v.profile, fullCheck: caps.full_check?.command || null, targetedTest: caps.targeted_test?.command_template || null, bootstrap: caps.bootstrap?.command || null,
     protectedPaths: v.profile?.protected_paths || [],
   };

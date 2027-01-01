@@ -499,7 +499,7 @@ Rules 1–5 of [v1 §8](contracts-v1.md#8--recovery-rules) apply unchanged to de
 
 ## 9 · Repository profile v2
 
-The profile lives at `.cp/repository-profile.yaml` and is pinned by hash per run. `schema_version: 2`. Validated by [`repository-profile-v2.schema.json`](../harness/schemas/repository-profile-v2.schema.json). Every field of [v1 §9](contracts-v1.md#9--minimum-repository-profile) applies, with these additions and changes:
+The profile lives at `.cp/repository-profile.yaml` and is pinned by hash per run. A later difference in `parallel` only (or in comments) does not stop an open run, because that section decides only whether a new run may start; any other change is `profile-drift`. `schema_version: 2`. Validated by [`repository-profile-v2.schema.json`](../harness/schemas/repository-profile-v2.schema.json). Every field of [v1 §9](contracts-v1.md#9--minimum-repository-profile) applies, with these additions and changes:
 
 ```yaml
 schema_version: 2

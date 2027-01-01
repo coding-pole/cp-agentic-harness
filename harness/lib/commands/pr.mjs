@@ -12,6 +12,7 @@ import { validateQaReport } from "../validators.mjs";
 import { parseReview, parseTicket } from "../markdown.mjs";
 import { getAdapter } from "../adapter.mjs";
 import * as G from "../git.mjs";
+import { profileMatchesPin } from "../profile-pin.mjs";
 import { retiredHeads } from "./retire.mjs";
 import { baseTip, planSync, applySync, leftoverMarkers, conflictReason, syncEvidenceRel } from "./sync.mjs";
 import { startAmendment, askQuestions } from "./amend.mjs";
@@ -473,7 +474,7 @@ const QA_WAIT_CODES = ["qa-env-unavailable", "qa-env-busy", "qa-incomplete", "br
 async function qaEnvProblem(ctx, tree) {
   const prof = loadProfile(ctx, { requirePinned: false });
   if (!prof.profile?.qa) return "the profile has no qa section";
-  if (prof.hash !== ctx.run.repository.profileHash) return "the profile changed since entry";
+  if (!profileMatchesPin(ctx.root, ctx.run, prof)) return "the profile changed since entry";
   const ev = ctx.events().filter((e) => e.type === "QA_ENV_RECORDED").pop();
   if (!ev || ev.action !== "up") return "no QA environment is running";
   const rel = `evidence/qa-env-${sha7(ev.head)}.json`;

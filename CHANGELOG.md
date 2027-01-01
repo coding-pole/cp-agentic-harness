@@ -2,6 +2,14 @@
 
 Release policy and upgrade steps: [docs/versioning.md](docs/versioning.md).
 
+## 0.7.1 — 2027-01-01
+
+### Fixed
+
+- **The limit of parallel runs can change while runs are open** (part of [#4](https://github.com/coding-pole/cp-agentic-harness/issues/4)). A run pins the whole repository profile, so raising `parallel.max_active_runs` stopped every open run with `profile-drift`, and only abandoning it helped. `parallel` decides only whether a new run may start, so the runner and the skills now ignore a difference in that section (and in comments). They compare with the profile at the run's base commit, whose hash must be the pin. A change to any other section still stops the run.
+
+Upgrading from 0.7.0 needs no migration.
+
 ## 0.7.0 — 2027-01-01
 
 ### Added
