@@ -48,4 +48,4 @@ When the table and the action disagree, follow the action. It knows about routes
 
 Gate commands use the step name as `cp start` took it: `cp gate <id> groom|plan|research|plan-review|onboard|tech-stack-selector|bootstrapper|implement|tdd|impl-review|qa`.
 
-A repair (`R<n>`) comes from a failed `cp verify`, failed CI, a blocking review finding, a QA fail or `cp revise` (late feedback, mode `fix-feedback`, no budget). `cp status` shows it in `run.repair` (`step`, `mode`, `reason`), and the runner's `next` names it.
+A repair (`R<n>`) comes from a failed `cp verify`, failed CI, a conflict with the base branch (`cp sync`, SKILL.md §9), a blocking review finding, a QA fail or `cp revise` (late feedback, mode `fix-feedback`, no budget). `cp status` shows it in `run.repair` (`step`, `mode`, `reason`), and the runner's `next` names it.

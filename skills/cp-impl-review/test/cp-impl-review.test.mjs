@@ -863,3 +863,27 @@ test("Fix route: parsed as fixRoute, required on every blocking finding, rejecte
     assert.equal(rep.findings[1].fixRoute, null);
   } finally { fx.cleanup(); }
 });
+
+test("after a base sync the review diffs from the merged base commit: merged work of other changes is neither listed nor scope-checked", async () => {
+  const fx = fixture();
+  try {
+    await toPrChecks(fx);
+    write(join(fx.repo, "elsewhere/other.js"), "export const other = 1;\n");
+    sh(fx.repo, "git", ["add", "--", "elsewhere"]);
+    sh(fx.repo, "git", ["commit", "-q", "-m", "another change"]);
+    const tip = sh(fx.repo, "git", ["rev-parse", "HEAD"]);
+    ok(cp(fx, ["sync", ID]));
+    ok(cp(fx, ["verify", ID]));
+    ok(cp(fx, ["publish", ID]));
+    ok(cp(fx, ["start", ID, "impl-review"]));
+    const ins = tool(fx, "inspect", "--id", ID).out;
+    assert.equal(ins.case, "ready", JSON.stringify(ins));
+    assert.equal(ins.base.diffFrom, tip);
+    assert.equal(ins.base.sha, runJson(fx).repository.baseSha, "the report header keeps the frozen base");
+    assert.notEqual(ins.base.sha, tip);
+    assert.deepEqual(ins.diff.files.map((f) => f.path).sort(), ["src/math.js", "tests/product.test.mjs", "tests/sum.test.mjs"]);
+    assert.equal(ins.mechanical.find((m) => m.id === "M4").status, "pass");
+    writeReport(fx, ins, {});
+    assert.equal(tool(fx, "check", "--id", ID).out.ok, true, JSON.stringify(tool(fx, "check", "--id", ID).out));
+  } finally { fx.cleanup?.(); }
+});

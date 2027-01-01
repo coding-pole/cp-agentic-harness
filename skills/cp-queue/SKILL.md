@@ -67,7 +67,7 @@ When the user says a PR was merged, have that run closed through `cp-run`. Befor
 
 Then re-run discovery (§1): a merge can unblock tickets and frees a slot. Offer the next ticket or set as in §2.
 
-A run that merged a document change can make another open run's pinned documents out of date. The runner notices that when the other run reaches readiness and sends it to a repair that rebases it. Tell the user in one sentence when that happens; nothing for the user to do.
+A run that merged a document change can make another open run's pinned documents out of date. The runner notices that when the other run reaches readiness and sends it to a repair that rebases it. Tell the user in one sentence when that happens; nothing for the user to do. When a merge leaves another open run's PR in conflict with the base branch, bring the base into that run with `cp-run` §9 (base sync).
 
 ## Queue report
 

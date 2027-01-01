@@ -12,7 +12,7 @@ import { RUNNER_VERSION, runnerHash } from "../lib/state.mjs";
 import { isClosedRun } from "../lib/commands/intake.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
-const NEW = "0.7.0";
+const NEW = RUNNER_VERSION.replace(/^(\d+)\.(\d+)\..*$/, (_, major, minor) => `${major}.${Number(minor) + 1}.0`); // always newer than this checkout
 /** A patch release between the installed version and NEW. */
 const PATCH = RUNNER_VERSION.replace(/\d+$/, (n) => Number(n) + 1);
 const sh = (cwd, ...args) => execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();

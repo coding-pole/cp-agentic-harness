@@ -243,7 +243,7 @@ const probe = (url) => pr.probeUrl(url);
 
 /** Touched files that render a screen (base..head, without the change folder). Used only to report uncovered screens. */
 function touchedScreens() {
-  const b = run.repository.baseSha;
+  const b = run.repository.syncedBaseSha || run.repository.baseSha; // without the changes a base sync brought in
   if (!wtExists || !b || !head) return [];
   const ns = git(wtPath, ["diff", "--name-status", "--no-renames", b, head]) || "";
   return ns.split("\n").filter(Boolean).map((l) => { const [status, ...p] = l.split("\t"); return { status, path: p.join("\t") }; })
