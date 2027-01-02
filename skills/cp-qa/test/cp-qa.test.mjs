@@ -31,7 +31,8 @@ const SKILL_HASH = "sha256:" + "a".repeat(64);
 const sh = (cwd, cmd, args) => execFileSync(cmd, args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
 const write = (p, s) => { mkdirSync(dirname(p), { recursive: true }); writeFileSync(p, s); };
 
-function profile(port, { start } = {}) {
+function profile(port, { start, portRange } = {}) {
+  if (portRange) port = "${port}"; // the runner fills in the port it picked from the range
   return `schema_version: 1
 repository: { id: acme/shop, remote: origin, base_branch: main }
 capabilities:
@@ -46,7 +47,7 @@ worktree: { root: "../worktrees" }
 qa:
   start: { command: "${start || `node scripts/qa-server.mjs ${port}`}", ready_url: "http://127.0.0.1:${port}/health", timeout_seconds: 5 }
   base_url: "http://127.0.0.1:${port}"
-  browser: { tool: playwright-mcp }
+  browser: { tool: playwright-mcp }${portRange ? `\n  port_range: [${portRange.join(", ")}]` : ""}
   test_accounts_env: ["QA_USER", "QA_PASSWORD"]
 `;
 }
@@ -587,6 +588,33 @@ test("a healthy app that was stopped or died blocks", async () => {
     const dead = tool(fx, "inspect", "--id", ID).out;
     assert.equal(dead.case, "qa-env-unreachable", JSON.stringify(dead));
     assert.equal(dead.action, "blocked-handoff");
+  } finally {
+    fx.cleanup();
+  }
+});
+
+test("a profile with a port range: inspect accepts the address with the port the runner picked, and still blocks on another base URL", async () => {
+  const first = 50000 + Math.floor(Math.random() * 8000);
+  const fx = fixture({ profile: { portRange: [first, first + 20] } });
+  try {
+    await toPrChecks(fx);
+    ok(cp(fx, ["qa-env", ID, "up"]));
+    ok(cp(fx, ["start", ID, "qa"]));
+    const ins = tool(fx, "inspect", "--id", ID).out;
+    assert.equal(ins.case, "ready", JSON.stringify(ins));
+    assert.ok(ins.env.port >= first && ins.env.port <= first + 20);
+    assert.equal(ins.env.baseUrl, `http://127.0.0.1:${ins.env.port}`);
+    fx.url = ins.env.baseUrl; // the app listens on the picked port, not on the fixture's own
+    await runQa(fx, ins);
+    const c = tool(fx, "check", "--id", ID);
+    assert.equal(c.code, 0, JSON.stringify(c.out));
+    // A record that names another address than the profile and port give is still a mismatch.
+    const rel = join(fx.dir, ins.env.path);
+    const rec = JSON.parse(readFileSync(rel, "utf8"));
+    writeFileSync(rel, JSON.stringify({ ...rec, baseUrl: "http://127.0.0.1:1" }));
+    const other = tool(fx, "inspect", "--id", ID).out;
+    assert.equal(other.case, "qa-env-mismatch", JSON.stringify(other));
+    assert.match(other.blocker.detail, new RegExp(`base_url is http://127.0.0.1:${ins.env.port}$`));
   } finally {
     fx.cleanup();
   }

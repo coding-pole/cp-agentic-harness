@@ -482,7 +482,7 @@ async function qaEnvProblem(ctx, tree) {
   try { env = readJson(ctx.abs(rel)); } catch { return `${rel} is missing`; }
   if (env.codeTreeHash !== tree) return "the environment runs another code tree";
   if (env.health !== "pass") return "the environment health check failed";
-  if (env.baseUrl !== withPort(prof.profile.qa.base_url, portRange(prof.profile) ? env.port ?? null : null)) return "the environment serves another base URL";
+  if (env.baseUrl !== qaBaseUrl(prof.profile, env)) return "the environment serves another base URL";
   const live = await probeUrl(env.readyUrl);
   return live.ok ? null : `${env.readyUrl} does not answer (${live.detail})`;
 }
@@ -624,6 +624,9 @@ export function portRange(profile) {
   if (!ok) throw reject("qa-port-range-invalid", "qa.port_range must be two ports, [first, last], between 1 and 65535 with first <= last");
   return [r[0], r[1]];
 }
+
+/** The base URL the profile expects of a QA environment record: with a port range, `${port}` is the port that record got. */
+export const qaBaseUrl = (profile, env) => withPort(profile.qa.base_url, portRange(profile) ? env.port ?? null : null);
 
 const portsDir = (ctx) => join(G.commonDir(ctx.root), "cp", "qa-ports");
 const portFile = (ctx, port) => join(portsDir(ctx), `${port}.json`);
