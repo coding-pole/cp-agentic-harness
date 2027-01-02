@@ -2,6 +2,14 @@
 
 Release policy and upgrade steps: [docs/versioning.md](docs/versioning.md).
 
+## 0.7.2 — 2027-01-02
+
+### Fixed
+
+- **Browser QA works with per-run ports.** With `qa.port_range`, the runner starts the app on a port it picks and fills it in for `${port}` in the profile. `cp-qa` compared the app's address with the unfilled `qa.base_url`, so every browser check blocked with `qa-env-mismatch` before it opened a browser. The skill now uses the runner's own rule for the expected address (`qaBaseUrl`, exported from `harness/lib/commands/pr.mjs`), and `inspect` also prints the port. An app at another address still blocks. The runner and skill must be installed together.
+
+Upgrading from 0.7.1 needs no migration. A run whose browser check stopped for this reason continues with a new check.
+
 ## 0.7.1 — 2027-01-01
 
 ### Fixed

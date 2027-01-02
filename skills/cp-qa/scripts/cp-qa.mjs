@@ -231,7 +231,7 @@ function envFacts(tree) {
   const env = rec.data;
   const facts = {
     ...base, path: rec.path, sha256: util.fileHash(abs(rec.path)), headSha: env.headSha, codeTree: env.codeTreeHash,
-    baseUrl: env.baseUrl, readyUrl: env.readyUrl, health: env.health, worktree: env.worktree, checkedAt: env.checkedAt, detail: env.detail,
+    baseUrl: env.baseUrl, port: env.port ?? null, readyUrl: env.readyUrl, health: env.health, worktree: env.worktree, checkedAt: env.checkedAt, detail: env.detail,
   };
   if (env.codeTreeHash !== tree) return { ...facts, problem: ["qa-env-other-tree", `the app runs code tree ${short(env.codeTreeHash)} (head ${sha7(env.headSha)}), not the PR head's ${short(tree)}`] };
   if (env.health !== "pass" || last.health !== "pass") return { ...facts, problem: ["qa-env-unhealthy", `the app did not become healthy: ${env.detail || "health fail"}`] };
@@ -322,7 +322,8 @@ async function inspect() {
   if (!prof.exists || !prof.qa) return blocked("no-qa-profile", "the repository profile has no qa section");
   if (!prof.matchesPin) return blocked("profile-drift", `${PROFILE} changed since entry (pinned ${short(run.repository.profileHash)}, now ${short(prof.sha256)})`);
   if (envNow.problem) return blocked(envNow.problem[0], envNow.problem[1]);
-  if (envNow.baseUrl !== prof.qa.base_url) return blocked("qa-env-mismatch", `the QA environment serves ${envNow.baseUrl}, but the profile's qa.base_url is ${prof.qa.base_url}`);
+  const expectedUrl = pr.qaBaseUrl(prof.profile, envNow);
+  if (envNow.baseUrl !== expectedUrl) return blocked("qa-env-mismatch", `the QA environment serves ${envNow.baseUrl}, but the profile's qa.base_url is ${expectedUrl}`);
   const live = await probe(envNow.readyUrl);
   if (!live.ok) return blocked("qa-env-unreachable", `${envNow.readyUrl} is not reachable now (${live.detail}); the app stopped after cp qa-env up`, { probe: live });
 
